@@ -55,12 +55,37 @@ O sistema SHALL restaurar uma cópia em alvo isolado e verificar sua integridade
 - **WHEN** uma cópia selecionada é restaurada e a verificação definida passa
 - **THEN** o resultado registra o alvo isolado, a cópia de origem e a evidência de verificação sem modificar o banco ativo
 
+### Requirement: Seleção offline da cópia global validada
+O workflow dedicado SHALL localizar a cópia validada sem consultar o banco da aplicação. O backup SHALL persistir, após readback íntegro, um marcador operacional sanitizado fora do repositório Restic; o marcador SHALL conter ID do snapshot, nome fixo do archive, tamanho e SHA-256.
+
+#### Scenario: Última cópia global sem marcador válido
+- **WHEN** o snapshot global mais recente não corresponde ao marcador validado ou o readback/checksum falha
+- **THEN** a recuperação falha sem fallback para snapshot anterior e sem apresentar sucesso
+
+### Requirement: Alvo isolado efêmero com cleanup verificado
+O restore SHALL usar somente PostgreSQL temporário sem rede, porta publicada, volume/mount preexistente, conexão ao banco ativo ou worker. Todas as chamadas Docker SHALL fixar o socket local `unix:///var/run/docker.sock` e MUST NOT herdar `DOCKER_HOST`/`DOCKER_CONTEXT` remotos. Após sucesso, falha ou cancelamento, SHALL remover os recursos e recibos temporários próprios e verificar sua ausência; sem prova de cleanup, o workflow falha fechado.
+
+#### Scenario: Cleanup após erro ou cancelamento
+- **WHEN** uma etapa do restore falha ou o workflow é cancelado
+- **THEN** o canal tenta cleanup delimitado pela identidade da execução e registra somente resultado sanitizado; recursos não identificáveis impedem ensaio no host
+
+#### Scenario: Contexto Docker remoto herdado
+- **WHEN** o ambiente contém um contexto/endpoint Docker remoto ou o socket local não está disponível
+- **THEN** o helper força o socket local, não consulta o daemon remoto e falha sanitizado antes de criar ou remover containers se não puder acessar o socket fixo
+
+### Requirement: Recibo operacional mínimo da recuperação
+O workflow SHALL preservar somente resultado, auditoria e cleanup sanitizados fora do banco da aplicação. MUST NOT persistir dump, dados restaurados, stdout/stderr bruto, credenciais ou recibos temporários de ensaio.
+
+#### Scenario: Restore isolado concluído
+- **WHEN** a validação termina e os recursos temporários foram removidos
+- **THEN** permanece somente o registro operacional mínimo da execução e não há alvo PostgreSQL de teste
+
 ### Requirement: Promoção para produção protegida
 Substituir ou promover o banco global de produção SHALL exigir inventário atualizado, plano de impacto/rollback e autorização operacional específica, separados da ação de iniciar ou validar uma cópia.
 
 #### Scenario: Promoção sem gate operacional
 - **WHEN** uma recuperação validada ainda não tem autorização específica de produção
-- **THEN** o sistema preserva o banco ativo e mantém a recuperação isolada para revisão
+- **THEN** o sistema preserva o banco ativo, remove o alvo temporário após os checks e mantém apenas o recibo operacional sanitizado
 
 ### Requirement: Retenção sem descarte prematuro
 Para o backup global PostgreSQL, o sistema SHALL manter somente o snapshot mais recente após validação e recibo durável. MUST NOT esquecer nem podar snapshots antes dessa confirmação. Cada recibo SHALL persistir `retention_status` (`unknown`, `pending`, `complete` ou `failed`); `pending` precede qualquer remoção e `complete` exige confirmação final do único alvo restante. A política é diária, separada da mídia fria, e não define RPO/RTO.

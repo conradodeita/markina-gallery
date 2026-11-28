@@ -19,14 +19,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from sqlalchemy.engine import URL, make_url
+if TYPE_CHECKING:
+    from sqlalchemy.engine import URL
 
 PINNED_POSTGRESQL_MAJOR = 17
 PINNED_RESTIC_VERSION = "0.20.0"
 PINNED_RCLONE_VERSION = "1.76.0"
 ARCHIVE_FILENAME = "global-postgresql.dump"
 SNAPSHOT_TAG = "global-postgresql"
+VALIDATION_MANIFEST_FILENAME = "global-postgresql-latest.json"
+VALIDATION_MANIFEST_VERSION = 1
 
 _REMOTE_PATTERN = re.compile(r"^rclone:([A-Za-z0-9_.-]+):([A-Za-z0-9_./-]+)$")
 _VERSION_PATTERN = re.compile(r"\b[vV]?(\d+)\.(\d+)(?:\.(\d+))?\b")
@@ -74,6 +78,15 @@ class GlobalPostgreSQLBackupReceipt:
 class GlobalPostgreSQLBackupRetentionReceipt:
     snapshot_id: str
     removed_snapshot_count: int
+
+
+@dataclass(frozen=True)
+class GlobalPostgreSQLValidatedSnapshot:
+    snapshot_id: str
+    created_at: datetime
+    archive_size_bytes: int
+    archive_sha256: str
+    validated_at: datetime
 
 
 @dataclass(frozen=True)
@@ -164,6 +177,8 @@ def _validate_restic_rclone_versions(config: GlobalPostgreSQLBackupConfig) -> No
 
 
 def _database_url_without_password(value: str) -> tuple[URL, URL]:
+    from sqlalchemy.engine import URL, make_url
+
     try:
         database_url = make_url(value)
     except (TypeError, ValueError):
@@ -284,6 +299,162 @@ def _command_environment(
     if pgpass_file is not None:
         pg_env["PGPASSFILE"] = str(pgpass_file)
     return pg_env, restic_env
+
+
+def _validation_manifest_remote(repository: str) -> str:
+    match = _REMOTE_PATTERN.fullmatch(repository)
+    if match is None:
+        raise GlobalPostgreSQLBackupError("configuration_invalid")
+    remote, repository_path = match.groups()
+    return (
+        f"rclone:{remote}:{repository_path}.control/"
+        f"{VALIDATION_MANIFEST_FILENAME}"
+    )
+
+
+def _run_rclone_manifest_command(
+    *,
+    config: GlobalPostgreSQLBackupConfig,
+    restic_environment: dict[str, str],
+    command: str,
+    payload: bytes | None = None,
+) -> bytes:
+    if (
+        command not in {"cat", "rcat"}
+        or (command == "cat" and payload is not None)
+        or (command == "rcat" and payload is None)
+    ):
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    if payload is not None and len(payload) > 4096:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    args = [
+        shutil.which(config.rclone_executable) or config.rclone_executable,
+        command,
+    ]
+    if command == "cat":
+        # Bound memory use even if a remote object is unexpectedly large.
+        args.extend(["--head", "4097"])
+    args.append(_validation_manifest_remote(config.repository))
+    process_options: dict[str, object] = {
+        "stdout": subprocess.PIPE if command == "cat" else subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "env": restic_environment,
+        "timeout": 60,
+        "shell": False,
+    }
+    if payload is None:
+        process_options["stdin"] = subprocess.DEVNULL
+    else:
+        process_options["input"] = payload
+    try:
+        result = subprocess.run(args, **process_options, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise GlobalPostgreSQLBackupError("validation_manifest_io_failed") from None
+    if result.returncode != 0:
+        raise GlobalPostgreSQLBackupError("validation_manifest_io_failed")
+    return result.stdout if command == "cat" and isinstance(result.stdout, bytes) else b""
+
+
+def _parse_validation_manifest(payload: bytes) -> dict[str, object]:
+    if not isinstance(payload, bytes) or len(payload) > 4096:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    def reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate_key")
+            result[key] = value
+        return result
+
+    try:
+        manifest = json.loads(payload, object_pairs_hook=reject_duplicate_keys)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid") from None
+    required = {
+        "version",
+        "status",
+        "snapshot_id",
+        "archive_filename",
+        "archive_size_bytes",
+        "archive_sha256",
+        "validated_at",
+    }
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != required
+        or type(manifest.get("version")) is not int
+        or manifest["version"] != VALIDATION_MANIFEST_VERSION
+        or manifest.get("status") != "validated"
+        or not isinstance(manifest.get("snapshot_id"), str)
+        or re.fullmatch(r"[0-9a-f]{8,64}", manifest["snapshot_id"]) is None
+        or manifest.get("archive_filename") != ARCHIVE_FILENAME
+        or type(manifest.get("archive_size_bytes")) is not int
+        or manifest["archive_size_bytes"] <= 0
+        or not isinstance(manifest.get("archive_sha256"), str)
+        or re.fullmatch(r"[0-9a-f]{64}", manifest["archive_sha256"]) is None
+        or not isinstance(manifest.get("validated_at"), str)
+    ):
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    timestamp = manifest["validated_at"]
+    try:
+        parsed_timestamp = datetime.fromisoformat(
+            f"{timestamp[:-1]}+00:00" if timestamp.endswith("Z") else timestamp
+        )
+    except ValueError:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid") from None
+    if parsed_timestamp.tzinfo is None:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    return manifest
+
+
+def _publish_validated_snapshot_manifest(
+    *,
+    config: GlobalPostgreSQLBackupConfig,
+    restic_environment: dict[str, str],
+    snapshot_id: str,
+    archive_size_bytes: int,
+    archive_sha256: str,
+    validated_at: datetime | None = None,
+) -> None:
+    instant = validated_at or datetime.now(UTC)
+    if instant.tzinfo is None:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    manifest = {
+        "version": VALIDATION_MANIFEST_VERSION,
+        "status": "validated",
+        "snapshot_id": snapshot_id,
+        "archive_filename": ARCHIVE_FILENAME,
+        "archive_size_bytes": archive_size_bytes,
+        "archive_sha256": archive_sha256,
+        "validated_at": instant.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+    }
+    if (
+        re.fullmatch(r"[0-9a-f]{8,64}", snapshot_id) is None
+        or type(archive_size_bytes) is not int
+        or archive_size_bytes <= 0
+        or re.fullmatch(r"[0-9a-f]{64}", archive_sha256) is None
+    ):
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    encoded = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n").encode(
+        "utf-8"
+    )
+    if len(encoded) > 4096:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+    _run_rclone_manifest_command(
+        config=config,
+        restic_environment=restic_environment,
+        command="rcat",
+        payload=encoded,
+    )
+    if (
+        _run_rclone_manifest_command(
+            config=config,
+            restic_environment=restic_environment,
+            command="cat",
+        )
+        != encoded
+    ):
+        raise GlobalPostgreSQLBackupError("validation_manifest_readback_failed")
 
 
 def _snapshot_id(stdout: bytes) -> str:
@@ -418,6 +589,13 @@ def create_global_postgresql_backup(
             or restored_hash != dump_digest.hexdigest()
         ):
             raise GlobalPostgreSQLBackupError("snapshot_readback_failed")
+        _publish_validated_snapshot_manifest(
+            config=config,
+            restic_environment=restic_env,
+            snapshot_id=snapshot_id,
+            archive_size_bytes=dump_size,
+            archive_sha256=dump_digest.hexdigest(),
+        )
 
     return GlobalPostgreSQLBackupReceipt(
         snapshot_id=snapshot_id,
@@ -431,6 +609,7 @@ def _readback_archive(
     config: GlobalPostgreSQLBackupConfig,
     restic_env: dict[str, str],
     snapshot_id: str,
+    pg_restore_command_prefix: tuple[str, ...] = (),
 ) -> tuple[str, int, int]:
     restic_dump = _start(
         [
@@ -446,11 +625,19 @@ def _readback_archive(
     )
     restore_env = _base_environment()
     try:
-        pg_restore = _start(
-            [
+        if pg_restore_command_prefix:
+            pg_restore_command = [
+                *pg_restore_command_prefix,
+                config.pg_restore_executable,
+                "--list",
+            ]
+        else:
+            pg_restore_command = [
                 shutil.which(config.pg_restore_executable) or config.pg_restore_executable,
                 "--list",
-            ],
+            ]
+        pg_restore = _start(
+            pg_restore_command,
             stdin=subprocess.PIPE,
             env=restore_env,
         )
@@ -584,6 +771,109 @@ def _run_restic_retention_command(
         raise GlobalPostgreSQLBackupError(error_code) from None
     if result.returncode != 0:
         raise GlobalPostgreSQLBackupError(error_code)
+
+
+def resolve_latest_validated_global_postgresql_snapshot(
+    config: GlobalPostgreSQLBackupConfig,
+    *,
+    pg_restore_command_prefix: tuple[str, ...] = (),
+) -> GlobalPostgreSQLValidatedSnapshot:
+    """Resolve and revalidate the newest snapshot without consulting the app DB."""
+    password_file, rclone_config = _validate_config(config)
+    if pg_restore_command_prefix:
+        _validate_restic_rclone_versions(config)
+        _validate_pg_restore_command(config, pg_restore_command_prefix)
+    else:
+        _validate_tool_versions(config)
+    _, restic_environment = _command_environment(
+        password_file,
+        rclone_config,
+        pgpass_file=None,
+    )
+    inventory = _restic_snapshot_inventory(
+        config=config,
+        restic_environment=restic_environment,
+    )
+    if not inventory:
+        raise GlobalPostgreSQLBackupError("snapshot_unavailable")
+    if any(item.tags != (SNAPSHOT_TAG,) for item in inventory):
+        raise GlobalPostgreSQLBackupError("snapshot_inventory_ambiguous")
+    latest_time = max(item.created_at for item in inventory)
+    latest_items = [item for item in inventory if item.created_at == latest_time]
+    if len(latest_items) != 1:
+        raise GlobalPostgreSQLBackupError("snapshot_selection_ambiguous")
+    target = latest_items[0]
+
+    marker_payload = _run_rclone_manifest_command(
+        config=config,
+        restic_environment=restic_environment,
+        command="cat",
+    )
+    manifest = _parse_validation_manifest(marker_payload)
+    if manifest["snapshot_id"] != target.snapshot_id:
+        raise GlobalPostgreSQLBackupError("latest_snapshot_not_validated")
+    try:
+        validated_at = datetime.fromisoformat(
+            f"{manifest['validated_at'][:-1]}+00:00"
+            if str(manifest["validated_at"]).endswith("Z")
+            else str(manifest["validated_at"])
+        ).astimezone(UTC)
+    except (TypeError, ValueError):
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid") from None
+    if validated_at < target.created_at:
+        raise GlobalPostgreSQLBackupError("validation_manifest_invalid")
+
+    _run_restic_retention_command(
+        config=config,
+        restic_environment=restic_environment,
+        args=["check"],
+        error_code="snapshot_check_failed",
+    )
+    actual_sha256, actual_size, restore_status = _readback_archive(
+        config=config,
+        restic_env=restic_environment,
+        snapshot_id=target.snapshot_id,
+        pg_restore_command_prefix=pg_restore_command_prefix,
+    )
+    if (
+        restore_status != 0
+        or actual_size != manifest["archive_size_bytes"]
+        or actual_sha256 != manifest["archive_sha256"]
+    ):
+        raise GlobalPostgreSQLBackupError("snapshot_readback_failed")
+    return GlobalPostgreSQLValidatedSnapshot(
+        snapshot_id=target.snapshot_id,
+        created_at=target.created_at,
+        archive_size_bytes=actual_size,
+        archive_sha256=actual_sha256,
+        validated_at=validated_at,
+    )
+
+
+def _validate_pg_restore_command(
+    config: GlobalPostgreSQLBackupConfig,
+    command_prefix: tuple[str, ...],
+) -> None:
+    try:
+        result = subprocess.run(
+            [*command_prefix, config.pg_restore_executable, "--version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=_base_environment(),
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="strict",
+            timeout=30,
+            shell=False,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise GlobalPostgreSQLBackupError("tool_version_unverified") from None
+    if result.returncode != 0:
+        raise GlobalPostgreSQLBackupError("tool_version_unverified")
+    if _first_version(result.stdout)[0] != PINNED_POSTGRESQL_MAJOR:
+        raise GlobalPostgreSQLBackupError("tool_version_mismatch")
 
 
 def apply_global_postgresql_backup_retention(

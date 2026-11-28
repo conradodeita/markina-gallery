@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -223,6 +224,7 @@ def test_backup_streams_dump_and_checks_decrypted_readback(tmp_path: Path) -> No
     restore_process = _FakeProcess(has_stdin=True)
     processes = [backup_process, dump_process, readback_process, restore_process]
     calls: list[tuple[list[str], dict[str, object]]] = []
+    published: list[dict[str, object]] = []
 
     def fake_start(args: list[str], **kwargs: object) -> _FakeProcess:
         calls.append((args, kwargs))
@@ -233,6 +235,11 @@ def test_backup_streams_dump_and_checks_decrypted_readback(tmp_path: Path) -> No
         patch.object(backup, "_validate_tool_versions"),
         patch.object(backup, "_temporary_pgpass", return_value=nullcontext(None)),
         patch.object(backup, "_start", side_effect=fake_start),
+        patch.object(
+            backup,
+            "_publish_validated_snapshot_manifest",
+            side_effect=lambda **values: published.append(values),
+        ),
     ):
         receipt = backup.create_global_postgresql_backup(database_url, config)
 
@@ -260,6 +267,315 @@ def test_backup_streams_dump_and_checks_decrypted_readback(tmp_path: Path) -> No
     assert restic_env["RCLONE_CONFIG"] == str(config.rclone_config_file)
     assert "DATABASE_URL" not in restic_env
     assert "PGPASSFILE" not in restic_env
+    assert len(published) == 1
+    assert published[0]["snapshot_id"] == receipt.snapshot_id
+    assert published[0]["archive_size_bytes"] == len(archive)
+    assert published[0]["archive_sha256"] == backup.hashlib.sha256(archive).hexdigest()
+
+
+def _validation_manifest(
+    snapshot_id: str,
+    archive: bytes,
+    *,
+    validated_at: str = "2026-11-28T12:00:00Z",
+) -> bytes:
+    return (
+        json.dumps(
+            {
+                "version": backup.VALIDATION_MANIFEST_VERSION,
+                "status": "validated",
+                "snapshot_id": snapshot_id,
+                "archive_filename": backup.ARCHIVE_FILENAME,
+                "archive_size_bytes": len(archive),
+                "archive_sha256": backup.hashlib.sha256(archive).hexdigest(),
+                "validated_at": validated_at,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
+def _validated_snapshot(
+    snapshot_id: str,
+    timestamp: str,
+    *,
+    tags: tuple[str, ...] = (backup.SNAPSHOT_TAG,),
+) -> backup._ResticSnapshot:
+    return backup._ResticSnapshot(
+        snapshot_id=snapshot_id,
+        created_at=datetime.fromisoformat(
+            f"{timestamp[:-1]}+00:00" if timestamp.endswith("Z") else timestamp
+        ),
+        tags=tags,
+    )
+
+
+def _stub_snapshot_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    config: backup.GlobalPostgreSQLBackupConfig,
+    inventory: list[backup._ResticSnapshot],
+    marker: bytes,
+    readback: tuple[str, int, int],
+) -> list[list[str]]:
+    restic_commands: list[list[str]] = []
+    monkeypatch.setattr(backup, "_validate_tool_versions", lambda _config: None)
+    monkeypatch.setattr(backup, "_command_environment", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(
+        backup,
+        "_restic_snapshot_inventory",
+        lambda **_kwargs: inventory,
+    )
+    monkeypatch.setattr(
+        backup,
+        "_run_rclone_manifest_command",
+        lambda **_kwargs: marker,
+    )
+
+    def run_restic(**kwargs: object) -> None:
+        restic_commands.append(kwargs["args"])
+
+    monkeypatch.setattr(backup, "_run_restic_retention_command", run_restic)
+    monkeypatch.setattr(backup, "_readback_archive", lambda **_kwargs: readback)
+    return restic_commands
+
+
+def test_manifest_parser_rejects_duplicate_keys_and_oversized_payload() -> None:
+    valid = _validation_manifest("a" * 64, b"archive")
+    duplicate = valid.replace(b'"status":"validated"', b'"status":"failed","status":"validated"')
+    for payload in (duplicate, b" " * 4097):
+        with pytest.raises(backup.GlobalPostgreSQLBackupError) as error:
+            backup._parse_validation_manifest(payload)
+        assert str(error.value) == "validation_manifest_invalid"
+
+
+def test_manifest_publish_reads_back_exact_bounded_object(tmp_path: Path) -> None:
+    config = _make_config(tmp_path)
+    archive = b"synthetic archive"
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    payloads: list[bytes] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> SimpleNamespace:
+        calls.append((args, kwargs))
+        if args[1] == "rcat":
+            payloads.append(kwargs["input"])
+            return SimpleNamespace(returncode=0, stdout=None)
+        return SimpleNamespace(returncode=0, stdout=payloads[-1])
+
+    with (
+        patch.object(backup.shutil, "which", return_value="rclone"),
+        patch.object(backup.subprocess, "run", side_effect=fake_run),
+    ):
+        backup._publish_validated_snapshot_manifest(
+            config=config,
+            restic_environment={},
+            snapshot_id="a" * 64,
+            archive_size_bytes=len(archive),
+            archive_sha256=backup.hashlib.sha256(archive).hexdigest(),
+            validated_at=datetime(2026, 11, 28, 12, 0, tzinfo=UTC),
+        )
+
+    assert len(calls) == 2
+    assert calls[0][0][1] == "rcat"
+    assert calls[1][0][1:4] == ["cat", "--head", "4097"]
+    assert calls[0][0][-1] == calls[1][0][-1]
+    assert calls[0][0][-1].endswith(".control/global-postgresql-latest.json")
+    assert calls[0][1]["input"] == payloads[0]
+    assert json.loads(payloads[0])["snapshot_id"] == "a" * 64
+    assert calls[0][1]["stderr"] == subprocess.DEVNULL
+
+
+def test_snapshot_resolver_returns_only_latest_snapshot_with_matching_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _make_config(tmp_path)
+    archive = b"validated synthetic archive"
+    old_id = "1" * 64
+    latest_id = "2" * 64
+    inventory = [
+        _validated_snapshot(old_id, "2026-11-27T10:00:00Z"),
+        _validated_snapshot(latest_id, "2026-11-28T10:00:00Z"),
+    ]
+    commands = _stub_snapshot_resolution(
+        monkeypatch,
+        config=config,
+        inventory=inventory,
+        marker=_validation_manifest(latest_id, archive),
+        readback=(backup.hashlib.sha256(archive).hexdigest(), len(archive), 0),
+    )
+
+    resolved = backup.resolve_latest_validated_global_postgresql_snapshot(config)
+
+    assert resolved.snapshot_id == latest_id
+    assert resolved.created_at == inventory[-1].created_at
+    assert resolved.archive_size_bytes == len(archive)
+    assert commands == [["check"]]
+
+
+def test_snapshot_resolver_can_validate_with_isolated_container_pg_restore(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _make_config(tmp_path)
+    archive = b"validated synthetic archive"
+    snapshot_id = "a" * 64
+    inventory = [_validated_snapshot(snapshot_id, "2026-11-28T10:00:00Z")]
+    commands = _stub_snapshot_resolution(
+        monkeypatch,
+        config=config,
+        inventory=inventory,
+        marker=_validation_manifest(snapshot_id, archive),
+        readback=(backup.hashlib.sha256(archive).hexdigest(), len(archive), 0),
+    )
+    monkeypatch.setattr(backup, "_validate_restic_rclone_versions", lambda _config: None)
+    version_calls: list[list[str]] = []
+
+    def validate_restore_command(
+        _config: backup.GlobalPostgreSQLBackupConfig,
+        prefix: tuple[str, ...],
+    ) -> None:
+        version_calls.append([*prefix, "pg_restore", "--version"])
+
+    monkeypatch.setattr(backup, "_validate_pg_restore_command", validate_restore_command)
+    readback_calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        backup,
+        "_readback_archive",
+        lambda **kwargs: readback_calls.append(kwargs["pg_restore_command_prefix"])
+        or (backup.hashlib.sha256(archive).hexdigest(), len(archive), 0),
+    )
+
+    result = backup.resolve_latest_validated_global_postgresql_snapshot(
+        config,
+        pg_restore_command_prefix=(
+            "docker",
+            "exec",
+            "--interactive",
+            "--user",
+            "postgres",
+            "fixture-container",
+        ),
+    )
+
+    assert result.snapshot_id == snapshot_id
+    assert version_calls == [
+        ["docker", "exec", "--interactive", "--user", "postgres", "fixture-container", "pg_restore", "--version"]
+    ]
+    assert readback_calls == [
+        ("docker", "exec", "--interactive", "--user", "postgres", "fixture-container")
+    ]
+    assert commands == [["check"]]
+
+
+def test_snapshot_resolver_does_not_fallback_when_newest_lacks_matching_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _make_config(tmp_path)
+    archive = b"older validated archive"
+    old_id = "1" * 64
+    latest_id = "2" * 64
+    inventory = [
+        _validated_snapshot(old_id, "2026-11-27T10:00:00Z"),
+        _validated_snapshot(latest_id, "2026-11-28T10:00:00Z"),
+    ]
+    _stub_snapshot_resolution(
+        monkeypatch,
+        config=config,
+        inventory=inventory,
+        marker=_validation_manifest(old_id, archive),
+        readback=(backup.hashlib.sha256(archive).hexdigest(), len(archive), 0),
+    )
+    readback = patch.object(backup, "_readback_archive")
+
+    with readback as readback_mock, pytest.raises(
+        backup.GlobalPostgreSQLBackupError
+    ) as error:
+        backup.resolve_latest_validated_global_postgresql_snapshot(config)
+
+    assert str(error.value) == "latest_snapshot_not_validated"
+    readback_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("inventory", "expected_code"),
+    [
+        ([], "snapshot_unavailable"),
+        (
+            [_validated_snapshot("1" * 64, "2026-11-28T10:00:00Z", tags=("other",))],
+            "snapshot_inventory_ambiguous",
+        ),
+        (
+            [
+                _validated_snapshot("1" * 64, "2026-11-28T10:00:00Z"),
+                _validated_snapshot("2" * 64, "2026-11-28T10:00:00Z"),
+            ],
+            "snapshot_selection_ambiguous",
+        ),
+    ],
+)
+def test_snapshot_resolver_fails_closed_for_missing_or_ambiguous_inventory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inventory: list[backup._ResticSnapshot],
+    expected_code: str,
+) -> None:
+    config = _make_config(tmp_path)
+    calls: list[str] = []
+    monkeypatch.setattr(backup, "_validate_tool_versions", lambda _config: None)
+    monkeypatch.setattr(backup, "_command_environment", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(backup, "_restic_snapshot_inventory", lambda **_kwargs: inventory)
+    monkeypatch.setattr(
+        backup,
+        "_run_rclone_manifest_command",
+        lambda **_kwargs: calls.append("marker") or b"{}",
+    )
+
+    with pytest.raises(backup.GlobalPostgreSQLBackupError) as error:
+        backup.resolve_latest_validated_global_postgresql_snapshot(config)
+
+    assert str(error.value) == expected_code
+    assert calls == []
+
+
+def test_snapshot_resolver_rejects_readback_mismatch_and_check_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _make_config(tmp_path)
+    archive = b"expected archive"
+    snapshot_id = "a" * 64
+    inventory = [_validated_snapshot(snapshot_id, "2026-11-28T10:00:00Z")]
+    _stub_snapshot_resolution(
+        monkeypatch,
+        config=config,
+        inventory=inventory,
+        marker=_validation_manifest(snapshot_id, archive),
+        readback=("0" * 64, len(archive), 0),
+    )
+
+    with pytest.raises(backup.GlobalPostgreSQLBackupError) as error:
+        backup.resolve_latest_validated_global_postgresql_snapshot(config)
+    assert str(error.value) == "snapshot_readback_failed"
+
+    _stub_snapshot_resolution(
+        monkeypatch,
+        config=config,
+        inventory=inventory,
+        marker=_validation_manifest(snapshot_id, archive),
+        readback=(backup.hashlib.sha256(archive).hexdigest(), len(archive), 0),
+    )
+
+    def fail_check(**_kwargs: object) -> None:
+        raise backup.GlobalPostgreSQLBackupError("snapshot_check_failed")
+
+    monkeypatch.setattr(backup, "_run_restic_retention_command", fail_check)
+    with pytest.raises(backup.GlobalPostgreSQLBackupError) as error:
+        backup.resolve_latest_validated_global_postgresql_snapshot(config)
+    assert str(error.value) == "snapshot_check_failed"
 
 
 def test_readback_mismatch_is_not_reported_as_verified(tmp_path: Path) -> None:
