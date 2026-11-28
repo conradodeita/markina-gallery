@@ -2,9 +2,7 @@
 
 ### Requirement: Carteira finita do tenant do proprietário
 
-O tenant associado de forma inequívoca ao `PlatformOwner` SHALL usar carteira finita após conversão autorizada. Novos uploads SHALL reservar e consumir créditos conforme o mesmo contrato de um tenant fotógrafo. O proprietário SHALL conceder créditos manualmente à própria carteira pelo fluxo global existente, com auditoria e idempotência, e MUST NOT iniciar checkout de pagamento para si mesmo.
-
-O papel global `PlatformOwner`, as capacidades de administração da Plataforma e a gestão de carteiras e operações dos demais tenants SHALL permanecer inalterados. O saldo finito do tenant próprio MUST NOT limitar ações administrativas globais.
+O tenant associado de forma inequívoca ao `PlatformOwner` SHALL usar carteira finita após conversão autorizada. Novos uploads SHALL reservar e consumir créditos conforme o contrato de um tenant fotógrafo. O proprietário SHALL conceder créditos manualmente à própria carteira pelo fluxo global existente, com auditoria e idempotência, e MUST NOT iniciar checkout de pagamento para si mesmo.
 
 #### Scenario: Proprietário utiliza o produto como fotógrafo
 
@@ -21,6 +19,16 @@ O papel global `PlatformOwner`, as capacidades de administração da Plataforma 
 
 - **WHEN** o saldo do tenant próprio está zerado e o proprietário abre a Plataforma ou administra uma carteira de outro tenant
 - **THEN** suas capacidades globais continuam disponíveis e não usam nem consomem o saldo do tenant próprio
+
+### Requirement: Independência das capacidades globais do proprietário
+
+O papel `PlatformOwner`, a Plataforma e a gestão dos demais tenants SHALL permanecer inalterados. Nenhuma ação administrativa global SHALL consultar, reservar ou consumir créditos da carteira do tenant próprio. Falta de saldo nessa carteira MUST NOT bloquear a administração global.
+
+#### Scenario: Carteira própria sem saldo
+
+- **WHEN** o proprietário tem saldo zero em seu tenant e administra outro fotógrafo
+- **THEN** a ação global mantém os mesmos fatores, autorização, efeitos e auditoria anteriores
+- **AND** a carteira do proprietário permanece inalterada
 
 #### Scenario: Histórico anterior
 
