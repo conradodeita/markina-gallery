@@ -225,6 +225,7 @@
   background: var(--mk-surface-subtle);
 }
 
+.tenantOperations,
 .formPanel,
 .formFields {
   display: grid;

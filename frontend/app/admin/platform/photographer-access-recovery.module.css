@@ -65,11 +65,8 @@
 .panel ul { display: grid; gap: 1rem; padding: 0; margin: 0; list-style: none; }
 .panel li { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--mk-border); border-radius: var(--mk-radius-md); }
 .panel [role="status"] { padding: 1rem; border-radius: var(--mk-radius-sm); background: var(--mk-info-soft); color: var(--mk-ink); }
-.panel.statusForm { padding: 1.5rem; border: 1px solid var(--mk-border); border-radius: var(--mk-radius-md); background: var(--mk-surface-subtle); }
-.statusForm > :is(h3, p, button, label:has(input[type="checkbox"])) { grid-column: 1 / -1; }
 @media (min-width: 768px) {
   .panel .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .panel.statusForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel form > :is(p, button, label:has(input[type="checkbox"])) { grid-column: 1 / -1; }
   .panel button { width: fit-content; max-width: 100%; }

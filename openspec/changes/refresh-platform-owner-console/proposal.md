@@ -8,6 +8,7 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 - Adaptar o diretório e o resumo da conta dentro da página Plataforma, com busca, paginação, estados e dados mínimos já existentes.
 - Adaptar a auditoria administrativa e os registros de armazenamento externo.
 - Adaptar edição, prévia, publicação explícita e histórico de aceite dos Termos.
+- Dar tratamento visual próprio à liberação de endereço e à suspensão ou reativação da conta.
 - Preservar a consulta explícita e a revisão de acesso do proprietário.
 
 ## Capabilities

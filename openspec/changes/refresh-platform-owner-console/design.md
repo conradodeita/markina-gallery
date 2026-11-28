@@ -8,7 +8,7 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 | Origem | Escopo confirmado | Recorte atual |
 | --- | --- | --- |
-| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria, armazenamento, editor dos Termos e histórico. |
+| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria, armazenamento, Termos/histórico, liberação de endereço e disponibilidade. |
 | `/admin/credits` e `OwnerCreditOperations` | Uma rota compartilhada com experiência separada por capability. O proprietário gerencia pacotes, consulta carteiras, concede/revoga créditos e revisa compras. | Inventariado. |
 | `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
 
@@ -29,6 +29,11 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 - Editar, ver a prévia e salvar rascunho ocupam um painel. Publicação explícita ocupa um painel separado, com aceite, senha e TOTP existentes. `/api/admin/platform/terms/{draft,versions,publish}` preserva os contratos e estados atuais.
 - O protocolo por conta usa `GET /api/admin/platform/terms/acceptances/{tenant_id}`. Mantém a versão, conteúdo, identidades, UTC, ambiente e hash retornados. Campos e protocolos longos se adaptam em celular.
+
+### Endereço e disponibilidade da conta
+
+- Os formulários sensíveis têm painéis separados e mantêm as mesmas condições de exibição. Endereço reservado preserva `POST /api/admin/platform/console/tenants/{tenant_id}/hostname/activate`, SHA-256, confirmação, senha, TOTP, estado e hostname esperados e identificador de intenção.
+- Suspensão e reativação mantêm `POST /api/admin/platform/console/tenants/{tenant_id}/status`, conferência do estado, senha e TOTP e identificador de intenção. Uma conta encerrada continua fora do controle comum. Recarregar o resumo após uma resposta preserva os dados atuais.
 
 ## Risks / Trade-offs
 

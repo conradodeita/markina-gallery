@@ -6,7 +6,6 @@ import { MarkinaButton, PageHeading, StatusBadge, SurfaceCard, SystemState } fro
 import { useConsoleAccess } from "./use-console-access";
 import { PhotographerTotpSupport, supportReasonLabel } from "./photographer-totp-support";
 import { PhotographerAccessRecovery } from "./photographer-access-recovery";
-import recoveryStyles from "./photographer-access-recovery.module.css";
 import { PhotographerTermsEditor } from "./photographer-terms-editor";
 import { PhotographerTermsHistory } from "./photographer-terms-history";
 import { TenantClosureConsole } from "./tenant-closure-console";
@@ -241,24 +240,30 @@ function ConsoleContent() {
       <small className={styles.observed}>Banco da aplicação · consulta da conta em <time dateTime={detail.observed_at}>{new Date(detail.observed_at).toLocaleString("pt-BR")}</time></small>
     </div>
       <TenantClosureConsole key={`closure:${detail.tenant_id}`} tenantId={detail.tenant_id} onUpdated={() => consultTenant(detail.tenant_id)} />
-      {detail.canonical_host && detail.canonical_host_status === "reserved" ? <form onSubmit={activateHostname}>
+      <div className={styles.tenantOperations}>
+      {detail.canonical_host && detail.canonical_host_status === "reserved" ? <form className={styles.formPanel} aria-label="Liberação de endereço" onSubmit={activateHostname}>
         <h3>Liberar endereço do fotógrafo</h3>
         <p>Revise o relatório de DNS, certificado e rota antes de liberar. Informe o SHA-256 do relatório revisado. O hash identifica o arquivo; ele não comprova sozinho o conteúdo.</p>
         <label>SHA-256 do relatório operacional<input type="text" inputMode="text" autoComplete="off" spellCheck={false} required minLength={64} maxLength={64} pattern="[0-9a-f]{64}" value={hostnameHash} onChange={(event) => setHostnameHash(event.target.value.toLowerCase())} /></label>
-        <label><input type="checkbox" required checked={hostnameConfirmed} onChange={(event) => setHostnameConfirmed(event.target.checked)} />Confirmo que revisei o relatório para este endereço</label>
-        <label>Senha do proprietário para esta liberação<input type="password" autoComplete="current-password" required maxLength={128} value={hostnamePassword} onChange={(event) => setHostnamePassword(event.target.value)} /></label>
-        <label>Código do autenticador para esta liberação<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={hostnameTotp} onChange={(event) => setHostnameTotp(event.target.value)} /></label>
+        <label className={styles.check}><input type="checkbox" required checked={hostnameConfirmed} onChange={(event) => setHostnameConfirmed(event.target.checked)} />Confirmo que revisei o relatório para este endereço</label>
+        <div className={styles.formFields}>
+          <label>Senha do proprietário para esta liberação<input type="password" autoComplete="current-password" required maxLength={128} value={hostnamePassword} onChange={(event) => setHostnamePassword(event.target.value)} /></label>
+          <label>Código do autenticador para esta liberação<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={hostnameTotp} onChange={(event) => setHostnameTotp(event.target.value)} /></label>
+        </div>
         <MarkinaButton disabled={busy || !/^[0-9a-f]{64}$/.test(hostnameHash)}>Confirmar liberação do endereço</MarkinaButton>
       </form> : null}
-      {detail.canonical_host && detail.canonical_host_status === "ready" ? <p>Este endereço está liberado para uso.</p> : null}
-      {detail.lifecycle !== "closed" ? <form className={`${recoveryStyles.panel} ${recoveryStyles.statusForm}`} onSubmit={changeStatus}>
+      {detail.canonical_host && detail.canonical_host_status === "ready" ? <p className={styles.hint}>Este endereço está liberado para uso.</p> : null}
+      {detail.lifecycle !== "closed" ? <form className={styles.formPanel} aria-label="Disponibilidade da conta" onSubmit={changeStatus}>
         <h3>{detail.status === "active" ? "Suspender conta" : "Reativar conta"}</h3>
         <p>Suspender bloqueia acessos, uploads, processamento e mensagens. Os dados e a conciliação de pagamentos já iniciados são preservados.</p>
-        <label>Senha atual<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-        <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
-        <label><input type="checkbox" required />Confirmo a alteração do estado desta conta</label>
+        <div className={styles.formFields}>
+          <label>Senha atual<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
+        </div>
+        <label className={styles.check}><input type="checkbox" required />Confirmo a alteração do estado desta conta</label>
         <MarkinaButton disabled={busy}>{detail.status === "active" ? "Confirmar suspensão" : "Confirmar reativação"}</MarkinaButton>
-      </form> : <p>A conta encerrada não pode ser ativada pelo controle comum de disponibilidade. Use o fluxo de recuperação e reabertura acima.</p>}
+      </form> : <p className={styles.hint}>A conta encerrada não pode ser ativada pelo controle comum de disponibilidade. Use o fluxo de recuperação e reabertura acima.</p>}
+      </div>
       <PhotographerTotpSupport key={`totp-support:${detail.tenant_id}`} tenantId={detail.tenant_id} />
       <PhotographerAccessRecovery key={`access-recovery:${detail.tenant_id}`} tenantId={detail.tenant_id} />
     </SurfaceCard> : null}

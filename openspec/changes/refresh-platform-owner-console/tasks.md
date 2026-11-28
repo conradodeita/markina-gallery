@@ -23,3 +23,11 @@
 
 - Edge em 1440 px abriu a prévia e confirmou a separação do PUT de rascunho e POST protegido pelo aceite, revisão, senha e TOTP, todos interceptados. Em 390 e 320 px, examinou o protocolo da conta, UTC e hash longo, sem escrita. As três larguras ficaram sem rolagem horizontal.
 - Vitest passou nove testes de console e Termos. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## 4. Endereço e disponibilidade da conta
+
+- [x] 4.1 Adaptar os formulários, observações e estados de liberação, suspensão e reativação.
+- [x] 4.2 Validar desktop e celular com respostas sintéticas, preservando fatores, confirmação e ausência de ação para conta encerrada.
+
+- Edge em 1440 px impediu submissão antes da confirmação e enviou somente a intenção sintética de hostname com SHA-256 e precondições. Em 390 px, confirmou suspensão e reativação com estados esperados e POSTs interceptados. Em 320 px, ocultou a ação comum na conta encerrada. Zero rolagem horizontal e nenhuma alteração real.
+- Vitest passou 21 testes de console, recuperação e encerramento. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.

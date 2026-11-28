@@ -28,3 +28,12 @@ O console SHALL distinguir edição de rascunho, publicação de versão e proto
 
 - **WHEN** consulta o rascunho ou a lista de versões
 - **THEN** vê os estados e preview autorizado, com publicação separada e protegida pelos mesmos fatores
+
+### Requirement: Apresentação separada das operações de conta
+
+O console SHALL distinguir liberação de endereço e disponibilidade da conta. Cada painel SHALL preservar as precondições, a confirmação existente e os fatores de sua operação.
+
+#### Scenario: Proprietário abre uma conta com ação disponível
+
+- **WHEN** o estado do endereço ou da conta permite uma ação
+- **THEN** a interface apresenta o formulário correspondente e preserva a conferência do estado esperado
