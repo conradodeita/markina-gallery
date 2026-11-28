@@ -326,6 +326,12 @@ O módulo `backend/app/global_postgresql_backup.py` e o teste `backend/tests/tes
 - A remoção do checkout e do cache npm temporários em `D:` foi recusada pela política do shell; ambos permanecem fora do Git. A worktree de desenvolvimento da PR e o diff preexistente de `design.md` foram preservados. Nenhum artefato temporário foi adicionado ao repositório.
 - O build não concluiu com sucesso; por isso **5.2 permanece aberta**, além de revisão humana e gates/CI da PR. Nenhuma CI foi consultada pelo executor. Não houve build Docker, produção, host, Drive, credencial real ou ativação de worker/timer.
 
+## Handoff de ações do proprietário para o worker — bloqueio das tasks 3.1/3.2 — 28/11/2026
+
+- A leitura do código confirmou um único acionamento automático: `process_scheduled_global_postgresql_backup`, chamado no fim do ciclo do worker e fechado por `GLOBAL_POSTGRESQL_BACKUP_ENABLED` ausente/false. `global_postgresql_backup_run` garante uma linha por dia UTC e seus estados atuais são `running/validated/failed/unknown`; não registra solicitação da UI nem tem chave de idempotência por ação manual.
+- Não foi implementado um botão que execute o subprocesso dentro do request da API, porque isso contornaria o worker e a agenda existentes. Também não foi criada fila, consumer, estado de solicitação ou semântica de repetição que não esteja especificada. A UI só lê recibos; GET continua sem side effects.
+- Antes de integrar cópia/verificação manual, falta decidir: (a) se o Console apenas acompanha a tentativa diária automática já existente; ou (b) se deve existir uma solicitação ad hoc separada, caso em que idempotência, handoff persistente, concorrência com a execução diária e recibo precisam de delta OpenSpec aprovado antes de código. A retenção permanece fixa em um snapshot diário validado; preparo de recuperação continua dependente da task 1.4. Até essa decisão, 3.1/3.2 permanecem abertas e não há trabalho seguro de execução manual para implementar.
+
 ## Revisão estrutural e validações locais — progresso da task 5.2 — 28/11/2026
 
 - A revisão estática confirmou um único executor Restic/Rclone, um scheduler integrado ao worker existente, empacotamento isolado no target `backup-worker` e apresentação no Console atual `/admin/platform`; não há segunda engine, fila, UI ou integração que substitua o arquivo frio de mídia.
