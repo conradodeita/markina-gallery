@@ -2047,7 +2047,9 @@ class BackupCapacityInventoryTests(unittest.TestCase):
 
         def run(args, **_kwargs):
             commands.append(args)
-            if args[0] == "ss":
+            if args[:3] == ["docker", "context", "inspect"]:
+                output = b"unix:///var/run/docker.sock\n"
+            elif args[0] == "ss":
                 output = b"tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:*\nudp UNCONN 0 0 *:53 *:*\n"
             elif args[3] == "info":
                 output = b"/var/lib/docker\n"
@@ -2095,9 +2097,41 @@ class BackupCapacityInventoryTests(unittest.TestCase):
         self.assertEqual(snapshot["docker"]["published_host_ports"], [8080])
         self.assertIn(["ss", "-H", "-lntu"], commands)
         self.assertTrue(any("SHOW server_version" in " ".join(command) for command in commands))
-        allowed_docker_commands = {"info", "ps", "volume", "network", "inspect", "exec"}
-        self.assertTrue(all(command[0] == "ss" or command[3] in allowed_docker_commands
-                            for command in commands))
+        docker_commands = [command for command in commands if command[0] == "docker"]
+        context_inspects = [command for command in docker_commands if command[1:3] == ["context", "inspect"]]
+        self.assertEqual(len(context_inspects), 1)
+        self.assertTrue(all(command[1:3] == ["--host", support.CAPACITY_DOCKER_SOCKET]
+                            for command in docker_commands if command not in context_inspects))
+        self.assertTrue(all("--context" not in command for command in docker_commands))
+
+    def test_remote_docker_context_is_rejected_without_exposing_endpoint(self):
+        host = support.LocalSupportHost()
+        remote_endpoint = "tcp://synthetic-docker-endpoint.example.invalid:2376"
+        commands = []
+
+        def run(args, **_kwargs):
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, remote_endpoint.encode("ascii") + b"\n", b"")
+
+        with (
+            patch.object(host, "_assert_host_repository", return_value=support.REPOSITORY),
+            patch.object(host, "_remote_main_sha", return_value=SHA_MAIN),
+            patch.object(host, "_git", return_value=(0, b"")),
+            patch.object(host, "_run", side_effect=run),
+            patch.object(support.os, "cpu_count", return_value=8),
+            patch.object(support.os, "getloadavg", return_value=(0.5, 1.0, 1.5), create=True),
+            patch.object(support.platform, "machine", return_value="x86_64"),
+            patch.object(Path, "read_bytes", return_value=b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
+            self.assertRaisesRegex(
+                support.SupportError, "backup_capacity_docker_endpoint_not_local",
+            ) as raised,
+        ):
+            host.collect_backup_capacity_snapshot(SHA_MAIN, SHA_CONNECTION)
+
+        self.assertNotIn(remote_endpoint, str(raised.exception))
+        self.assertEqual(commands, [[
+            "docker", "context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}",
+        ]])
 
     def test_partial_postgres_inventory_never_reports_capacity_readiness(self):
         snapshot = capacity_snapshot()

@@ -102,11 +102,16 @@ def main() -> int:
             and "support_args+=(--approval-fingerprint" not in capacity_inventory_case
             and "support_args+=(--receipt-sha256" not in capacity_inventory_case,
             "backup_capacity_inventory_must_not_accept_mutation_gate_inputs")
-    capacity_helper = HELPER.split("    def collect_backup_capacity_snapshot(", 1)[1].split(
+    capacity_helper = HELPER.split("    def _backup_capacity_docker_args(", 1)[1].split(
         "    def remove_backup_retirement_targets(", 1)[0]
     require('"SHOW server_version"' in capacity_helper
             and '"--format", "{{.DockerRootDir}}"' in capacity_helper
-            and '"ss", "-H", "-lntu"' in capacity_helper,
+            and '"ss", "-H", "-lntu"' in capacity_helper
+            and 'CAPACITY_DOCKER_SOCKET = "unix:///var/run/docker.sock"' in HELPER
+            and '"docker", "context", "inspect", "default"' in capacity_helper
+            and '"--host", CAPACITY_DOCKER_SOCKET' in capacity_helper
+            and 'backup_capacity_docker_endpoint_not_local' in capacity_helper
+            and '"--context", "default"' not in capacity_helper,
             "backup_capacity_inventory_missing_fixed_read_only_sources")
     for forbidden in ("docker compose up", "docker compose down", "pg_dump", "pg_restore", "systemctl", "rmtree", "unlink(",
                       "INSERT ", "UPDATE ", "DELETE ", "CREATE ", "DROP "):

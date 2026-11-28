@@ -24,13 +24,15 @@ Se o PostgreSQL estiver ausente, ambíguo, parado ou sem healthcheck saudável, 
 
 ## Comandos e impacto
 
-A coleta usa somente leitura de `/proc/meminfo`, APIs locais de CPU/carga, `docker info`, `docker ps`, `docker volume ls`, `docker network ls`, `docker inspect` do serviço fixo, `docker exec ... psql ... SHOW server_version` e `ss -H -lntu`. Comandos têm argumentos fixos, timeouts e erros estáticos. Não usa `docker stats`, `docker compose up/down`, `exec` com shell de aplicação, `pg_dump`, `pg_restore`, DDL, filesystem walk, `systemctl`, ou API de negócio. A consulta SQL não lê linhas nem altera configuração. O helper comum mantém o lock de release existente durante a leitura.
+A coleta primeiro lê somente o metadata local de `docker context inspect default` e exige o endpoint exato `unix:///var/run/docker.sock`; endpoint ausente, malformado ou diferente produz erro estático sem imprimir o valor. Cada comando subsequente usa `docker --host unix:///var/run/docker.sock`, sem depender do contexto selecionado nem de `DOCKER_HOST`, evitando combinar CPU/memória do host com recursos de daemon remoto. A referência oficial documenta `--host` como seleção explícita do socket do daemon e o socket Unix como padrão em Linux; `context inspect --format` aceita template Go: [Docker CLI](https://docs.docker.com/reference/cli/docker/) e [docker context inspect](https://docs.docker.com/reference/cli/docker/context/inspect/).
+
+As consultas fixas são `docker info`, `docker ps`, `docker volume ls`, `docker network ls`, `docker inspect` do serviço fixo, `docker exec ... psql ... SHOW server_version` e `ss -H -lntu`. Comandos têm argumentos fixos, timeouts e erros estáticos. Não usa `docker stats`, `docker compose up/down`, `exec` com shell de aplicação, `pg_dump`, `pg_restore`, DDL, filesystem walk, `systemctl`, ou API de negócio. A consulta SQL não lê linhas nem altera configuração. O helper comum mantém o lock de release existente durante a leitura.
 
 O inventário não calcula limiar de prontidão, tamanho de dump futuro, margem mínima, reserva de CPU/memória/disco, vida útil ou política de limpeza do ensaio. Esses limites não foram aprovados. Os valores coletados devem ser comparados com o plano isolado e seu envelope explicitamente aprovado; até lá, o resultado é apenas diagnóstico e a task 4.5 permanece bloqueada.
 
 ## Validação local
 
-Testes sintéticos cobrem parsing e validação do contrato, ausência de nomes/IDs/caminhos/env, estados e portas concorrentes, PostgreSQL ausente/ambíguo/inválido, erros sanitizados, modo sem argumentos extras e ausência de comandos mutáveis. Eles não provam conectividade, permissão, estado ou capacidade atuais do host. A task 4.4 só fecha após revisão/merge, CI verde da `main` no SHA exato, execução pelo canal protegido e revisão do resumo/fingerprint pelo proprietário.
+Testes sintéticos cobrem parsing e validação do contrato, endpoint local fixo, recusa de contexto remoto sem exposição de seu valor e interrupção antes das consultas ao daemon, ausência de nomes/IDs/caminhos/env, estados e portas concorrentes, PostgreSQL ausente/ambíguo/inválido, erros sanitizados, modo sem argumentos extras e ausência de comandos mutáveis. Eles não provam conectividade, permissão, estado ou capacidade atuais do host. A task 4.4 só fecha após revisão/merge, CI verde da `main` no SHA exato, execução pelo canal protegido e revisão do resumo/fingerprint pelo proprietário.
 
 ## Relação com o bootstrap 1.4
 

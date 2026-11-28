@@ -29,7 +29,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 # O helper executado no host usa Python 3.10, anterior a datetime.UTC.
-UTC = timezone.utc  # noqa: UP017
+UTC = timezone.utc
 
 try:  # Linux-only host operations; the transaction coordinator is portable for local tests.
     import fcntl
@@ -93,6 +93,7 @@ VALID_MODES = {
 CAPACITY_CONTAINER_STATES = (
     "created", "restarting", "running", "paused", "exited", "dead", "removing",
 )
+CAPACITY_DOCKER_SOCKET = "unix:///var/run/docker.sock"
 CAPACITY_POSTGRES_HEALTH_STATES = {"healthy", "unhealthy", "starting", "none"}
 CAPACITY_POSTGRES_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){0,2}(?:[A-Za-z][A-Za-z0-9._+-]*)?$")
 CAPACITY_VOLUME_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
@@ -1220,6 +1221,22 @@ class LocalSupportHost:
             ),
         }
 
+    @staticmethod
+    def _backup_capacity_docker_args(*arguments: str) -> list[str]:
+        return ["docker", "--host", CAPACITY_DOCKER_SOCKET, *arguments]
+
+    def _assert_backup_capacity_docker_local_context(self) -> None:
+        endpoint_result = self._run(
+            ["docker", "context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}"],
+            timeout=10, code="backup_capacity_docker_context_unavailable",
+        )
+        try:
+            endpoint = endpoint_result.stdout.decode("ascii").strip()
+        except UnicodeDecodeError:
+            raise SupportError("backup_capacity_docker_endpoint_invalid") from None
+        if endpoint != CAPACITY_DOCKER_SOCKET:
+            raise SupportError("backup_capacity_docker_endpoint_not_local")
+
     def collect_backup_capacity_snapshot(self, support_sha: str,
                                          connection_binding: str) -> dict[str, Any]:
         _safe_sha(support_sha, HEX40, "support_sha_invalid")
@@ -1251,8 +1268,9 @@ class LocalSupportHost:
             raise SupportError("backup_capacity_host_measurement_unavailable")
         load_milli = [round(value * 1000) for value in loads]
 
+        self._assert_backup_capacity_docker_local_context()
         root_result = self._run(
-            ["docker", "--context", "default", "info", "--format", "{{.DockerRootDir}}"],
+            self._backup_capacity_docker_args("info", "--format", "{{.DockerRootDir}}"),
             timeout=20, code="backup_capacity_docker_root_unavailable",
         )
         try:
@@ -1274,19 +1292,19 @@ class LocalSupportHost:
             raise SupportError("backup_capacity_docker_root_unavailable")
 
         container_states = _parse_capacity_container_states(self._run(
-            ["docker", "--context", "default", "ps", "--all", "--format", "{{.State}}"],
+            self._backup_capacity_docker_args("ps", "--all", "--format", "{{.State}}"),
             timeout=20, code="backup_capacity_container_inventory_unavailable",
         ).stdout)
         docker_ports = _parse_capacity_ports(self._run(
-            ["docker", "--context", "default", "ps", "--all", "--format", "{{.Ports}}"],
+            self._backup_capacity_docker_args("ps", "--all", "--format", "{{.Ports}}"),
             timeout=20, code="backup_capacity_port_inventory_unavailable",
         ).stdout)
         volume_count = _parse_capacity_counted_output(self._run(
-            ["docker", "--context", "default", "volume", "ls", "--quiet"],
+            self._backup_capacity_docker_args("volume", "ls", "--quiet"),
             timeout=20, code="backup_capacity_resource_inventory_unavailable",
         ).stdout, volume=True)
         network_count = _parse_capacity_counted_output(self._run(
-            ["docker", "--context", "default", "network", "ls", "--quiet"],
+            self._backup_capacity_docker_args("network", "ls", "--quiet"),
             timeout=20, code="backup_capacity_resource_inventory_unavailable",
         ).stdout, volume=False)
         listeners = _parse_capacity_host_listeners(self._run(
@@ -1295,9 +1313,9 @@ class LocalSupportHost:
         ).stdout)
 
         postgres_ids = _parse_capacity_container_ids(self._run(
-            ["docker", "--context", "default", "ps", "--all", "--quiet",
-             "--filter", "label=com.docker.compose.project=markina-gallery",
-             "--filter", "label=com.docker.compose.service=db"],
+            self._backup_capacity_docker_args("ps", "--all", "--quiet",
+                                               "--filter", "label=com.docker.compose.project=markina-gallery",
+                                               "--filter", "label=com.docker.compose.service=db"),
             timeout=20, code="backup_capacity_postgres_inventory_unavailable",
         ).stdout)
         if not postgres_ids:
@@ -1308,13 +1326,13 @@ class LocalSupportHost:
             postgres_version, version_status = "unavailable", "unavailable"
         else:
             observed_state = self._run(
-                ["docker", "--context", "default", "inspect", "--format",
-                 (
+                self._backup_capacity_docker_args("inspect", "--format",
+                                                  (
                      '{{index .Config.Labels "com.docker.compose.project"}}|'
                      '{{index .Config.Labels "com.docker.compose.service"}}|'
                      '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
                  ),
-                 postgres_ids[0]],
+                                                  postgres_ids[0]),
                 timeout=20, code="backup_capacity_postgres_inventory_unavailable",
             ).stdout
             postgres_state, postgres_health = _parse_capacity_postgres_state(observed_state)
@@ -1322,13 +1340,13 @@ class LocalSupportHost:
             if postgres_state == "running" and postgres_health == "healthy":
                 try:
                     version_output = self._run(
-                        ["docker", "--context", "default", "exec", "--user", "postgres",
-                         postgres_ids[0], "sh", "-c",
-                         (
+                        self._backup_capacity_docker_args("exec", "--user", "postgres",
+                                                          postgres_ids[0], "sh", "-c",
+                                                          (
                              'unset PGPASSWORD; exec psql --no-psqlrc --tuples-only --no-align '
                              '--set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" '
                              '--command "SHOW server_version"'
-                         )],
+                                                          )),
                         timeout=15, code="backup_capacity_postgres_version_unavailable",
                     ).stdout
                     postgres_version = _parse_capacity_postgres_version(version_output)
@@ -2141,7 +2159,7 @@ class SupportCoordinator:
         try:
             # Python 3.10 não interpreta o sufixo Z sem normalização explícita.
             parsed_time = datetime.fromisoformat(
-                collected_at.replace("Z", "+00:00")  # noqa: FURB162
+                collected_at.replace("Z", "+00:00")
             )
         except (AttributeError, TypeError, ValueError):
             raise SupportError("backup_capacity_inventory_invalid") from None

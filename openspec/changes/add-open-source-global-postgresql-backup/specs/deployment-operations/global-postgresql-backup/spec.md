@@ -158,6 +158,13 @@ O inventário SHALL registrar instante UTC, SHA e fingerprint; CPU/carga e memó
 - **WHEN** as fontes fixas de host, Docker e PostgreSQL retornam medições válidas
 - **THEN** o resumo lista estados de container, portas publicadas e TCP/UDP sem IP/processo, além de health e `SHOW server_version` do PostgreSQL
 
+### Requirement: Vinculação do inventário ao Docker local
+Antes de consultar recursos Docker, o inventário SHALL validar sem expor o endpoint que `default` aponta para `unix:///var/run/docker.sock`. Cada consulta ao daemon SHALL fixar esse socket com `--host`; endpoints remotos MUST ser recusados.
+
+#### Scenario: Contexto Docker remoto
+- **WHEN** o endpoint configurado de `default` não é o socket local fixo
+- **THEN** a operação falha com código sanitizado antes de consultar recursos Docker e não imprime endpoint, configuração ou credencial
+
 ### Requirement: Resumo de capacidade sanitizado e não aprovador
 A saída SHALL incluir somente métricas allowlisted, sem nomes/IDs de recursos, caminhos, ambiente/configuração, logs, credenciais ou linhas de negócio. MUST distinguir coleta completa/parcial e manter avaliação `review_required`; nunca aprova suficiência automaticamente.
 
