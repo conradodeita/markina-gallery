@@ -29,7 +29,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 # O helper executado no host usa Python 3.10, anterior a datetime.UTC.
-UTC = timezone.utc
+UTC = timezone.utc  # noqa: UP017, RUF100 -- O helper do host mantém compatibilidade com Python 3.10.
 
 try:  # Linux-only host operations; the transaction coordinator is portable for local tests.
     import fcntl
@@ -2156,14 +2156,16 @@ class SupportCoordinator:
                 or snapshot.get("assessment") != "review_required"):
             raise SupportError("backup_capacity_inventory_invalid")
         collected_at = snapshot.get("collected_at")
+        if not isinstance(collected_at, str) or not collected_at.endswith("Z"):
+            raise SupportError("backup_capacity_inventory_invalid")
         try:
             # Python 3.10 não interpreta o sufixo Z sem normalização explícita.
             parsed_time = datetime.fromisoformat(
-                collected_at.replace("Z", "+00:00")
+                collected_at.replace("Z", "+00:00")  # noqa: FURB162, RUF100 -- Python 3.10 requires explicit normalization.
             )
-        except (AttributeError, TypeError, ValueError):
+        except (TypeError, ValueError):
             raise SupportError("backup_capacity_inventory_invalid") from None
-        if not collected_at.endswith("Z") or parsed_time.utcoffset() != UTC.utcoffset(parsed_time):
+        if parsed_time.utcoffset() != UTC.utcoffset(parsed_time):
             raise SupportError("backup_capacity_inventory_invalid")
         cpu_count = snapshot.get("cpu_count")
         loads = snapshot.get("cpu_load_milli")

@@ -2040,6 +2040,24 @@ class BackupCapacityInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(support.SupportError, "backup_capacity_inventory_invalid"):
             support.SupportCoordinator._assert_backup_capacity_snapshot(partial)
 
+    def test_capacity_contract_requires_a_python310_compatible_utc_z_timestamp(self):
+        support.SupportCoordinator._assert_backup_capacity_snapshot(capacity_snapshot())
+        invalid_timestamps = (
+            "2026-11-28T15:00:00+00:00",
+            "2026-11-28T15:00:00-03:00",
+            "2026-11-28T15:00:00z",
+            None,
+            42,
+        )
+        for timestamp in invalid_timestamps:
+            with self.subTest(timestamp=timestamp):
+                snapshot = capacity_snapshot()
+                snapshot["collected_at"] = timestamp
+                with self.assertRaisesRegex(
+                    support.SupportError, "backup_capacity_inventory_invalid",
+                ):
+                    support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+
     def test_capacity_inventory_uses_fixed_read_only_sources_and_hides_resource_identity(self):
         host = support.LocalSupportHost()
         postgres_id = "b" * 64
