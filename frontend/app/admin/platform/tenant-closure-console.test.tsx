@@ -254,6 +254,9 @@ describe("console de encerramento da conta", () => {
     render(<TenantClosureConsole tenantId={tenantId} onUpdated={vi.fn()} />);
 
     expect(await screen.findByText("Um arquivo ainda apareceu após a tentativa de remoção.")).toBeTruthy();
+    const progress = screen.getByRole("progressbar", { name: "Verificação de ausência dos arquivos" });
+    expect(progress).toHaveProperty("value", 1);
+    expect(progress).toHaveProperty("max", 2);
     fireEvent.click(screen.getByLabelText(/Revisei o estado parcial/));
     fireEvent.change(screen.getByLabelText(/Digite exatamente:/), { target: { value: "EXCLUIR MÍDIA PERMANENTEMENTE" } });
     fireEvent.change(screen.getByLabelText("Senha do proprietário"), { target: { value: "SyntheticOwnerPassword!2026" } });

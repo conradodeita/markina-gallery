@@ -8,7 +8,7 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 | Origem | Escopo confirmado | Recorte atual |
 | --- | --- | --- |
-| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria, armazenamento, Termos/histórico, liberação de endereço, disponibilidade e os dois painéis de suporte. |
+| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | As 11 áreas estão cobertas pelos recortes descritos abaixo. |
 | `/admin/credits` e `OwnerCreditOperations` | Uma rota compartilhada com experiência separada por capability. O proprietário gerencia pacotes, consulta carteiras, concede/revoga créditos e revisa compras. | Inventariado. |
 | `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
 
@@ -39,6 +39,12 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 - Os dois painéis continuam consultados sob ação explícita. O suporte ao TOTP mostra apenas e-mail mascarado, autorização e estado devolvido. Preserva `totp-support` e `photographers/{admin_id}/revoke-totp` sob a rota do tenant, com versão, motivo, reautenticação e identificador da intenção.
 - Em `access-recovery`, mantêm-se verificação de identidade externa, convite ao novo e-mail, estados de confirmação e conclusão pelo proprietário. A interface mostra somente contato mascarado e estados conhecidos, sem mostrar senha, link ou códigos.
+
+### Encerramento e recuperação
+
+- Apresentar status da conta, datas UTC, ciclo anterior, operações de recuperação e bloqueios a partir de `GET /api/admin/platform/console/tenants/{tenant_id}/closure`.
+- Destacar a contagem do acervo já verificado e o total da operação de exclusão, quando houver lote válido. As quantidades e os estados da fila continuam derivados da resposta, sem previsão, progresso interpolado ou inferência de conclusão.
+- Preservar a reautenticação, as frases, o consentimento e os contratos de solicitação, nova tentativa, recuperação, reabertura e redução cadastral. Os ensaios só usam respostas interceptadas, inclusive para ações que apagariam dados.
 
 ## Risks / Trade-offs
 

@@ -46,3 +46,12 @@ Os painéis de TOTP e recuperação assistida SHALL separar consulta, estado ret
 
 - **WHEN** executa uma consulta explícita
 - **THEN** vê apenas o resumo autorizado e os controles condicionados ao estado retornado
+
+### Requirement: Apresentação responsiva do ciclo de encerramento
+
+O console SHALL mostrar os estados, datas e bloqueios do ciclo e as contagens observadas para as operações. A apresentação SHALL preservar as confirmações e os fatores das ações e manter a recuperação distinta da reabertura.
+
+#### Scenario: Proprietário consulta um ciclo com exclusão em andamento
+
+- **WHEN** a resposta autorizada informa um lote com total e quantidade de arquivos verificados
+- **THEN** o console apresenta as contagens verificadas com uma indicação de progresso, sem declarar a operação concluída antes de o servidor retornar a conclusão

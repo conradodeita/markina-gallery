@@ -10,6 +10,7 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 - Adaptar edição, prévia, publicação explícita e histórico de aceite dos Termos.
 - Dar tratamento visual próprio à liberação de endereço e à suspensão ou reativação da conta.
 - Destacar as consultas e etapas existentes de suporte ao autenticador e recuperação assistida.
+- Adaptar o ciclo de encerramento e recuperação, com estados, progresso de mídia e ações protegidas.
 - Preservar a consulta explícita e a revisão de acesso do proprietário.
 
 ## Capabilities

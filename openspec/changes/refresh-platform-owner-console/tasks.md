@@ -39,3 +39,11 @@
 
 - Edge em 1440 px verificou consulta explícita, contato mascarado e revogação sintética com motivo, versão e fatores. Em 390 px, confirmou a ação somente após confirmação simulada do novo e-mail. Em 320 px, verificou a indisponibilidade sem ação de conclusão. Somente POSTs esperados interceptados, sem envio real nem rolagem horizontal.
 - Vitest passou 13 testes de suporte e console. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## 6. Ciclo de encerramento e recuperação
+
+- [x] 6.1 Adaptar resumo, histórico, recuperação e controle da exclusão mantendo gates e dados retornados.
+- [x] 6.2 Validar em desktop e celular ciclo disponível, bloqueado e progresso com fixtures interceptadas.
+
+- Edge em 1440 px confirmou a recuperação com prazo e fatores em POST interceptado e o estado retornado do lote. Em 390 px, verificou 1 de 4 arquivos, erro sanitizado e reabertura bloqueada. Em 320 px, confirmou que o estado em encerramento não oferece solicitação de recuperação. Zero rolagem horizontal e nenhuma operação real.
+- Vitest passou 35 testes de Console, navegação e PWA, incluindo os gates de exclusão e progresso. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
