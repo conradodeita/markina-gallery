@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { MarkinaButton, PageHeading, SurfaceCard, SystemState } from "../../ui-kit";
+import { MarkinaButton, PageHeading, StatusBadge, SurfaceCard, SystemState } from "../../ui-kit";
 import { useConsoleAccess } from "./use-console-access";
 import { PhotographerTotpSupport, supportReasonLabel } from "./photographer-totp-support";
 import { PhotographerAccessRecovery } from "./photographer-access-recovery";
@@ -11,6 +11,7 @@ import { PhotographerTermsEditor } from "./photographer-terms-editor";
 import { PhotographerTermsHistory } from "./photographer-terms-history";
 import { TenantClosureConsole } from "./tenant-closure-console";
 import { GoogleDriveConnectForm } from "./google-drive-connect";
+import styles from "./platform-console.module.css";
 
 type Tenant = { tenant_id: string; status: string; lifecycle: string; canonical_host: string | null; canonical_host_status: "reserved" | "ready" | null; photographer_name?: string | null; admin_email: string | null };
 type Detail = Omit<Tenant, "admin_email"> & { gallery_count: number; photo_count: number; observed_at: string };
@@ -193,10 +194,10 @@ function ConsoleContent() {
     }, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   }
 
-  return <div className="mk-stack">
-    <PageHeading eyebrow="Pick-your-Pic" title="Plataforma" detail="Contas de fotógrafos e acompanhamento da operação." />
-    <SurfaceCard><h2>Fotógrafos</h2>
-      <form onSubmit={submit}>
+  return <div className={`mk-stack ${styles.console}`}>
+    <div className={styles.heading}><PageHeading eyebrow="Área do proprietário" title="Plataforma" detail="Consulte contas de fotógrafos e acompanhe a operação." /></div>
+    <SurfaceCard className={styles.directory}><h2>Fotógrafos</h2>
+      <form className={styles.filters} onSubmit={submit}>
         <label>Nome ou e-mail do fotógrafo<input type="search" maxLength={320} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <label>Organização<select value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
           <option value="">Pesquisar por nome ou e-mail</option><option value="all">Todos</option>
@@ -204,23 +205,39 @@ function ConsoleContent() {
         </select></label>
         <MarkinaButton disabled={busy || (!mode && query.trim().length < 2)}>Pesquisar</MarkinaButton>
       </form>
-      {!page && !busy && !error ? <p>Pesquise um nome ou e-mail ou escolha uma organização para consultar as contas.</p> : null}
-      {busy ? <p role="status">Consultando contas…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
-      {page ? <><p>Consulta em {new Date(page.observed_at).toLocaleString("pt-BR")}</p>
-        {page.items.length === 0 ? <p>Nenhuma conta encontrada.</p> : <ul>{page.items.map((item) => <li key={item.tenant_id}>
-          <strong>{item.photographer_name || item.admin_email || "E-mail indisponível"}</strong>{item.photographer_name && item.admin_email ? <span> · {item.admin_email}</span> : null} · Disponibilidade: {item.status === "active" ? "Ativa" : "Suspensa"} · Encerramento: {lifecycleLabel(item.lifecycle)}
-          <MarkinaButton variant="quiet" disabled={busy} onClick={() => consultTenant(item.tenant_id)}>Consultar {item.admin_email || "conta"}</MarkinaButton>
+      {!page && !busy && !error ? <p className={styles.hint}>Pesquise um nome ou e-mail ou escolha uma organização para consultar as contas.</p> : null}
+      {busy ? <p className={styles.hint} role="status">Consultando contas…</p> : null}
+      {error ? <p className={styles.error} role="alert">{error}</p> : null}
+      {page ? <><p className={styles.observed}>Consulta em <time dateTime={page.observed_at}>{new Date(page.observed_at).toLocaleString("pt-BR")}</time></p>
+        {page.items.length === 0 ? <p className={styles.hint}>Nenhuma conta encontrada.</p> : <ul className={styles.results}>{page.items.map((item) => <li key={item.tenant_id}>
+          <div className={styles.identity}>
+            <strong>{item.photographer_name || item.admin_email || "E-mail indisponível"}</strong>
+            {item.photographer_name && item.admin_email ? <span>{item.admin_email}</span> : null}
+          </div>
+          <div className={styles.states}>
+            <StatusBadge tone={item.status === "active" ? "success" : "neutral"}>Disponibilidade: {item.status === "active" ? "Ativa" : "Suspensa"}</StatusBadge>
+            <StatusBadge tone={item.lifecycle === "closing" ? "warning" : "neutral"}>Encerramento: {lifecycleLabel(item.lifecycle)}</StatusBadge>
+          </div>
+          <MarkinaButton variant="secondary" className={styles.consult} aria-label={`Consultar ${item.admin_email || "conta"}`} disabled={busy} onClick={() => consultTenant(item.tenant_id)}>Consultar</MarkinaButton>
         </li>)}</ul>}
-        <MarkinaButton variant="secondary" disabled={busy || offset === 0} onClick={() => search(Math.max(0, offset - 10))}>Anterior</MarkinaButton>
-        <MarkinaButton variant="secondary" disabled={busy || !page.has_more} onClick={() => search(offset + 10)}>Próxima</MarkinaButton>
+        <div className={styles.pagination} aria-label="Páginas de fotógrafos" role="group">
+          <MarkinaButton variant="secondary" disabled={busy || offset === 0} onClick={() => search(Math.max(0, offset - 10))}>Anterior</MarkinaButton>
+          <MarkinaButton variant="secondary" disabled={busy || !page.has_more} onClick={() => search(offset + 10)}>Próxima</MarkinaButton>
+        </div>
       </> : null}
     </SurfaceCard>
-    {detail ? <SurfaceCard><h2>Resumo da conta</h2><p><strong>{detail.photographer_name || detail.tenant_id}</strong></p><p>Disponibilidade: {detail.status === "active" ? "Ativa" : "Suspensa"}</p><p>Encerramento: {lifecycleLabel(detail.lifecycle)}</p>
-      <p>Galerias: {detail.gallery_count} · Fotografias: {detail.photo_count}</p>
-      <p>Endereço do fotógrafo: {detail.canonical_host || "Não selecionado"}</p>
-      {detail.canonical_host ? <p>Status do endereço: {detail.canonical_host_status === "ready" ? "Pronto para uso" : detail.canonical_host_status === "reserved" ? "Reservado; aguardando liberação" : "Endereço legado"}</p> : null}
-      <small>Banco da aplicação · consulta da conta em {new Date(detail.observed_at).toLocaleString("pt-BR")}</small>
+    {detail ? <SurfaceCard><div className={styles.summary}>
+      <h2>Resumo da conta</h2>
+      <p className={styles.accountName}><strong>{detail.photographer_name || detail.tenant_id}</strong></p>
+      <div className={styles.summaryFacts}>
+        <p>Disponibilidade: {detail.status === "active" ? "Ativa" : "Suspensa"}</p>
+        <p>Encerramento: {lifecycleLabel(detail.lifecycle)}</p>
+        <p>Galerias: {detail.gallery_count} · Fotografias: {detail.photo_count}</p>
+        <p>Endereço do fotógrafo: {detail.canonical_host || "Não selecionado"}</p>
+        {detail.canonical_host ? <p>Status do endereço: {detail.canonical_host_status === "ready" ? "Pronto para uso" : detail.canonical_host_status === "reserved" ? "Reservado; aguardando liberação" : "Endereço legado"}</p> : null}
+      </div>
+      <small className={styles.observed}>Banco da aplicação · consulta da conta em <time dateTime={detail.observed_at}>{new Date(detail.observed_at).toLocaleString("pt-BR")}</time></small>
+    </div>
       <TenantClosureConsole key={`closure:${detail.tenant_id}`} tenantId={detail.tenant_id} onUpdated={() => consultTenant(detail.tenant_id)} />
       {detail.canonical_host && detail.canonical_host_status === "reserved" ? <form onSubmit={activateHostname}>
         <h3>Liberar endereço do fotógrafo</h3>

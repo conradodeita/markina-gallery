@@ -1,0 +1,19 @@
+## Why
+
+O proprietário usa superfícies globais distintas das telas de fotógrafo e cliente. O diretório de contas precisa da mesma qualidade de apresentação e responsividade, com identificação clara do papel e preservação dos limites de acesso.
+
+## What Changes
+
+- Inventariar as superfícies do proprietário e sua correspondência com o catálogo Stitch.
+- Adaptar o diretório e o resumo da conta dentro da página Plataforma, com busca, paginação, estados e dados mínimos já existentes.
+- Preservar a consulta explícita e a revisão de acesso do proprietário.
+
+## Capabilities
+
+### Modified Capabilities
+
+- `platform-admin/owner-console`: apresentação do diretório e do resumo de conta do proprietário.
+
+## Impact
+
+Frontend de `/admin/platform`, após autorização de leitura. O visual da administração de créditos, as operações de suporte, auditoria, Termos e armazenamento permanecem nos pontos existentes para revisão em recortes próprios. A mudança não introduz endpoints, permissões, mutações ou configuração de produção.

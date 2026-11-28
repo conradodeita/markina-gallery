@@ -1,0 +1,24 @@
+## Context
+
+O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`14942044356996446740`), nenhum projeto compartilhado e 45 registros no catálogo, sendo 32 desktop e 13 mobile. Há zero referências explícitas ao console do proprietário. A tela Acesso à Plataforma é a entrada de autenticação para cliente/fotógrafo. Esta frente usa a linguagem visual aprovada, sem tratar a referência de fotógrafo como um desenho de operação global.
+
+## Decisions
+
+### Mapa das superfícies
+
+| Origem | Escopo confirmado | Recorte atual |
+| --- | --- | --- |
+| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório e resumo, 2 de 11. |
+| `/admin/credits` e `OwnerCreditOperations` | Uma rota compartilhada com experiência separada por capability. O proprietário gerencia pacotes, consulta carteiras, concede/revoga créditos e revisa compras. | Inventariado. |
+| `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
+
+### Diretório e resumo
+
+- `GET /api/admin/platform/console/capabilities` continua a controlar a montagem do console por `read_console`. Revalidar acesso continua ocultando e tornando inerte o conteúdo anterior.
+- A lista inicia sem consultar tenants. `GET /api/admin/platform/console/tenants?q=&mode=&offset=&limit=` só é chamado após ação explícita, preserva os filtros e paginação e retorna somente os campos de identificação e estado existentes.
+- `GET /api/admin/platform/console/tenants/{tenant_id}` fornece o resumo do tenant escolhido, com disponibilidade, encerramento, endereço, contagens e instante da observação. A interface não infere identidade de conta sem nome/e-mail nem mostra contagens antes de receber o resumo.
+- Usar layout em cartões com título explícito de proprietário, uma coluna no celular e formulário alinhado no desktop. Exibir erros e vazio distintos. Os formulários de alteração de status, endereço e suporte preservam todos os controles, campos e endpoints.
+
+## Risks / Trade-offs
+
+O diretório pode mostrar dados privados e somente monta após a mesma validação de acesso. O recorte limita-se à apresentação e reutiliza os estados autorizados, sem busca automática, cache, novo rastreamento ou ações em lote.
