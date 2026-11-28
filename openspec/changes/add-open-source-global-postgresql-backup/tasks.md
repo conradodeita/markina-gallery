@@ -37,7 +37,7 @@
 
 - [ ] 3.1 Integrar status e ações fixas em `/admin/platform`, mantendo `PlatformOwner`, reautenticação e auditoria; testes de API/UI deverão negar fotógrafo e sessão sem reautenticação, sanitizar saídas e demonstrar que GET não consulta o destino remoto.
 - [ ] 3.2 Permitir ao proprietário solicitar cópia, verificação e preparação de restauração, além de selecionar somente cadência/retenção previamente aprovadas; testes deverão provar idempotência/escopo fixo, recusa de credenciais/remote arbitrários e ausência de side effect em entrada inválida.
-- [ ] 3.3 Mostrar estado, origem, idade e evidência de cópia/recuperação como atual, desatualizada, indisponível ou desconhecida; testes deverão cobrir ausência de recibo, resposta remota incerta e falha de verificação sem apresentar sucesso.
+- [ ] 3.3 Mostrar estado, origem, idade e evidência de cópia/recuperação como atual, desatualizada, indisponível ou desconhecida; testes deverão cobrir ausência de recibo, resposta remota incerta e falha de verificação sem apresentar sucesso. Evidência parcial local: a UI separa uma cópia anterior validada de uma tentativa mais recente `unknown` e cobre os quatro estados da retenção sem consulta remota; o recibo de recuperação global segue `unknown` porque o bootstrap ainda não está integrado. Ver `validation-results.md`; a task permanece aberta.
 
 ## 4. Recuperação isolada e reconciliação
 

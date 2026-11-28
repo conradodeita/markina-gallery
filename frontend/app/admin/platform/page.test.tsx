@@ -111,6 +111,28 @@ describe("console privado da plataforma", () => {
     expect(screen.getByText(/esta leitura não consulta a disponibilidade atual do destino remoto/i)).toBeTruthy();
   });
 
+  it.each([
+    ["unknown", "Desconhecida para este recibo."],
+    ["pending", "Pendente; a confirmação da retenção ainda não foi registrada."],
+    ["complete", "Concluída no recibo local; a disponibilidade remota atual não foi consultada."],
+    ["failed", "Falhou ou não pôde ser confirmada; a disponibilidade remota atual não foi consultada."],
+  ] as const)("apresenta somente o rótulo local de retenção %s", async (retentionStatus, label) => {
+    const backupSources = unknownSources.map((source) => source.key === "backup" ? {
+      ...source, state: "current", availability: "current",
+      source: "application_database.global_postgresql_backup_run", scope: "platform_owner",
+      observed_at: observed, latest_run_status: "validated", latest_attempt_day: "2026-11-03",
+      last_validated_day: "2026-11-03", last_validated_at: observed,
+      snapshot_id: "d".repeat(32), dump_size_bytes: 4096, duration_ms: 1500,
+      retention_status: retentionStatus,
+    } : source);
+    const fetcher = mockApi(true, backupSources);
+    render(<PlatformConsole />);
+
+    expect(await screen.findByText("Cópia global validada hoje")).toBeTruthy();
+    expect(screen.getByText(`Retenção da cópia global: ${label}`)).toBeTruthy();
+    expect(fetcher.mock.calls.some(([path]) => /restic|rclone/i.test(String(path)))).toBe(false);
+  });
+
   it("mostra uma cópia anterior como desatualizada e mantém visível a última falha", async () => {
     const backupSources = unknownSources.map((source) => source.key === "backup" ? {
       ...source, state: "stale", availability: "stale",
@@ -124,6 +146,22 @@ describe("console privado da plataforma", () => {
 
     expect(await screen.findByText("A última cópia validada está desatualizada")).toBeTruthy();
     expect(screen.getByText(/Estado da tentativa mais recente: falha · 2026-11-04/)).toBeTruthy();
+  });
+
+  it("mantém a cópia anterior desatualizada quando a última tentativa é incerta", async () => {
+    const backupSources = unknownSources.map((source) => source.key === "backup" ? {
+      ...source, state: "stale", availability: "stale",
+      source: "application_database.global_postgresql_backup_run", scope: "platform_owner",
+      observed_at: observed, latest_run_status: "unknown", latest_attempt_day: "2026-11-04",
+      last_validated_day: "2026-11-03", last_validated_at: observed,
+      snapshot_id: "c".repeat(32), dump_size_bytes: 2048, duration_ms: 4000,
+    } : source);
+    mockApi(true, backupSources);
+    render(<PlatformConsole />);
+
+    expect(await screen.findByText("A última cópia validada está desatualizada")).toBeTruthy();
+    expect(screen.getByText(/Estado da tentativa mais recente: desconhecido · 2026-11-04/)).toBeTruthy();
+    expect(screen.queryByText("Cópia global validada hoje")).toBeNull();
   });
 
   it("mantém desconhecido quando não existe recibo local validado", async () => {
