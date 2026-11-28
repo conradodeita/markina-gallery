@@ -1,14 +1,14 @@
 ## 1. Inventário e contrato
 
-- [ ] 1.1 Mapear consumidores de `unmetered`, `owner_exempt`, concessão, checkout e UI; registrar efeitos sobre histórico real e compatibilidade.
-- [ ] 1.2 Fixar preflight e procedimento de conversão com falha fechada, rollback e separação de autorização operacional.
+- [x] 1.1 Mapear consumidores de `unmetered`, `owner_exempt`, concessão, checkout e UI; registrar efeitos sobre histórico real e compatibilidade. Evidência: `inventory.md` registra os consumidores e o conflito de consumo/retry de recuperação isenta após conversão; inventário estático sem acesso ao servidor.
+- [x] 1.2 Fixar preflight e procedimento de conversão com falha fechada, rollback e separação de autorização operacional. Evidência: `conversion-preflight.md` define guardas, transação, diagnóstico sanitizado, limites do rollback após novas operações e gate operacional separado; ainda não houve ensaio ou ação no servidor.
 
 ## 2. Implementação local
 
-- [ ] 2.1 Implementar conversão aditiva segura para carteira finita do proprietário, sem saldo artificial nem débitos retroativos; cobrir identidade ambígua e operações ativas.
-- [ ] 2.2 Ajustar concessão manual, saldo, upload e bloqueio de checkout próprio; preservar outros tenants e operações históricas.
-- [ ] 2.3 Ajustar recuperação fria para cobrar novos pedidos e preservar snapshots isentos antigos, retry e replay.
-- [ ] 2.4 Atualizar UI do proprietário para saldo numérico, concessão manual própria e orientação para saldo insuficiente.
+- [x] 2.1 Implementar conversão aditiva segura para carteira finita do proprietário, sem saldo artificial nem débitos retroativos; cobrir identidade ambígua e operações ativas. Procedimento interno local `owner_wallet_conversion.py` usa transação/lock da carteira, quiescência exigida do caller, SHA do candidato, auditoria idempotente, identidade única e guardas de operações abertas; não possui rota nem commit. Dois testes SQLite passaram e o teste PostgreSQL sintético de rollback/replay passou no contêiner exclusivo já removido (porta 15470 ausente). Ruff, `py_compile` e diff-check passaram. A comprovação real da quiescência e autorização do servidor permanecem em 3.3.
+- [x] 2.2 Ajustar concessão manual, saldo, upload e bloqueio de checkout próprio; preservar outros tenants e operações históricas. O fluxo existente de concessão e upload passa a operar a carteira própria quando `finite`; `mercadopago_credit_purchases.py` recusa prepare/submit próprios antes do provedor e mantém retorno de compra histórica não preparada/reconciliação. Testes sintéticos: compra própria negada com compra de outro tenant permitida (1), gate preexistente de compra (1), grant/upload do proprietário com saldo zerado e grant global de outro tenant (1), regressões dirigidas de grants (2); Ruff e diff-check passaram. A conversão segura permanece na task 2.1.
+- [x] 2.3 Ajustar recuperação fria para cobrar novos pedidos e preservar snapshots isentos antigos, retry e replay. Evidência: `media_archive_billing.py` usa `owner_exempt` persistido para retry/consumo com validação de identidade e reserva; teste sintético cria pedido isento legado, converte a carteira localmente, falha e repete sem débito, e cobra pedido novo após concessão. `test_media_archive_billing.py`: 12 passaram, 1 skip em 169,61 s; Ruff, `py_compile`, OpenSpec strict e diff-check passaram. Isto não prova conversão operacional nem servidor.
+- [x] 2.4 Atualizar UI do proprietário para saldo numérico, concessão manual própria e orientação para saldo insuficiente. Evidência: a UI já deriva saldo numérico e libera concessão no Console de Créditos quando a API retorna `finite`; o aviso de saldo zero agora direciona o proprietário à concessão e mantém o checkout próprio oculto, enquanto o dashboard usa orientação neutra. Testes `admin/credits/page.test.tsx` e `admin/page.test.tsx`: 19/19 passaram; TypeScript e ESLint dirigidos passaram. Build combinado permanece em 3.1/3.2.
 
 ## 3. Validação e release
 

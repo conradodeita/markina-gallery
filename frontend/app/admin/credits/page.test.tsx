@@ -256,6 +256,30 @@ describe("carteira de créditos", () => {
     expect(fetcher.mock.calls.map(([path]) => String(path))).not.toContain("/api/admin/credits/packages");
   });
 
+  it("mostra ao proprietário sem saldo o caminho de concessão, sem checkout próprio", async () => {
+    const fetcher = vi.fn((input: string | URL | Request) => {
+      const path = String(input);
+      if (path.startsWith("/api/admin/credits/history?")) return Promise.resolve(jsonResponse({ items: [], has_more: false }));
+      if (path === "/api/admin/credits/wallet") return Promise.resolve(jsonResponse({
+        wallet: { ...finiteWallet, available_credits: 0, reserved_credits: 0,
+          pending_operations: 0, can_upload_content: false }, entries: [],
+      }));
+      if (path === "/api/admin/credits/capabilities") return Promise.resolve(jsonResponse({ manage_packages: true }));
+      if (path === "/api/admin/platform/credit-tenants") return Promise.resolve(jsonResponse({ items: [] }));
+      if (path === "/api/admin/platform/credit-packages") return Promise.resolve(jsonResponse({ items: [] }));
+      throw new Error(`Rota inesperada: ${path}`);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    render(<CreditsPage />);
+    expect(await screen.findByRole("link", { name: "Conceder créditos à sua carteira →" })).toHaveProperty(
+      "href", "http://localhost:3000/admin/credits#owner-credit-operations",
+    );
+    expect(screen.getAllByText("0").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Comprar pacote" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Pacotes de créditos" })).toBeTruthy();
+  });
+
   it("cria pacote com valores informados pelo proprietário e mantém-no inativo sem preço", async () => {
     const requests: Array<{ path: string; init?: RequestInit }> = [];
     let items: typeof packageItem[] = [];
