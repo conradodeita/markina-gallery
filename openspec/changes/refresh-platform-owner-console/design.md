@@ -8,7 +8,7 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 | Origem | Escopo confirmado | Recorte atual |
 | --- | --- | --- |
-| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria e armazenamento. |
+| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria, armazenamento, editor dos Termos e histórico. |
 | `/admin/credits` e `OwnerCreditOperations` | Uma rota compartilhada com experiência separada por capability. O proprietário gerencia pacotes, consulta carteiras, concede/revoga créditos e revisa compras. | Inventariado. |
 | `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
 
@@ -24,6 +24,11 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 - `GET /api/admin/platform/console/audit` mantém consulta explícita. A lista destaca ação, resultado, momento, motivo e SHA-256 quando retornados, preservando a mesma ordem e os rótulos existentes.
 - `GET /api/admin/platform/console/sources` mantém a distinção entre a autorização registrada do Drive, sua última observação e a disponibilidade atual. Arquivo e restauração aparecem como indisponíveis quando não há estado confirmado.
 - O formulário de conexão preserva `POST /api/admin/platform/drive/connect/start`, reautenticação e validação do destino OAuth. O recorte não inicia conexão em testes de navegador nem altera estado ou credenciais.
+
+### Termos e histórico de aceite
+
+- Editar, ver a prévia e salvar rascunho ocupam um painel. Publicação explícita ocupa um painel separado, com aceite, senha e TOTP existentes. `/api/admin/platform/terms/{draft,versions,publish}` preserva os contratos e estados atuais.
+- O protocolo por conta usa `GET /api/admin/platform/terms/acceptances/{tenant_id}`. Mantém a versão, conteúdo, identidades, UTC, ambiente e hash retornados. Campos e protocolos longos se adaptam em celular.
 
 ## Risks / Trade-offs
 

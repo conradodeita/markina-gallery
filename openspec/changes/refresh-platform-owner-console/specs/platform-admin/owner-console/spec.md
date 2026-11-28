@@ -19,3 +19,12 @@ O console SHALL manter a auditoria sob consulta explícita e apresentar os campo
 - **WHEN** o proprietário consulta auditoria ou lê os registros de armazenamento
 - **THEN** o estado apresentado corresponde à resposta, incluindo ausência de registro
 - **AND** uma autorização salva ou cota antiga não implica saúde atual nem execução de backup
+
+### Requirement: Apresentação responsiva dos Termos do fotógrafo
+
+O console SHALL distinguir edição de rascunho, publicação de versão e protocolos de aceite por conta. Os controles SHALL preservar a revisão, as confirmações, as credenciais e os estados existentes.
+
+#### Scenario: Proprietário revisa ou publica Termos
+
+- **WHEN** consulta o rascunho ou a lista de versões
+- **THEN** vê os estados e preview autorizado, com publicação separada e protegida pelos mesmos fatores

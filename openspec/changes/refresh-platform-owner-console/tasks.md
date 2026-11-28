@@ -15,3 +15,11 @@
 
 - Edge em 1440, 390 e 320 px verificou auditoria acionada explicitamente, evento com SHA-256, vazio, cota observada, reautorização e fonte indisponível. Apenas GETs sintéticos, sem navegação externa ou rolagem horizontal.
 - Vitest passou 12 testes de console, conexão e PWA. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## 3. Termos e histórico de aceite
+
+- [x] 3.1 Adaptar edição e publicação explícita dos Termos e o histórico por conta.
+- [x] 3.2 Validar em desktop e celular rascunho, prévia, publicação e protocolos com respostas interceptadas.
+
+- Edge em 1440 px abriu a prévia e confirmou a separação do PUT de rascunho e POST protegido pelo aceite, revisão, senha e TOTP, todos interceptados. Em 390 e 320 px, examinou o protocolo da conta, UTC e hash longo, sem escrita. As três larguras ficaram sem rolagem horizontal.
+- Vitest passou nove testes de console e Termos. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
