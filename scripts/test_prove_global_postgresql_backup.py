@@ -29,6 +29,8 @@ from scripts.prove_global_postgresql_backup import (
     _restore,
     _row_inventory_difference_summary,
     _schema_catalog_difference_summary,
+    _unconfigured_global_pix_fixture,
+    _validate_unconfigured_global_pix_state,
     _verify_release_archive_member,
 )
 
@@ -60,6 +62,10 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
         self.assertEqual(
             APPLICATION_FIXTURE_DOMAINS["disabled_payment_preferences"],
             ("payment_preferences",),
+        )
+        self.assertEqual(
+            APPLICATION_FIXTURE_DOMAINS["unconfigured_global_pix"],
+            ("global_pix_settings",),
         )
         self.assertEqual(
             APPLICATION_FIXTURE_DOMAINS["legacy_payment_without_provider_issue"],
@@ -141,6 +147,58 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
             table for group in APPLICATION_FIXTURE_DOMAINS.values() for table in group
         ]
         self.assertEqual(len(tables), len(set(tables)))
+
+    def test_global_pix_fixture_is_unconfigured_and_contains_no_payment_data(
+        self,
+    ) -> None:
+        tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
+        admin_id = uuid.UUID("00000000-0000-4000-8000-000000000002")
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+
+        row = _unconfigured_global_pix_fixture(
+            "synthetic-proof", tenant_id, admin_id, observed_at
+        )
+
+        self.assertEqual(row["tenant_id"], tenant_id)
+        self.assertEqual(row["admin_user_id"], admin_id)
+        self.assertEqual(row["singleton"], 1)
+        self.assertEqual(row["status"], "unconfigured")
+        self.assertEqual(row["version"], 0)
+        self.assertEqual(row["legacy_group_count"], 0)
+        for field in (
+            "input_type",
+            "pix_key",
+            "copy_paste",
+            "receiver_name",
+            "receiver_city",
+            "instructions",
+        ):
+            self.assertIsNone(row[field])
+
+    def test_global_pix_fixture_preserves_only_existing_unconfigured_state(
+        self,
+    ) -> None:
+        tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
+        admin_id = uuid.UUID("00000000-0000-4000-8000-000000000002")
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        row = _unconfigured_global_pix_fixture(
+            "synthetic-proof", tenant_id, admin_id, observed_at
+        )
+
+        _validate_unconfigured_global_pix_state(row, admin_id)
+        with self.assertRaisesRegex(
+            ProofFailure, "synthetic_fixture_global_pix_state_unexpected"
+        ):
+            _validate_unconfigured_global_pix_state(
+                {**row, "status": "active", "copy_paste": "synthetic-value"},
+                admin_id,
+            )
+        with self.assertRaisesRegex(
+            ProofFailure, "synthetic_fixture_global_pix_state_unexpected"
+        ):
+            _validate_unconfigured_global_pix_state(
+                {**row, "pix_key": "synthetic-value"}, admin_id
+            )
 
     def test_legacy_payment_fixture_never_claims_provider_issue_or_confirmation(
         self,

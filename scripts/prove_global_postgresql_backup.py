@@ -83,6 +83,7 @@ APPLICATION_FIXTURE_DOMAINS: dict[str, tuple[str, ...]] = {
     "private_gallery_notifications": ("gallery_membership_notification_outbox",),
     "revoked_gallery_capabilities": ("gallery_access_capability",),
     "disabled_payment_preferences": ("payment_preferences",),
+    "unconfigured_global_pix": ("global_pix_settings",),
     "tenant_credit_wallet_modes": ("tenant_credit_wallet",),
     "tenant_branding": ("branding_settings",),
     "inactive_progressive_pricing": (
@@ -1606,6 +1607,55 @@ def _global_backup_receipt_fixture(
     )
 
 
+def _unconfigured_global_pix_fixture(
+    proof_id: str,
+    tenant_id: uuid.UUID,
+    admin_user_id: uuid.UUID,
+    observed_at: datetime,
+) -> dict[str, Any]:
+    return {
+        "id": _fixture_uuid(proof_id, tenant_id, "global-pix-unconfigured"),
+        "tenant_id": tenant_id,
+        "singleton": 1,
+        "admin_user_id": admin_user_id,
+        "version": 0,
+        "status": "unconfigured",
+        "input_type": None,
+        "pix_key": None,
+        "copy_paste": None,
+        "receiver_name": None,
+        "receiver_city": None,
+        "instructions": None,
+        "legacy_group_count": 0,
+        "created_at": observed_at,
+        "updated_at": observed_at,
+    }
+
+
+def _validate_unconfigured_global_pix_state(
+    settings: dict[str, Any], admin_user_id: uuid.UUID
+) -> None:
+    if (
+        settings["admin_user_id"] != admin_user_id
+        or settings["singleton"] != 1
+        or settings["version"] != 0
+        or settings["status"] != "unconfigured"
+        or settings["legacy_group_count"] != 0
+        or any(
+            settings[field] is not None
+            for field in (
+                "input_type",
+                "pix_key",
+                "copy_paste",
+                "receiver_name",
+                "receiver_city",
+                "instructions",
+            )
+        )
+    ):
+        raise ProofFailure("synthetic_fixture_global_pix_state_unexpected")
+
+
 def _legacy_payment_without_provider_issue_fixture(
     proof_id: str,
     tenant_id: uuid.UUID,
@@ -1791,6 +1841,28 @@ def _seed_application_fixture(
                     ).scalar_one()
                 )
             )
+            pix_settings_table = sa.Table(
+                "global_pix_settings", metadata, autoload_with=connection
+            )
+            pix_settings = (
+                connection.execute(
+                    sa.select(pix_settings_table).where(
+                        pix_settings_table.c.tenant_id == tenant_id
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if pix_settings is None:
+                insert(
+                    connection,
+                    "global_pix_settings",
+                    _unconfigured_global_pix_fixture(
+                        proof_id, tenant_id, admin_id, now
+                    ),
+                )
+            else:
+                _validate_unconfigured_global_pix_state(pix_settings, admin_id)
             wallet_table = sa.Table(
                 "tenant_credit_wallet", metadata, autoload_with=connection
             )
