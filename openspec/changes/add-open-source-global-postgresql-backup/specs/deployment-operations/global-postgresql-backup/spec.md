@@ -28,11 +28,18 @@ O sistema SHALL distinguir cópia em execução, concluída, validada, falha e e
 - **THEN** o estado permanece desconhecido ou indisponível e a cópia não é tratada como validada
 
 ### Requirement: Recibos de backup preservados em inventários e reset
-O registro global de tentativas `global_postgresql_backup_run` SHALL ser classificado como preservado pelas políticas existentes de inventário de limpeza e reset do proprietário. O reset MUST preservar todas as tentativas porque elas constituem a evidência operacional do backup, sem expor linhas, IDs, snapshots ou erros no resumo do inventário. A preservação desses recibos MUST NOT consultar nem alterar o repositório Restic/Rclone.
+O registro global de tentativas `global_postgresql_backup_run` SHALL ser preservado pelas políticas existentes de inventário de limpeza e reset do proprietário. O reset MUST manter essas evidências sem expor linhas, IDs, snapshots ou erros no resumo e MUST NOT consultar nem alterar o repositório Restic/Rclone.
 
 #### Scenario: Inventário e reset mantêm o histórico global
 - **WHEN** as políticas de manutenção inspecionam o banco ou executam o reset permitido
 - **THEN** o inventário conta `global_postgresql_backup_run` como preservado e o reset mantém os recibos existentes, sem disparar backup, restore, consulta remota ou remoção de snapshot
+
+### Requirement: Recibo de backup tem propriedade global
+`global_postgresql_backup_run` SHALL permanecer propriedade global do proprietário e MUST NOT receber `tenant_id` fictício. Sua consulta continua restrita ao Console do proprietário.
+
+#### Scenario: Catálogo mantém o recibo fora do escopo tenant
+- **WHEN** a migration e os modelos classificam `global_postgresql_backup_run` no esquema de propriedade
+- **THEN** a tabela permanece global e sem coluna `tenant_id`, sem alterar o escopo de autorização do Console
 
 ### Requirement: Recuperação global isolada
 O sistema SHALL restaurar uma cópia em alvo isolado e verificar sua integridade antes de apresentar a recuperação como validada. A recuperação MUST NOT substituir automaticamente o banco ativo.

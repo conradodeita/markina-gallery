@@ -37,10 +37,11 @@ def migration_database(request, tmp_path):
     control.dispose()
 
 
-def migrate(url, *args, succeeds=True):
+def migrate(url, *args, succeeds=True, current_schema=False):
     # Os três ensaios históricos comprovam a fundação específica, inclusive
     # seu fallback SQLite; não simulam aceite da revision multitenant seguinte.
-    args = tuple("20260929_0069" if arg == "head" else arg for arg in args)
+    if not current_schema:
+        args = tuple("20260929_0069" if arg == "head" else arg for arg in args)
     result = subprocess.run(
         [sys.executable, "-m", "alembic", *args],
         cwd=Path(__file__).resolve().parents[1],
@@ -151,9 +152,9 @@ def test_limpeza_preserva_admin_conta_sessao_e_canal(migration_database, monkeyp
     with engine.connect() as connection:
         admin_id = connection.scalar(sa.text("SELECT admin_user_id FROM platform_owner"))
     engine.dispose()
-    # `head` is aliased to 0069 by this file's historical-migration helper;
-    # target the current schema explicitly for the cleanup contract.
-    migrate(migration_database, "upgrade", "20261111_0125")
+    # Os testes históricos preservam o alias para 0069; esta limpeza exige
+    # o catálogo corrente completo, incluindo o recibo global de backup.
+    migrate(migration_database, "upgrade", "head", current_schema=True)
     engine = sa.create_engine(migration_database, poolclass=sa.pool.NullPool)
     roots = {name: tmp_path / name for name in homolog_cleanup.EXPECTED_MEDIA_ROOTS}
     monkeypatch.setattr(homolog_cleanup, "EXPECTED_MEDIA_ROOTS", roots)

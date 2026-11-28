@@ -138,9 +138,10 @@ def test_catalogo_postgresql_conserva_owner_e_constraints(client_db):
     assert GLOBAL_OWNER_TABLES == {
         "photographer_credit_package", "platform_admin_event", "google_drive_connection",
         "photographer_terms_draft", "photographer_terms_version", "media_archive_recovery_pricing",
-        "photographer_access_recovery",
+        "global_postgresql_backup_run", "photographer_access_recovery",
     }
     assert "tenant_id" not in Base.metadata.tables["photographer_credit_package"].c
+    assert "tenant_id" not in Base.metadata.tables["global_postgresql_backup_run"].c
     actual = set(client_db.scalars(text(
         "SELECT conname FROM pg_constraint WHERE connamespace = to_regnamespace(:schema)"
     ), {"schema": schema}))

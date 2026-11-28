@@ -27,7 +27,9 @@ from tests.test_integration_secrets import secret_keyring  # noqa: F401
 BACKEND = Path(__file__).resolve().parents[1]
 FOUNDATION = "20260929_0069"
 TRANSITION = "20260930_0070"
-CURRENT_SCHEMA = "20261113_0126"
+# Head corrente usado nos cenários de catálogo; as revisões históricas abaixo
+# continuam explicitamente pinadas às versões que estão testando.
+CURRENT_SCHEMA = "20261128_0128"
 POST_TRANSITION_TABLES = frozenset({
     "platform_admin_event", "photographer_signup", "google_drive_connection", "google_drive_oauth_attempt",
     "installation_operator", "platform_owner", "system_monitor_grant",
@@ -747,6 +749,15 @@ def test_limpeza_legado_completo_preserva_administracao(
             MonitorBucket(minute=minute, operation="http.read", latency_bin=100, count=1),
             MonitorActivity(session_id=admin_session.id, last_activity=minute),
         ])
+        backup_receipt = auth.GlobalPostgreSQLBackupRun(
+            scheduled_day=auth.now().date(),
+            status="unknown",
+            started_at=auth.now(),
+            error_code="synthetic_cleanup_receipt",
+        )
+        db.add(backup_receipt)
+        db.flush()
+        backup_receipt_id = backup_receipt.id
         auth.audit(db, "system_monitor.grants_granted", str(records["admin"]), tenant_id=records["owner"])
         db.commit()
         before = homolog_cleanup.inventory(db)
@@ -754,6 +765,12 @@ def test_limpeza_legado_completo_preserva_administracao(
         assert result["preserved"] == before["preserved"]
         assert all(value == 0 for value in result["database"].values())
         assert all(value["files"] == 0 for value in result["media"].values())
+        db.expire_all()
+        preserved_backup_receipt = db.get(auth.GlobalPostgreSQLBackupRun, backup_receipt_id)
+        assert preserved_backup_receipt is not None
+        assert preserved_backup_receipt.status == "unknown"
+        assert preserved_backup_receipt.error_code == "synthetic_cleanup_receipt"
+        assert preserved_backup_receipt.verified is False
         assert db.get(auth.InstallationOperator, records["admin"]).active
         assert db.get(PlatformOwner, 1).admin_user_id == records["admin"]
         assert db.get(auth.ProviderPayment, provider_payment_id) is None
