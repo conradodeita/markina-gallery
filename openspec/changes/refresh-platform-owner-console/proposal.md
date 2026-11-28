@@ -6,6 +6,7 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 
 - Inventariar as superfícies do proprietário e sua correspondência com o catálogo Stitch.
 - Adaptar o diretório e o resumo da conta dentro da página Plataforma, com busca, paginação, estados e dados mínimos já existentes.
+- Adaptar a auditoria administrativa e os registros de armazenamento externo.
 - Preservar a consulta explícita e a revisão de acesso do proprietário.
 
 ## Capabilities
@@ -16,4 +17,4 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 
 ## Impact
 
-Frontend de `/admin/platform`, após autorização de leitura. O visual da administração de créditos, as operações de suporte, auditoria, Termos e armazenamento permanecem nos pontos existentes para revisão em recortes próprios. A mudança não introduz endpoints, permissões, mutações ou configuração de produção.
+Frontend de `/admin/platform`, após autorização de leitura. A administração de créditos, as operações de suporte e os Termos permanecem nos pontos existentes para recortes próprios. A mudança não introduz endpoints, permissões, mutações ou configuração de produção.

@@ -9,3 +9,13 @@ O console SHALL indicar o contexto do proprietário e apresentar busca, resultad
 - **WHEN** o proprietário aplica um filtro ou escolhe a organização e abre um resultado
 - **THEN** a interface apresenta a identificação, a disponibilidade e o encerramento do resultado e os dados mínimos do resumo retornado
 - **AND** vazio, indisponibilidade e revalidação continuam visíveis, sem preencher campos com valores inferidos
+
+### Requirement: Apresentação responsiva da auditoria e do armazenamento
+
+O console SHALL manter a auditoria sob consulta explícita e apresentar os campos retornados de cada evento. Fontes e cotas SHALL estar associadas às observações retornadas.
+
+#### Scenario: Proprietário consulta registros operacionais
+
+- **WHEN** o proprietário consulta auditoria ou lê os registros de armazenamento
+- **THEN** o estado apresentado corresponde à resposta, incluindo ausência de registro
+- **AND** uma autorização salva ou cota antiga não implica saúde atual nem execução de backup

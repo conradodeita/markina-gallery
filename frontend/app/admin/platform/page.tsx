@@ -194,6 +194,8 @@ function ConsoleContent() {
     }, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   }
 
+  const drive = sources?.find((item) => item.key === "drive");
+
   return <div className={`mk-stack ${styles.console}`}>
     <div className={styles.heading}><PageHeading eyebrow="Área do proprietário" title="Plataforma" detail="Consulte contas de fotógrafos e acompanhe a operação." /></div>
     <SurfaceCard className={styles.directory}><h2>Fotógrafos</h2>
@@ -261,21 +263,32 @@ function ConsoleContent() {
       <PhotographerAccessRecovery key={`access-recovery:${detail.tenant_id}`} tenantId={detail.tenant_id} />
     </SurfaceCard> : null}
     {detail ? <PhotographerTermsHistory key={detail.tenant_id} tenantId={detail.tenant_id} /> : null}
-    <SurfaceCard><h2>Auditoria administrativa</h2><MarkinaButton variant="secondary" disabled={busy} onClick={() => void load<{ items: Audit[] }>("/api/admin/platform/console/audit", (result) => setAudit(result.items))}>Consultar ações recentes</MarkinaButton>
-      {audit ? audit.length ? <ul>{audit.map((item) => <li key={item.id}>{new Date(item.created_at).toLocaleString("pt-BR")} · {auditActionLabel(item.action)} · {item.result === "success" ? "Concluída" : "Recusada"}{item.reason_code ? ` · ${supportReasonLabel(item.reason_code)}` : ""}{item.evidence_sha256 ? ` · SHA-256 ${item.evidence_sha256}` : ""}</li>)}</ul> : <p>Nenhuma ação registrada.</p> : null}
+    <SurfaceCard className={styles.panel}>
+      <header className={styles.panelHeader}>
+        <h2>Auditoria administrativa</h2>
+        <MarkinaButton variant="secondary" disabled={busy} onClick={() => void load<{ items: Audit[] }>("/api/admin/platform/console/audit", (result) => setAudit(result.items))}>Consultar ações recentes</MarkinaButton>
+      </header>
+      {audit ? audit.length ? <ul className={styles.auditList}>{audit.map((item) => <li key={item.id}>
+        <div className={styles.panelHeader}>
+          <strong>{auditActionLabel(item.action)}</strong>
+          <StatusBadge tone={item.result === "success" ? "success" : "warning"}>{item.result === "success" ? "Concluída" : "Recusada"}</StatusBadge>
+        </div>
+        <time className={styles.observed} dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("pt-BR")}</time>
+        {item.reason_code ? <p>{supportReasonLabel(item.reason_code)}</p> : null}
+        {item.evidence_sha256 ? <p>SHA-256 <code>{item.evidence_sha256}</code></p> : null}
+      </li>)}</ul> : <p className={styles.hint}>Nenhuma ação registrada.</p> : null}
     </SurfaceCard>
     <SurfaceCard><h2>Créditos e compras</h2><p>Pacotes, carteiras e histórico de compras estão na área de créditos.</p><Link href="/admin/credits">Administrar créditos</Link></SurfaceCard>
     <PhotographerTermsEditor />
-    <SurfaceCard><h2>Armazenamento externo e recuperação</h2>
-      {sourcesFailed ? <p role="alert">Não foi possível consultar as fontes de acompanhamento.</p> : null}
-      {!sources && !sourcesFailed ? <p role="status">Consultando registros de armazenamento…</p> : null}
+    <SurfaceCard className={styles.panel}><h2>Armazenamento externo e recuperação</h2>
+      {sourcesFailed ? <p className={styles.error} role="alert">Não foi possível consultar as fontes de acompanhamento.</p> : null}
+      {!sources && !sourcesFailed ? <p className={styles.hint} role="status">Consultando registros de armazenamento…</p> : null}
       {sources ? <>
-        {(() => {
-          const drive = sources.find((item) => item.key === "drive");
-          if (!drive) return <p>Registro do Google Drive indisponível.</p>;
-          return <div>
-            <h3>Google Drive</h3>
-            <p>{driveStateLabel(drive)}</p>
+        {drive ? <article className={styles.sourceCard}>
+            <header className={styles.panelHeader}>
+              <h3>Google Drive</h3>
+              <StatusBadge tone={drive.availability === "authorization_recorded" ? "success" : "neutral"}>{driveStateLabel(drive)}</StatusBadge>
+            </header>
             {drive.availability === "authorization_recorded"
               ? <p>Há uma autorização registrada. A disponibilidade atual do Drive não foi verificada.</p>
               : drive.availability === "revoked"
@@ -283,12 +296,13 @@ function ConsoleContent() {
                 : drive.availability === "reauthorization_required"
                   ? <p>O registro informa que é necessária uma nova autorização. A disponibilidade atual do Drive não foi verificada.</p>
                   : <p>Sem registro de conexão; quota desconhecida. A disponibilidade atual do Drive não foi verificada.</p>}
-            {drive.quota_observed_at ? <p>Última quota registrada: {formatBytes(drive.quota_usage)} usados de {formatBytes(drive.quota_limit)} · consulta em {new Date(drive.quota_observed_at).toLocaleString("pt-BR")}</p> : <p>Quota ainda não observada.</p>}
-            <small>{drive.connection_updated_at ? `Estado salvo em ${new Date(drive.connection_updated_at).toLocaleString("pt-BR")} · ` : ""}Registro consultado em {drive.observed_at ? new Date(drive.observed_at).toLocaleString("pt-BR") : "instante desconhecido"}</small>
+            <div className={styles.sourceQuota}>
+              {drive.quota_observed_at ? <p>Última quota registrada: {formatBytes(drive.quota_usage)} usados de {formatBytes(drive.quota_limit)} · consulta em {new Date(drive.quota_observed_at).toLocaleString("pt-BR")}</p> : <p>Quota ainda não observada.</p>}
+              <small className={styles.observed}>{drive.connection_updated_at ? `Estado salvo em ${new Date(drive.connection_updated_at).toLocaleString("pt-BR")} · ` : ""}Registro consultado em {drive.observed_at ? new Date(drive.observed_at).toLocaleString("pt-BR") : "instante desconhecido"}</small>
+            </div>
             {drive.availability !== "authorization_recorded" ? <GoogleDriveConnectForm /> : null}
-          </div>;
-        })()}
-        <p>Estado do arquivo de mídia e da restauração indisponível.</p>
+          </article> : <p className={styles.hint}>Registro do Google Drive indisponível.</p>}
+        <p className={styles.hint}>Estado do arquivo de mídia e da restauração indisponível.</p>
       </> : null}
     </SurfaceCard>
   </div>;

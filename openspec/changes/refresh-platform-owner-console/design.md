@@ -8,7 +8,7 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 | Origem | Escopo confirmado | Recorte atual |
 | --- | --- | --- |
-| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório e resumo, 2 de 11. |
+| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria e armazenamento. |
 | `/admin/credits` e `OwnerCreditOperations` | Uma rota compartilhada com experiência separada por capability. O proprietário gerencia pacotes, consulta carteiras, concede/revoga créditos e revisa compras. | Inventariado. |
 | `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
 
@@ -18,6 +18,12 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 - A lista inicia sem consultar tenants. `GET /api/admin/platform/console/tenants?q=&mode=&offset=&limit=` só é chamado após ação explícita, preserva os filtros e paginação e retorna somente os campos de identificação e estado existentes.
 - `GET /api/admin/platform/console/tenants/{tenant_id}` fornece o resumo do tenant escolhido, com disponibilidade, encerramento, endereço, contagens e instante da observação. A interface não infere identidade de conta sem nome/e-mail nem mostra contagens antes de receber o resumo.
 - Usar layout em cartões com título explícito de proprietário, uma coluna no celular e formulário alinhado no desktop. Exibir erros e vazio distintos. Os formulários de alteração de status, endereço e suporte preservam todos os controles, campos e endpoints.
+
+### Auditoria e armazenamento externo
+
+- `GET /api/admin/platform/console/audit` mantém consulta explícita. A lista destaca ação, resultado, momento, motivo e SHA-256 quando retornados, preservando a mesma ordem e os rótulos existentes.
+- `GET /api/admin/platform/console/sources` mantém a distinção entre a autorização registrada do Drive, sua última observação e a disponibilidade atual. Arquivo e restauração aparecem como indisponíveis quando não há estado confirmado.
+- O formulário de conexão preserva `POST /api/admin/platform/drive/connect/start`, reautenticação e validação do destino OAuth. O recorte não inicia conexão em testes de navegador nem altera estado ou credenciais.
 
 ## Risks / Trade-offs
 

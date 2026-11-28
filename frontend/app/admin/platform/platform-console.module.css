@@ -175,6 +175,56 @@
   overflow-wrap: anywhere;
 }
 
+.panel,
+.auditList,
+.auditList li,
+.sourceCard,
+.sourceQuota,
+.driveConnection {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.panel h2,
+.sourceCard h3,
+.sourceCard p,
+.auditList p,
+.driveConnection h4 {
+  margin: 0;
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+}
+
+.auditList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auditList li,
+.sourceCard {
+  padding: .8rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  overflow-wrap: anywhere;
+}
+
+.sourceQuota,
+.driveConnection {
+  padding: .75rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+}
+
 @media (max-width: 740px) {
   .filters,
   .results li {
