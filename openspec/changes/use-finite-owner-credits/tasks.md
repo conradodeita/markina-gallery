@@ -12,6 +12,6 @@
 
 ## 3. Validação e release
 
-- [ ] 3.1 Testar com PostgreSQL sintético dois tenants, legado unmetered, conversão, operações em aberto, idempotência, upload e recuperação; executar testes dirigidos, lint, typecheck e build afetados.
+- [ ] 3.1 Testar com PostgreSQL sintético dois tenants, legado unmetered, conversão, operações em aberto, idempotência, upload e recuperação; provar que saldo próprio zerado não afeta `PlatformOwner`, a Plataforma nem ações globais em outros tenants; executar testes dirigidos, lint, typecheck e build afetados.
 - [ ] 3.2 Integrar com o candidato de lançamento, revisar diff e código substituído e repetir gates no SHA combinado.
 - [ ] 3.3 Após revisão humana, inventário e autorização operacional específica, ensaiar a conversão no servidor e validar saldo, histórico, rollback e ausência de impacto em terceiros. Não marcar por teste local.
