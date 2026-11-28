@@ -645,3 +645,38 @@ def global_postgresql_backup_snapshot_is_present(
     except GlobalPostgreSQLBackupError:
         return False
     return True
+
+
+def verify_global_postgresql_backup_snapshot(
+    config: GlobalPostgreSQLBackupConfig,
+    snapshot_id: str,
+    expected_size_bytes: int,
+) -> GlobalPostgreSQLBackupReceipt:
+    """Read back and parse the latest encrypted archive without changing retention."""
+    if type(expected_size_bytes) is not int or expected_size_bytes <= 0:
+        raise GlobalPostgreSQLBackupError("backup_receipt_invalid")
+
+    password_file, rclone_config = _validate_config(config)
+    _validate_tool_versions(config)
+    _, restic_environment = _command_environment(
+        password_file,
+        rclone_config,
+        pgpass_file=None,
+    )
+    inventory = _restic_snapshot_inventory(
+        config=config,
+        restic_environment=restic_environment,
+    )
+    target = _target_snapshot(inventory, snapshot_id)
+    _digest, size, restore_status = _readback_archive(
+        config=config,
+        restic_env=restic_environment,
+        snapshot_id=target.snapshot_id,
+    )
+    if restore_status != 0 or size != expected_size_bytes:
+        raise GlobalPostgreSQLBackupError("snapshot_readback_failed")
+    return GlobalPostgreSQLBackupReceipt(
+        snapshot_id=target.snapshot_id,
+        dump_size_bytes=size,
+        verified=True,
+    )

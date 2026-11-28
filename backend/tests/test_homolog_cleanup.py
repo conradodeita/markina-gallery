@@ -24,6 +24,7 @@ from app.auth import (
     DerivedGalleryMembership,
     FolderProcessingSettings,
     GlobalPixSettings,
+    GlobalPostgreSQLBackupOperation,
     GlobalPostgreSQLBackupRun,
     NotificationSetting,
     ParentGallery,
@@ -452,9 +453,18 @@ def test_execute_on_postgresql_removes_operational_data_and_preserves_admin_conf
             email_verified=True,
             totp_secret="TOTP-FACTOR",
         ))
+        backup_operation = GlobalPostgreSQLBackupOperation(
+            actor_admin_id=admin.id,
+            action="create_backup",
+            idempotency_key=uuid4(),
+            status="unknown",
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            error_code="snapshot_readback_failed",
+        )
         client = Client(tenant_id=FIXTURE_TENANT_ID, full_name="Cliente teste", phone_e164="+5511999999999")
         parent = ParentGallery(tenant_id=FIXTURE_TENANT_ID, name="Galeria teste")
-        db.add_all((admin, client, parent))
+        db.add_all((admin, backup_operation, client, parent))
         db.flush()
         admin_session = fixture_session(
             token_hash="admin-session",
@@ -595,6 +605,7 @@ def test_execute_on_postgresql_removes_operational_data_and_preserves_admin_conf
         assert before["database"]["commercial_history_media"] == 1
         assert before["database"]["client_gallery_audit_events"] == 1
         assert before["preserved"]["admin_security_audit_events"] == 1
+        assert before["preserved"]["global_postgresql_backup_operation"] == 1
         assert before["database"]["asset_file_cleanup"] == 1
         assert before["database"]["folder_processing_settings"] == 1
         result = execute(db, WITHOUT_BACKUP_CONFIRMATION)
@@ -602,6 +613,10 @@ def test_execute_on_postgresql_removes_operational_data_and_preserves_admin_conf
         assert all(value == 0 for value in result["database"].values())
         assert result["preserved"] == preserved_before
         assert db.scalar(select(AdminUser)).totp_secret == "TOTP-FACTOR"
+        retained_operation = db.get(GlobalPostgreSQLBackupOperation, backup_operation.id)
+        assert retained_operation is not None
+        assert retained_operation.status == "unknown"
+        assert retained_operation.error_code == "snapshot_readback_failed"
         assert db.scalar(select(BrandingSettings)).watermark_text == "PREFERÊNCIA PRESERVADA"
         assert db.scalar(select(GlobalPixSettings)).version == 3
         assert db.scalar(select(AuthSession).where(AuthSession.role == Role.ADMIN.value))

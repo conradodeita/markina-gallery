@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.admin_account import AdminAccountError, reauthenticate_admin
 from app.auth import (
     AdminUser,
+    GlobalPostgreSQLBackupOperation,
     GoogleDriveConnection,
     MediaArchiveCycle,
     MediaArchiveOperation,
@@ -30,6 +31,7 @@ from app.auth import (
     enforce_rate_limit,
     now,
 )
+from app.global_postgresql_backup_operations import operation_payload
 from app.global_postgresql_backup_scheduler import read_global_postgresql_backup_status
 from app.mercadopago_api import SensitiveRoute
 from app.system_monitor.access import is_owner
@@ -71,6 +73,17 @@ class TenantMediaDeletionInput(BaseModel):
 
 class TenantProfileReductionInput(TenantMediaDeletionInput):
     confirm_review: bool
+
+
+class GlobalPostgreSQLBackupOperationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+    idempotency_key: UUID
+    action: Literal["create_backup", "verify_latest", "prepare_restore"]
+    previous_operation_id: UUID | None = None
+    current_password: SecretStr
+    totp_code: SecretStr
 
 
 def require_console_owner(db, session):
@@ -901,6 +914,117 @@ def sources(request: Request, response: Response):
         restore = _media_archive_restore_source(db, observed_at=observed_at)
         postgres_restore = _global_postgresql_restore_source()
         return {"items": [backup, drive, archive, restore, postgres_restore]}
+
+
+@router.get("/global-postgresql-backup/operations")
+def global_postgresql_backup_operations(request: Request, response: Response):
+    response.headers.update(HEADERS)
+    with authorized(request) as (db, _session):
+        rows = db.scalars(
+            select(GlobalPostgreSQLBackupOperation)
+            .order_by(
+                GlobalPostgreSQLBackupOperation.created_at.desc(),
+                GlobalPostgreSQLBackupOperation.id,
+            )
+            .limit(20)
+        ).all()
+        return {"items": [operation_payload(row) for row in rows]}
+
+
+@router.post("/global-postgresql-backup/operations", status_code=202)
+def request_global_postgresql_backup_operation(
+    payload: GlobalPostgreSQLBackupOperationInput,
+    request: Request,
+    response: Response,
+):
+    from app.main import require_same_origin
+
+    require_same_origin(request)
+    response.headers.update(HEADERS)
+    with authorized(request) as (db, session):
+        # Serializa idempotência/reauth de todas as ações globais por PlatformOwner.
+        admin = db.scalar(select(AdminUser).where(
+            AdminUser.id == session.subject_id,
+        ).with_for_update().execution_options(populate_existing=True))
+        if admin is None:
+            raise HTTPException(403, "Acesso não autorizado.", headers=HEADERS)
+
+        prior_event = _prior_admin_action_event(
+            db,
+            request_id=payload.request_id,
+            owner_id=session.subject_id,
+            tenant_id=None,
+            action="global_backup.operation_requested",
+        )
+        if prior_event is not None:
+            operation = db.get(GlobalPostgreSQLBackupOperation, prior_event.object_id)
+            if (
+                operation is None
+                or operation.action != payload.action
+                or operation.idempotency_key != payload.idempotency_key
+                or operation.previous_operation_id != payload.previous_operation_id
+            ):
+                raise HTTPException(409, "Identificador já utilizado em outra operação.", headers=HEADERS)
+            return {**operation_payload(operation), "replayed": True}
+
+        existing = db.scalar(select(GlobalPostgreSQLBackupOperation).where(
+            GlobalPostgreSQLBackupOperation.actor_admin_id == session.subject_id,
+            GlobalPostgreSQLBackupOperation.action == payload.action,
+            GlobalPostgreSQLBackupOperation.idempotency_key == payload.idempotency_key,
+        ))
+        if existing is not None:
+            if existing.previous_operation_id != payload.previous_operation_id:
+                raise HTTPException(409, "Identificador já utilizado em outra operação.", headers=HEADERS)
+            return {**operation_payload(existing), "replayed": True}
+
+        if payload.previous_operation_id is not None:
+            previous = db.scalar(select(GlobalPostgreSQLBackupOperation).where(
+                GlobalPostgreSQLBackupOperation.id == payload.previous_operation_id,
+                GlobalPostgreSQLBackupOperation.actor_admin_id == session.subject_id,
+                GlobalPostgreSQLBackupOperation.action == payload.action,
+            ))
+            if previous is None or previous.status not in {"failed", "unknown", "unavailable"}:
+                raise HTTPException(409, "Tentativa anterior não pode ser retomada.", headers=HEADERS)
+
+        enforce_rate_limit(
+            db,
+            "platform_global_postgresql_backup",
+            str(session.subject_id),
+            request.client.host if request.client else "unknown",
+        )
+        try:
+            step = reauthenticate_console_owner(admin, payload)
+        except AdminAccountError:
+            _status_event(db, session.subject_id, None, action="console.access_denied", result="denied")
+            db.commit()
+            raise HTTPException(403, "Não foi possível confirmar a operação.", headers=HEADERS) from None
+        except TotpSecretError:
+            db.rollback()
+            raise HTTPException(503, "Autenticador temporariamente indisponível.", headers=HEADERS) from None
+
+        operation = GlobalPostgreSQLBackupOperation(
+            actor_admin_id=session.subject_id,
+            action=payload.action,
+            idempotency_key=payload.idempotency_key,
+            previous_operation_id=payload.previous_operation_id,
+            status="requested",
+        )
+        db.add(operation)
+        admin.totp_last_used_step = step
+        db.flush()
+        _status_event(
+            db,
+            session.subject_id,
+            None,
+            action="global_backup.operation_requested",
+            result="success",
+            request_id=payload.request_id,
+            object_id=operation.id,
+            next_status="requested",
+        )
+        revalidate_owner_before_commit(db, request, session)
+        db.commit()
+        return {**operation_payload(operation), "replayed": False}
 
 
 class StatusInput(BaseModel):

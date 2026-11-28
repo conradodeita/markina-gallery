@@ -16,6 +16,7 @@ from app import photographer_terms as terms
 from app import platform_console as console
 from app.auth import (
     AdminUser,
+    GlobalPostgreSQLBackupOperation,
     GlobalPostgreSQLBackupRun,
     GoogleDriveConnection,
     InstallationOperator,
@@ -393,11 +394,189 @@ def test_technical_grants_never_authorize_console_or_reveal_target_existence(htt
     session.subject_id, session.tenant_id = photographer_id, tenant_id
     root = "/admin/platform/console"
     assert client.get(root + "/capabilities").json() == {"read_console": False}
-    for path in ("/tenants?mode=all", f"/tenants/{tenant_id}", f"/tenants/{uuid4()}", "/sources"):
+    for path in (
+        "/tenants?mode=all", f"/tenants/{tenant_id}", f"/tenants/{uuid4()}", "/sources",
+        "/global-postgresql-backup/operations",
+    ):
         response = client.get(root + path)
         assert response.status_code == 403
         assert {"private", "no-store"} <= set(response.headers["cache-control"].split(", "))
         assert response.json() == {"detail": "Acesso não autorizado."}
+    denied_action = client.post(
+        root + "/global-postgresql-backup/operations",
+        json={
+            "request_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "action": "create_backup",
+            "current_password": "synthetic-password",
+            "totp_code": "123456",
+        },
+    )
+    assert denied_action.status_code == 403
+    assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 0
+
+
+def test_global_backup_operation_handoff_is_reauthenticated_audited_and_idempotent(
+    http, client_db, monkeypatch,
+):
+    client, session, _tenant_id, _photographer_id = http
+    calls = []
+
+    def reauthenticate(admin, payload):
+        calls.append((admin.id, payload.action))
+        return 12345
+
+    monkeypatch.setattr(console, "reauthenticate_console_owner", reauthenticate)
+    root = "/admin/platform/console/global-postgresql-backup/operations"
+    request_id = uuid4()
+    idempotency_key = uuid4()
+    body = {
+        "request_id": str(request_id),
+        "idempotency_key": str(idempotency_key),
+        "action": "create_backup",
+        "current_password": "synthetic-password",
+        "totp_code": "123456",
+    }
+    response = client.post(root, json=body)
+    assert response.status_code == 202
+    created = response.json()
+    assert created["status"] == "requested" and created["replayed"] is False
+    assert created["action"] == "create_backup"
+    assert created["previous_operation_id"] is None
+    assert "synthetic-password" not in response.text and "123456" not in response.text
+    operation = client_db.get(GlobalPostgreSQLBackupOperation, UUID(created["id"]))
+    assert operation.actor_admin_id == session.subject_id
+    assert operation.action == "create_backup"
+    assert operation.status == "requested"
+    assert "tenant_id" not in GlobalPostgreSQLBackupOperation.__table__.c
+    assert client_db.get(AdminUser, session.subject_id).totp_last_used_step == 12345
+    event = client_db.scalar(select(PlatformAdminEvent).where(
+        PlatformAdminEvent.request_id == request_id,
+    ))
+    assert event.action == "global_backup.operation_requested"
+    assert event.object_id == operation.id
+    assert event.tenant_id is None and event.result == "success"
+
+    replay = client.post(root, json={**body, "request_id": str(uuid4())})
+    assert replay.status_code == 202
+    assert replay.json()["id"] == created["id"] and replay.json()["replayed"] is True
+    assert calls == [(session.subject_id, "create_backup")]
+    status = client.get(root)
+    assert status.status_code == 200
+    assert status.json()["items"][0]["id"] == created["id"]
+    assert status.json()["items"][0]["status"] == "requested"
+    assert "synthetic-password" not in status.text and "123456" not in status.text
+    assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 1
+
+
+def test_global_backup_operation_is_rolled_back_when_owner_session_changes_before_commit(
+    http, client_db, monkeypatch,
+):
+    client, session, _tenant_id, _photographer_id = http
+    monkeypatch.setattr(console, "reauthenticate_console_owner", lambda *_: 12345)
+    current_session_calls = 0
+
+    def session_changes_after_authorization(*_args, **_kwargs):
+        nonlocal current_session_calls
+        current_session_calls += 1
+        if current_session_calls == 1:
+            return session
+        return SimpleNamespace(
+            id=uuid4(), subject_id=session.subject_id, tenant_id=session.tenant_id,
+        )
+
+    monkeypatch.setattr(console, "current_session", session_changes_after_authorization)
+    response = client.post(
+        "/admin/platform/console/global-postgresql-backup/operations",
+        json={
+            "request_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "action": "create_backup",
+            "current_password": "synthetic-password",
+            "totp_code": "123456",
+        },
+    )
+
+    assert current_session_calls == 2
+    assert response.status_code == 403
+    assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 0
+    assert client_db.get(AdminUser, session.subject_id).totp_last_used_step is None
+
+
+def test_global_backup_operation_rejects_unallowlisted_target_and_invalid_retry_link(
+    http, client_db, monkeypatch,
+):
+    from fastapi.exceptions import RequestValidationError
+
+    from app.main import protect_credential_validation_input
+
+    client, session, _tenant_id, _photographer_id = http
+    monkeypatch.setattr(console, "reauthenticate_console_owner", lambda *_: 12345)
+    protected_app = FastAPI()
+    protected_app.add_exception_handler(RequestValidationError, protect_credential_validation_input)
+    protected_app.include_router(console.router)
+    protected_client = TestClient(protected_app)
+    root = "/admin/platform/console/global-postgresql-backup/operations"
+    base = {
+        "request_id": str(uuid4()),
+        "idempotency_key": str(uuid4()),
+        "action": "prepare_restore",
+        "current_password": "synthetic-password",
+        "totp_code": "123456",
+    }
+    rejected = protected_client.post(root, json={**base, "target_path": "/var/lib/postgresql/data"})
+    assert rejected.status_code == 422
+    assert rejected.json() == {"detail": "Confira os dados da solicitação."}
+    assert "/var/lib/postgresql/data" not in rejected.text
+    assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 0
+
+    previous = GlobalPostgreSQLBackupOperation(
+        actor_admin_id=session.subject_id,
+        action="prepare_restore",
+        idempotency_key=uuid4(),
+        status="unknown",
+        started_at=now(),
+        finished_at=now(),
+        error_code="isolated_target_unavailable",
+    )
+    client_db.add(previous)
+    client_db.commit()
+    previous_id = previous.id
+    linked_request_id = uuid4()
+    linked_idempotency_key = uuid4()
+    linked = client.post(root, json={
+        **base,
+        "request_id": str(linked_request_id),
+        "idempotency_key": str(linked_idempotency_key),
+        "previous_operation_id": str(previous_id),
+    })
+    assert linked.status_code == 202
+    assert linked.json()["previous_operation_id"] == str(previous_id)
+
+    invalid_link = client.post(root, json={
+        **base,
+        "request_id": str(uuid4()),
+        "idempotency_key": str(uuid4()),
+        "previous_operation_id": str(previous_id),
+        "action": "verify_latest",
+    })
+    assert invalid_link.status_code == 409
+
+    request_replay_with_changed_key = client.post(root, json={
+        **base,
+        "request_id": str(linked_request_id),
+        "idempotency_key": str(uuid4()),
+        "previous_operation_id": str(previous_id),
+    })
+    assert request_replay_with_changed_key.status_code == 409
+
+    idempotency_replay_with_changed_link = client.post(root, json={
+        **base,
+        "request_id": str(uuid4()),
+        "idempotency_key": str(linked_idempotency_key),
+        "previous_operation_id": str(uuid4()),
+    })
+    assert idempotency_replay_with_changed_link.status_code == 409
 
 
 def test_revocation_during_read_prevents_response(http, client_db, monkeypatch):

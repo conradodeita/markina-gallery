@@ -4369,7 +4369,7 @@ class PlatformAdminEvent(Base):
     __table_args__ = (
         CheckConstraint("result IN ('success','denied')", name="ck_platform_admin_result"),
         CheckConstraint("origin = 'web_console'", name="ck_platform_admin_origin"),
-        CheckConstraint("action IN ('tenant.activate','tenant.suspend','console.access_denied','tenant.status_denied','photographer.totp_revoked','photographer.totp_revoke_denied','tenant.host_ready','tenant.host_activation_denied','media_archive.recovery_pricing_updated','tenant.reopened','tenant.media_deletion_requested','tenant.media_deletion_retry','tenant.profile_reduced','credit.granted','credit.revoked','credit.package_created','credit.package_updated','credit.purchase_reviewed')", name="ck_platform_admin_action"),
+        CheckConstraint("action IN ('tenant.activate','tenant.suspend','console.access_denied','tenant.status_denied','photographer.totp_revoked','photographer.totp_revoke_denied','tenant.host_ready','tenant.host_activation_denied','media_archive.recovery_pricing_updated','tenant.reopened','tenant.media_deletion_requested','tenant.media_deletion_retry','tenant.profile_reduced','credit.granted','credit.revoked','credit.package_created','credit.package_updated','credit.purchase_reviewed','global_backup.operation_requested')", name="ck_platform_admin_action"),
         CheckConstraint(
             "action != 'tenant.profile_reduced' OR (result = 'success' AND tenant_id IS NOT NULL "
             "AND object_id IS NOT NULL AND previous_status IS NOT NULL AND next_status IS NOT NULL "
@@ -5486,3 +5486,67 @@ class GlobalPostgreSQLBackupRun(Base):
         String(12), nullable=False, default="unknown", server_default="unknown"
     )
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class GlobalPostgreSQLBackupOperation(Base):
+    """Ledger global das ações manuais da Plataforma, sem escopo de tenant."""
+
+    __tablename__ = "global_postgresql_backup_operation"
+    __table_args__ = (
+        UniqueConstraint(
+            "actor_admin_id", "action", "idempotency_key",
+            name="uq_global_postgresql_backup_operation_idempotency",
+        ),
+        CheckConstraint(
+            "action IN ('create_backup', 'verify_latest', 'prepare_restore')",
+            name="ck_global_postgresql_backup_operation_action",
+        ),
+        CheckConstraint(
+            "status IN ('requested', 'running', 'validated', 'failed', 'unknown', 'unavailable')",
+            name="ck_global_postgresql_backup_operation_status",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code IN ("
+            "'backup_disabled', 'daily_backup_already_completed', 'daily_backup_already_uncertain', "
+            "'daily_backup_unavailable', 'isolated_target_unavailable', 'snapshot_unavailable', "
+            "'configuration_invalid', 'tool_unavailable', 'tool_version_unverified', "
+            "'tool_version_mismatch', 'database_configuration_invalid', "
+            "'database_credentials_permissions_unverified', 'database_configuration_cleanup_failed', "
+            "'backup_execution_failed', 'pg_dump_failed', 'snapshot_create_failed', "
+            "'snapshot_readback_failed', 'backup_receipt_invalid', 'retention_receipt_invalid', "
+            "'retention_forget_unverified', 'retention_inventory_failed', 'retention_inventory_invalid', "
+            "'retention_result_unverified', 'retention_scope_ambiguous', 'retention_target_invalid', "
+            "'retention_target_not_latest', 'retention_target_unverified', 'operation_failed', "
+            "'operation_interrupted')",
+            name="ck_global_postgresql_backup_operation_error_code",
+        ),
+        CheckConstraint(
+            "(status = 'requested' AND started_at IS NULL AND finished_at IS NULL AND error_code IS NULL) OR "
+            "(status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL AND error_code IS NULL) OR "
+            "(status = 'validated' AND started_at IS NOT NULL AND finished_at IS NOT NULL "
+            "AND backup_run_id IS NOT NULL AND error_code IS NULL) OR "
+            "(status IN ('failed', 'unknown', 'unavailable') AND finished_at IS NOT NULL AND error_code IS NOT NULL)",
+            name="ck_global_postgresql_backup_operation_state_shape",
+        ),
+        Index(
+            "ix_global_postgresql_backup_operation_status_created",
+            "status", "created_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admin_user.id", ondelete="RESTRICT"))
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    idempotency_key: Mapped[UUID] = mapped_column(nullable=False)
+    previous_operation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("global_postgresql_backup_operation.id", ondelete="RESTRICT"), nullable=True,
+    )
+    backup_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("global_postgresql_backup_run.id", ondelete="RESTRICT"), nullable=True,
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

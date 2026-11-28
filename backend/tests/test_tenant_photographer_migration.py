@@ -29,7 +29,7 @@ FOUNDATION = "20260929_0069"
 TRANSITION = "20260930_0070"
 # Head corrente usado nos cenários de catálogo; as revisões históricas abaixo
 # continuam explicitamente pinadas às versões que estão testando.
-CURRENT_SCHEMA = "20261128_0128"
+CURRENT_SCHEMA = "20261128_0129"
 POST_TRANSITION_TABLES = frozenset({
     "platform_admin_event", "photographer_signup", "google_drive_connection", "google_drive_oauth_attempt",
     "installation_operator", "platform_owner", "system_monitor_grant",
@@ -44,6 +44,7 @@ POST_TRANSITION_TABLES = frozenset({
     "tenant_credit_wallet", "photographer_credit_package", "photographer_credit_entry",
     "photo_credit_operation", "photo_credit_operation_event",
     "photographer_credit_allocation_event",
+    "global_postgresql_backup_run", "global_postgresql_backup_operation",
 })
 
 

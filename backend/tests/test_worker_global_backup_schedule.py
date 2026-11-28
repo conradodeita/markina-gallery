@@ -21,6 +21,8 @@ def test_global_backup_is_the_last_low_priority_worker_action():
     assert isinstance(expression.values[-1], ast.Call)
     assert isinstance(expression.values[-1].func, ast.Name)
     assert expression.values[-1].func.id == "process_scheduled_global_postgresql_backup"
+    assert isinstance(expression.values[-2].func, ast.Name)
+    assert expression.values[-2].func.id == "process_next_global_postgresql_backup_operation"
     assert all(
         not (
             isinstance(value, ast.Call)

@@ -1,0 +1,379 @@
+.console {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.heading {
+  padding-block: .25rem .5rem;
+}
+
+.heading :global(.mk-page-heading) {
+  margin: 0;
+}
+
+.heading h1 {
+  margin: .55rem 0;
+  font-size: clamp(1.95rem, 3.35vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -.055em;
+  line-height: 1.12;
+}
+
+.heading :global(.eyebrow) {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  padding: .35rem .65rem;
+  border-radius: 999px;
+  background: var(--overview-gold-soft);
+  color: var(--overview-gold);
+  font-size: .69rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+}
+
+.heading :global(.eyebrow)::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.console :global(.mk-card) {
+  border-color: var(--overview-border);
+  border-radius: 16px;
+  background: var(--overview-surface);
+  box-shadow: 0 1px 2px #27180005;
+}
+
+.directory,
+.summary {
+  display: grid;
+  gap: .85rem;
+  min-width: 0;
+}
+
+.directory h2,
+.summary h2,
+.summary p {
+  margin: 0;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .65rem;
+}
+
+.filters label {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: .35rem;
+  min-width: 0;
+  color: var(--mk-ink);
+  font-size: .88rem;
+  font-weight: 700;
+}
+
+.filters input,
+.filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: .55rem .75rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  color: var(--mk-ink);
+  background: var(--mk-surface-subtle);
+  font: inherit;
+}
+
+.console .filters button {
+  min-height: 44px;
+  border-color: #735000;
+  background: linear-gradient(115deg, #735000, #936101);
+  color: #fff;
+}
+
+.console .filters button:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.hint,
+.error {
+  margin: 0;
+  padding: .8rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  color: var(--mk-ink-muted);
+  background: var(--mk-surface-subtle);
+}
+
+.error {
+  color: var(--mk-danger);
+  background: var(--mk-danger-soft);
+}
+
+.observed {
+  margin: 0;
+  color: var(--mk-ink-muted);
+  font-size: .85rem;
+}
+
+.results {
+  display: grid;
+  gap: .5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .95fr);
+  align-items: center;
+  gap: .65rem;
+  padding: .75rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.identity {
+  display: grid;
+  gap: .2rem;
+}
+
+.identity span {
+  color: var(--mk-ink-muted);
+  font-size: .83rem;
+}
+
+.states,
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.states :global(.mk-badge) {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.consult {
+  min-width: 0;
+  min-height: 44px;
+  justify-self: end;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: center;
+}
+
+.summary {
+  margin-bottom: 1rem;
+}
+
+.accountName {
+  overflow-wrap: anywhere;
+}
+
+.summaryFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .5rem;
+}
+
+.summaryFacts > p {
+  padding: .7rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+  color: var(--mk-ink);
+  overflow-wrap: anywhere;
+}
+
+.panel,
+.auditList,
+.auditList li,
+.sourceCard,
+.sourceQuota,
+.driveConnection {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.panel h2,
+.sourceCard h3,
+.sourceCard p,
+.auditList p,
+.driveConnection h4 {
+  margin: 0;
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+}
+
+.auditList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backupOperations {
+  display: grid;
+  gap: .5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backupOperations li {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  padding: .75rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.backupOperationHeading,
+.backupActionButtons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.backupOperationHeading {
+  justify-content: space-between;
+}
+
+.backupActionButtons > button {
+  min-height: 44px;
+}
+
+.auditList li,
+.sourceCard {
+  padding: .8rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  overflow-wrap: anywhere;
+}
+
+.sourceQuota,
+.driveConnection {
+  padding: .75rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+}
+
+.tenantOperations,
+.formPanel,
+.formFields {
+  display: grid;
+  gap: .7rem;
+  min-width: 0;
+}
+
+.formPanel {
+  padding: 1rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+}
+
+.formFields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.formPanel h3,
+.formPanel h4,
+.formPanel p {
+  margin: 0;
+}
+
+.formPanel label {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.formPanel label.check {
+  display: flex;
+  align-items: baseline;
+  font-weight: 500;
+}
+
+.formPanel input:not([type="checkbox"]),
+.formPanel textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .55rem .7rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+  color: var(--mk-ink);
+  font: inherit;
+}
+
+.formPanel textarea {
+  resize: vertical;
+  font-weight: 400;
+}
+
+.formPanel > button {
+  justify-self: start;
+}
+
+.documentCard {
+  min-width: 0;
+  padding: .7rem .85rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.documentCard summary {
+  padding-block: .35rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.documentCard pre {
+  max-height: 30rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.55;
+}
+
+@media (max-width: 740px) {
+  .filters,
+  .results li,
+  .formFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .consult {
+    justify-self: stretch;
+  }
+}

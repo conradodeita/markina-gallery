@@ -438,3 +438,37 @@ def test_retention_snapshot_presence_check_is_tagged_and_sanitized(tmp_path: Pat
     ):
         assert backup.global_postgresql_backup_snapshot_is_present(config, current[:16])
         assert not backup.global_postgresql_backup_snapshot_is_present(config, "3" * 16)
+
+
+def test_verify_snapshot_reloads_tagged_archive_and_checks_parsed_size(tmp_path: Path) -> None:
+    config = _make_config(tmp_path)
+    current = "4" * 64
+    inventory = SimpleNamespace(
+        returncode=0,
+        stdout=json.dumps([_snapshot(current, time="2026-11-27T10:00:00Z")]),
+    )
+    with (
+        patch.object(backup, "_validate_tool_versions"),
+        patch.object(backup, "_validate_restic_rclone_versions"),
+        patch.object(backup.subprocess, "run", return_value=inventory),
+        patch.object(
+            backup,
+            "_readback_archive",
+            return_value=("a" * 64, 2048, 0),
+        ) as readback,
+    ):
+        receipt = backup.verify_global_postgresql_backup_snapshot(config, current[:16], 2048)
+
+    assert receipt == backup.GlobalPostgreSQLBackupReceipt(current, 2048, True)
+    assert readback.call_args.kwargs["snapshot_id"] == current
+
+    with (
+        patch.object(backup, "_validate_tool_versions"),
+        patch.object(backup, "_validate_restic_rclone_versions"),
+        patch.object(backup.subprocess, "run", return_value=inventory),
+        patch.object(backup, "_readback_archive", return_value=("b" * 64, 2049, 0)),
+        pytest.raises(backup.GlobalPostgreSQLBackupError) as error,
+    ):
+        backup.verify_global_postgresql_backup_snapshot(config, current, 2048)
+
+    assert str(error.value) == "snapshot_readback_failed"

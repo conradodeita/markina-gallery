@@ -24,6 +24,7 @@ GLOBAL_OWNER_TABLES = frozenset({
     "photographer_terms_draft", "photographer_terms_version",
     "media_archive_recovery_pricing",
     "global_postgresql_backup_run",
+    "global_postgresql_backup_operation",
     "photographer_access_recovery",
 })
 SHARED_TABLES = SHARED_TABLES | frozenset({"google_drive_oauth_attempt"})

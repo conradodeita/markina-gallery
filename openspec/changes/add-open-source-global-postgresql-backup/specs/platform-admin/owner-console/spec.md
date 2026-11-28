@@ -13,6 +13,25 @@ A consulta e as ações do backup PostgreSQL SHALL estar disponíveis somente ao
 - **WHEN** o proprietário autenticado confirma a ação após reautenticação
 - **THEN** o servidor agenda somente a operação fixa de cópia global e registra a ação na auditoria
 
+### Requirement: Handoff manual de ações de backup
+A Plataforma SHALL oferecer somente `create_backup`, `verify_latest` e `prepare_restore`. Apenas `PlatformOwner` reautenticado SHALL iniciar/aprovar; cada solicitação SHALL gerar evento de auditoria sanitizado e usar o ledger global próprio. O worker existente executa a ação; a resposta `requested` MUST NOT afirmar sucesso.
+
+#### Scenario: Solicitação fora do conjunto permitido
+- **WHEN** um usuário envia ação, alvo ou parâmetro fora do contrato fixo
+- **THEN** o servidor recusa a solicitação sem subprocesso e sem guardar o valor inválido
+
+#### Scenario: Resultado ainda desconhecido
+- **WHEN** uma ação manual termina em `unknown`
+- **THEN** a UI apresenta o estado salvo e MUST NOT oferecer repetição automática ou alegar conclusão
+
+#### Scenario: Preparação de restauração
+- **WHEN** o proprietário pede `prepare_restore`
+- **THEN** a ação usa somente a cópia validada mais recente e um alvo isolado fixo; o banco ativo permanece intacto
+
+#### Scenario: Alvo isolado ainda não provisionado
+- **WHEN** o worker não consegue provar a disponibilidade do alvo isolado fixo para `prepare_restore`
+- **THEN** a interface apresenta `unavailable` com código sanitizado e não oferece promoção nem repetição automática
+
 ### Requirement: Estado de backup sanitizado e sem consulta remota na leitura
 A página SHALL apresentar somente evidência persistida, incluindo o estado allowlisted da retenção do último recibo validado, e MUST NOT iniciar backup nem consultar o destino remoto numa leitura comum.
 

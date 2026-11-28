@@ -74,10 +74,19 @@ def _prepare_worker(monkeypatch, *, active_media_job=False):
         calls.append("global_backup")
         return False
 
+    def manual_backup_operation():
+        calls.append("global_backup_operation")
+        return False
+
     monkeypatch.setattr(
         global_postgresql_backup_scheduler,
         "process_scheduled_global_postgresql_backup",
         scheduled_backup,
+    )
+    monkeypatch.setattr(
+        global_postgresql_backup_scheduler,
+        "process_next_global_postgresql_backup_operation",
+        manual_backup_operation,
     )
     if active_media_job:
         monkeypatch.setattr(
@@ -91,6 +100,19 @@ def test_worker_runs_backup_after_other_work_is_idle(monkeypatch):
 
     assert worker.run_cycle() is False
     assert calls[-1] == "global_backup"
+
+
+def test_worker_processes_one_manual_backup_operation_before_schedule(monkeypatch):
+    calls = _prepare_worker(monkeypatch)
+    monkeypatch.setattr(
+        global_postgresql_backup_scheduler,
+        "process_next_global_postgresql_backup_operation",
+        lambda: calls.append("global_backup_operation") or True,
+    )
+
+    assert worker.run_cycle() is True
+    assert calls[-1] == "global_backup_operation"
+    assert "global_backup" not in calls
 
 
 def test_worker_skips_backup_when_existing_media_job_is_claimed(monkeypatch):

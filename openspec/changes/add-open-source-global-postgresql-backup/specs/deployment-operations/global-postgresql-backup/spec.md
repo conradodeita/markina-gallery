@@ -41,6 +41,13 @@ O registro global de tentativas `global_postgresql_backup_run` SHALL ser preserv
 - **WHEN** a migration e os modelos classificam `global_postgresql_backup_run` no esquema de propriedade
 - **THEN** a tabela permanece global e sem coluna `tenant_id`, sem alterar o escopo de autorização do Console
 
+### Requirement: Ledger de operações global preservado
+`global_postgresql_backup_operation` SHALL ser classificado como estado global do proprietário, sem `tenant_id`, e preservado nas políticas existentes de inventário de limpeza e reset do proprietário.
+
+#### Scenario: Limpeza preserva operações manuais
+- **WHEN** as políticas permitidas de limpeza ou reset inspecionam o schema
+- **THEN** classificam o ledger global como preservado e não apagam operações/auditoria necessárias à recuperação
+
 ### Requirement: Recuperação global isolada
 O sistema SHALL restaurar uma cópia em alvo isolado e verificar sua integridade antes de apresentar a recuperação como validada. A recuperação MUST NOT substituir automaticamente o banco ativo.
 
@@ -110,3 +117,29 @@ O worker existente SHALL tentar uma cópia global no máximo uma vez por data UT
 #### Scenario: Worker tem trabalho prioritário
 - **WHEN** uma fila/tarefa existente do worker indica trabalho
 - **THEN** a tentativa diária permanece como última operação de menor prioridade no ciclo
+
+### Requirement: Ledger global idempotente de handoff
+As ações fixas de handoff SHALL usar ledger global separado do ledger de pedidos e do recibo diário, sem `tenant_id`. O worker SHALL reivindicar cada solicitação condicionalmente. Reenvio do mesmo ator/ação/chave de idempotência SHALL retornar o registro existente.
+
+#### Scenario: Solicitação duplicada
+- **WHEN** o mesmo ator reenvia a mesma ação com a mesma chave idempotente
+- **THEN** o backend retorna o registro existente sem criar execução ou efeito externo duplicado
+
+#### Scenario: Workers concorrentes
+- **WHEN** dois workers tentam reivindicar a mesma solicitação pendente
+- **THEN** somente um altera o estado de `requested` para `running` e executa a ação
+
+### Requirement: Estados terminais de operações globais
+O ledger SHALL aceitar somente `requested`, `running`, `validated`, `failed`, `unknown` e `unavailable`, com códigos de erro sanitizados. `unknown` MUST NOT repetir automaticamente; uma nova tentativa explícita SHALL usar ID próprio e manter vínculo ao resultado anterior.
+
+#### Scenario: Ação termina em estado incerto
+- **WHEN** a confirmação de uma ação se perde após o início do subprocesso
+- **THEN** o recibo permanece `unknown`, nenhuma repetição automática ocorre e nova solicitação exige ação explícita com ID próprio
+
+#### Scenario: Restauração manual isolada
+- **WHEN** `prepare_restore` restaura a cópia validada mais recente
+- **THEN** usa somente o alvo isolado fixo e não altera nem aponta a aplicação ao banco ativo
+
+#### Scenario: Alvo isolado indisponível
+- **WHEN** o worker recebe `prepare_restore` sem um alvo isolado fixo, provisionado e verificável
+- **THEN** registra `unavailable` com código sanitizado, não inicia subprocesso e mantém o banco ativo intacto

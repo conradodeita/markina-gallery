@@ -57,3 +57,14 @@ O escopo aprovado é um ensaio mínimo de transporte na pasta escolhida, separad
 - [Escopos de autorização do Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
 - [Criação e movimentação de pastas](https://developers.google.com/workspace/drive/api/guides/folder).
 - [Consulta de identidade e capacidade por about.get](https://developers.google.com/workspace/drive/api/reference/rest/v3/about/get).
+
+## Decisão de custódia recuperável — 28/11/2026
+
+O proprietário escolheu manter duas cópias recuperáveis da chave Restic e da configuração Rclone:
+
+1. `C:/Users/Conrado/Documents/Pick-your-Pic Backups` neste PC.
+2. `Meu Drive/Oracle-Production-Backups/Pick-your-Pic`.
+
+Essa decisão de custódia é distinta do destino dos snapshots globais, que continua `Meu Drive/Pick-your-Pic Backups`. Nesta frente não foi acessado nem criado qualquer arquivo ou pasta; existência, ACL/permissões efetivas, proteção da cópia no Drive e recuperabilidade não foram verificadas. Não presumir que o OAuth Rclone `drive.file` acesse a pasta de custódia.
+
+Antes de considerar a custódia completa, a cópia no Drive precisa de proteção apropriada e uma prova de recuperação que valide a mesma chave/configuração em ambiente isolado, sem imprimir, registrar ou versionar seus bytes/valores. O método concreto de proteção, verificação de acesso e procedimento de recuperação continuam pendentes; não copiar nem alterar material real por este plano.

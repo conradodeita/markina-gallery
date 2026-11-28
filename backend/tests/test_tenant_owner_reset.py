@@ -25,6 +25,9 @@ def test_global_backup_receipt_is_classified_as_preserved_owner_state():
     assert "global_postgresql_backup_run" in reset.GLOBAL_PRESERVED
     assert "global_postgresql_backup_run" not in reset.OPERATIONAL
     assert "global_postgresql_backup_run" not in reset.SAAS_PROTECTED_TABLES
+    assert "global_postgresql_backup_operation" in reset.GLOBAL_PRESERVED
+    assert "global_postgresql_backup_operation" not in reset.OPERATIONAL
+    assert "global_postgresql_backup_operation" not in reset.SAAS_PROTECTED_TABLES
 
 
 @pytest.fixture

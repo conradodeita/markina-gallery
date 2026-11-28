@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PlatformConsole from "./page";
 
@@ -23,11 +23,25 @@ afterEach(() => {
   cleanup(); vi.unstubAllGlobals();
 });
 
-function mockApi(readConsole = true, sources = unknownSources) {
-  const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>((input) => {
+function mockApi(readConsole = true, sources = unknownSources, operations: Array<Record<string, unknown>> = []) {
+  let operationRecords = [...operations];
+  const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>((input, init) => {
     const path = String(input);
     if (path.endsWith("/capabilities")) return json({ read_console: readConsole });
     if (path.endsWith("/sources")) return json({ items: sources });
+    if (path.endsWith("/global-postgresql-backup/operations")) {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const operation = {
+          id: "00000000-0000-4000-8000-000000000201", action: body.action, status: "requested",
+          previous_operation_id: body.previous_operation_id, backup_run_id: null, error_code: null,
+          requested_at: observed, started_at: null, finished_at: null, replayed: false,
+        };
+        operationRecords = [operation, ...operationRecords.filter((item) => item.id !== operation.id)];
+        return json(operation, 202);
+      }
+      return json({ items: operationRecords });
+    }
     if (path.includes("/tenants?")) return json({ items: [tenant], has_more: false, observed_at: observed });
     return json({ tenant_id: tenant.tenant_id, status: "active", lifecycle: "open", canonical_host: null, canonical_host_status: null, gallery_count: 2, photo_count: 7, observed_at: observed });
   });
@@ -60,6 +74,7 @@ describe("console privado da plataforma", () => {
     const fetcher = mockApi();
     render(<PlatformConsole />);
     await screen.findByRole("heading", { name: "Fotógrafos" });
+    expect(screen.getByRole("heading", { name: "Fotógrafos" }).getAttribute("id")).toBe("platform-directory");
     expect(fetcher.mock.calls.some(([path]) => String(path).includes("/tenants"))).toBe(false);
     fireEvent.change(screen.getByLabelText("Organização"), { target: { value: "all" } });
     fireEvent.click(screen.getByRole("button", { name: "Pesquisar" }));
@@ -176,6 +191,57 @@ describe("console privado da plataforma", () => {
     expect(screen.queryByText(/Último recibo validado/)).toBeNull();
     expect(screen.queryByText(/Snapshot/)).toBeNull();
     expect(fetcher.mock.calls.some(([path]) => /restic|rclone|backup-run/i.test(String(path)))).toBe(false);
+  });
+
+  it("registra somente uma ação fixa após senha e TOTP, sem executar backup na leitura", async () => {
+    const fetcher = mockApi();
+    render(<PlatformConsole />);
+
+    expect(await screen.findByText("Nenhuma solicitação manual registrada.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Solicitar cópia global" }));
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    const form = screen.getByRole("form", { name: "Confirmar ação de backup global" });
+    fireEvent.change(within(form).getByLabelText("Senha do proprietário para ação do backup global"), { target: { value: "synthetic-password" } });
+    fireEvent.change(within(form).getByLabelText("Código do autenticador para ação do backup global"), { target: { value: "123456" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Confirmar e registrar solicitação" }));
+
+    expect(await screen.findByText(/Solicitação registrada para processamento/)).toBeTruthy();
+    const [path, init] = fetcher.mock.calls.find(([, request]) => request?.method === "POST") ?? [];
+    expect(path).toBe("/api/admin/platform/console/global-postgresql-backup/operations");
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ action: "create_backup", current_password: "synthetic-password", totp_code: "123456", previous_operation_id: null });
+    expect(Object.keys(body).sort()).toEqual([
+      "action", "current_password", "idempotency_key", "previous_operation_id", "request_id", "totp_code",
+    ]);
+    expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(body.idempotency_key).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(fetcher.mock.calls.some(([requestPath]) => /restic|rclone|snapshot|target_path/i.test(String(requestPath)))).toBe(false);
+  });
+
+  it("não repete automaticamente um resultado desconhecido e vincula nova tentativa explícita", async () => {
+    const previousOperationId = "00000000-0000-4000-8000-000000000202";
+    const operations = [{
+      id: previousOperationId, action: "verify_latest", status: "unknown", previous_operation_id: null,
+      backup_run_id: null, error_code: "verification_uncertain", requested_at: observed,
+      started_at: observed, finished_at: observed,
+    }];
+    const fetcher = mockApi(true, unknownSources, operations);
+    render(<PlatformConsole />);
+
+    expect(await screen.findByText("Resultado desconhecido; exige reconciliação")).toBeTruthy();
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Nova tentativa vinculada" }));
+    const form = screen.getByRole("form", { name: "Confirmar ação de backup global" });
+    fireEvent.change(within(form).getByLabelText("Senha do proprietário para ação do backup global"), { target: { value: "synthetic-password" } });
+    fireEvent.change(within(form).getByLabelText("Código do autenticador para ação do backup global"), { target: { value: "654321" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Confirmar e registrar solicitação" }));
+
+    expect(await screen.findByText(/Solicitação registrada para processamento/)).toBeTruthy();
+    const [, init] = fetcher.mock.calls.find(([, request]) => request?.method === "POST") ?? [];
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ action: "verify_latest", previous_operation_id: previousOperationId });
+    expect(body.request_id).not.toBe(operations[0].id);
+    expect(body.idempotency_key).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
   it("mostra backup indisponível sem expor detalhes de erro", async () => {
