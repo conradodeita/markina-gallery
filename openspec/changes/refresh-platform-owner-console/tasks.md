@@ -47,3 +47,11 @@
 
 - Edge em 1440 px confirmou a recuperação com prazo e fatores em POST interceptado e o estado retornado do lote. Em 390 px, verificou 1 de 4 arquivos, erro sanitizado e reabertura bloqueada. Em 320 px, confirmou que o estado em encerramento não oferece solicitação de recuperação. Zero rolagem horizontal e nenhuma operação real.
 - Vitest passou 35 testes de Console, navegação e PWA, incluindo os gates de exclusão e progresso. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## 7. Shell Stitch da Plataforma
+
+- [x] 7.1 Substituir o `admin-frame` legado na rota Plataforma por uma variante de proprietário do shell Dourado Claro, com navegação lateral e cabeçalho próprios; preservar capability, consulta explícita e todos os formulários existentes.
+- [x] 7.2 Validar a rota em desktop e celular, com acesso permitido e negado, tema claro/escuro, navegação por teclado, testes dirigidos, lint, typecheck, build e revisão de estilos/consumidores diretamente afetados. Registrar a diferença entre prévia sintética e operação real.
+
+- Chrome local com API sintética verificou a rota em desktop e a navegação móvel em 390 px. Em viewport emulado por CDP de 390 e 320 px, `innerWidth` e `documentElement.scrollWidth` coincidiram nas duas larguras; a captura em 320 px mostrou a busca, o cabeçalho e o diretório sem corte. Tema claro foi inspecionado no navegador; o tema escuro foi capturado no CDP. A prévia usa apenas respostas sintéticas e não demonstra estado real do servidor nem backup em produção.
+- Vitest dirigido passou 21 testes em quatro arquivos, incluindo gate `read_console`, revalidação, contexto da rota e abertura/fechamento do menu por Enter e Espaço. ESLint dirigido, TypeScript, build Next 16.4.5, OpenSpec estrito e `git diff --check` passaram. Os estilos novos e os consumidores diretos do shell foram revisados; a composição futura com os recibos PostgreSQL da #443 ainda exige integração separada.

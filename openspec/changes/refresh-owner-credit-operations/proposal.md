@@ -7,6 +7,7 @@ A operação global de créditos reúne catálogo comercial, carteiras de fotóg
 - Organizar o catálogo global e o formulário de criação ou edição de pacotes.
 - Organizar busca de carteiras, concessão, revogação, revisão financeira e histórico de recuperação de mídia do proprietário.
 - Preservar a carteira e a compra de créditos do fotógrafo.
+- Usar o shell Dourado Claro na rota compartilhada Créditos, com rótulos neutros até o ramo autorizado ser conhecido, sem expor controles globais à sessão do fotógrafo.
 
 ## Capabilities
 

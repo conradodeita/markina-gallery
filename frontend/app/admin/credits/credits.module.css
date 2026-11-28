@@ -4,6 +4,47 @@
   min-width: 0;
 }
 
+.page :global(.mk-page-heading) {
+  margin: 0 0 .5rem;
+}
+
+.page :global(.mk-page-heading h1) {
+  margin: .55rem 0;
+  font-size: clamp(1.95rem, 3.35vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -.055em;
+  line-height: 1.12;
+}
+
+.page :global(.mk-page-heading .eyebrow) {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  padding: .35rem .65rem;
+  border-radius: 999px;
+  background: var(--overview-gold-soft);
+  color: var(--overview-gold);
+  font-size: .69rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+}
+
+.page :global(.mk-page-heading .eyebrow)::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.page :global(.mk-card) {
+  border-color: var(--overview-border);
+  border-radius: 16px;
+  background: var(--overview-surface);
+  box-shadow: 0 1px 2px #27180005;
+}
+
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

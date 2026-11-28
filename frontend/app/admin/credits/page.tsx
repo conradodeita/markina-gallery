@@ -350,9 +350,9 @@ export default function CreditsPage() {
   return (
     <div className={styles.page}>
       <PageHeading
-        eyebrow="Carteira"
-        title="Créditos de fotografia"
-        detail="Acompanhe o saldo da sua conta e as movimentações relacionadas aos uploads de conteúdo."
+        eyebrow={capabilityState === "owner" ? "Área do proprietário" : capabilityState === "photographer" ? "Carteira" : "Créditos"}
+        title={capabilityState === "owner" ? "Créditos e compras" : "Créditos de fotografia"}
+        detail={capabilityState === "owner" ? "Gerencie pacotes, carteiras e revisões de compras dos fotógrafos." : "Acompanhe o saldo da sua conta e as movimentações relacionadas aos uploads de conteúdo."}
       />
 
       {walletState === "loading" ? (

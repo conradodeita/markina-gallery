@@ -23,5 +23,5 @@ export function AdminNavigation({ withOverviewIcons = false }: { withOverviewIco
   return <nav aria-label="Navegação administrativa">{navigation.map(({ href, label, icon }) => {
     const current = href === "/admin" ? pathname === href : pathname.startsWith(href);
     return <Link aria-current={current ? "page" : undefined} href={href} key={href}>{withOverviewIcons && <OverviewIcon name={icon} />}{label}</Link>;
-  })}<ConsoleLink /><MonitorLink /></nav>;
+  })}<ConsoleLink withOverviewIcon={withOverviewIcons} /><MonitorLink withOverviewIcon={withOverviewIcons} /></nav>;
 }

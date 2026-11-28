@@ -2,6 +2,8 @@
 
 O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`14942044356996446740`), nenhum projeto compartilhado e 45 registros no catálogo, sendo 32 desktop e 13 mobile. Há zero referências explícitas ao console do proprietário. A tela Acesso à Plataforma é a entrada de autenticação para cliente/fotógrafo. Esta frente usa a linguagem visual aprovada, sem tratar a referência de fotógrafo como um desenho de operação global.
 
+Em 28/11/2026, a inspeção local mostrou que os cartões adaptados ainda eram exibidos no `admin-frame` com navegação superior legada. O proprietário pediu a composição nova do protótipo também na Plataforma. O shell de fotógrafo existente fornece os tokens, a navegação lateral e o cabeçalho aprovados; a variante da Plataforma deverá reutilizar esses elementos com rótulos e atalhos próprios, sem apresentar a sessão como fotógrafo.
+
 ## Decisions
 
 ### Mapa das superfícies
@@ -13,6 +15,8 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 | `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
 
 ### Diretório e resumo
+
+- `/admin/platform` usa a variante de proprietário do shell Dourado Claro. O cabeçalho aponta para a busca explícita do diretório, e o atalho secundário abre Créditos. No celular, a navegação recolhe sem ocultar os controles do Console. A shell pode ser montada antes da resposta de capability, mas o conteúdo protegido permanece condicionado ao `read_console` e inerte durante revalidação.
 
 - `GET /api/admin/platform/console/capabilities` continua a controlar a montagem do console por `read_console`. Revalidar acesso continua ocultando e tornando inerte o conteúdo anterior.
 - A lista inicia sem consultar tenants. `GET /api/admin/platform/console/tenants?q=&mode=&offset=&limit=` só é chamado após ação explícita, preserva os filtros e paginação e retorna somente os campos de identificação e estado existentes.

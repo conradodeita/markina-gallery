@@ -1,5 +1,15 @@
 ## ADDED Requirements
 
+### Requirement: Composição Stitch da Plataforma
+
+A rota Plataforma SHALL usar a navegação lateral, o cabeçalho e a hierarquia responsiva Dourado Claro do redesign, identificando o contexto de administração global. O shell SHALL preservar o acesso por teclado e celular; o conteúdo do Console SHALL continuar condicionado à capability `read_console` e ficar inerte durante revalidação.
+
+#### Scenario: Proprietário abre a Plataforma
+
+- **WHEN** o proprietário autorizado abre `/admin/platform` no desktop ou celular
+- **THEN** vê a composição nova, com acesso à busca explícita do diretório e à rota de Créditos
+- **AND** uma sessão sem capability não monta os dados ou formulários do Console
+
 ### Requirement: Apresentação responsiva do diretório do proprietário
 
 O console SHALL indicar o contexto do proprietário e apresentar busca, resultados e resumo no espaço autorizado. A consulta de contas SHALL continuar explícita. Sessões sem a capability exigida SHALL NOT montar o diretório.

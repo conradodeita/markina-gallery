@@ -12,6 +12,7 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 - Destacar as consultas e etapas existentes de suporte ao autenticador e recuperação assistida.
 - Adaptar o ciclo de encerramento e recuperação, com estados, progresso de mídia e ações protegidas.
 - Preservar a consulta explícita e a revisão de acesso do proprietário.
+- Integrar a rota Plataforma ao shell Dourado Claro do redesign, com navegação lateral, cabeçalho e contexto de proprietário, sem alterar o controle de acesso do console.
 
 ## Capabilities
 

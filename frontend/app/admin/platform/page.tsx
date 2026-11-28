@@ -197,7 +197,7 @@ function ConsoleContent() {
 
   return <div className={`mk-stack ${styles.console}`}>
     <div className={styles.heading}><PageHeading eyebrow="Área do proprietário" title="Plataforma" detail="Consulte contas de fotógrafos e acompanhe a operação." /></div>
-    <SurfaceCard className={styles.directory}><h2>Fotógrafos</h2>
+    <SurfaceCard className={styles.directory}><h2 id="platform-directory">Fotógrafos</h2>
       <form className={styles.filters} onSubmit={submit}>
         <label>Nome ou e-mail do fotógrafo<input type="search" maxLength={320} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <label>Organização<select value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
