@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { MarkinaButton, PageHeading, SurfaceCard, SystemState } from "../../ui-kit";
+import { MarkinaButton, PageHeading, StatusBadge, SurfaceCard, SystemState } from "../../ui-kit";
 import { useConsoleAccess } from "./use-console-access";
 import { PhotographerTotpSupport, supportReasonLabel } from "./photographer-totp-support";
 import { PhotographerAccessRecovery } from "./photographer-access-recovery";
-import recoveryStyles from "./photographer-access-recovery.module.css";
 import { PhotographerTermsEditor } from "./photographer-terms-editor";
 import { PhotographerTermsHistory } from "./photographer-terms-history";
 import { TenantClosureConsole } from "./tenant-closure-console";
 import { GoogleDriveConnectForm } from "./google-drive-connect";
+import styles from "./platform-console.module.css";
 
 type Tenant = { tenant_id: string; status: string; lifecycle: string; canonical_host: string | null; canonical_host_status: "reserved" | "ready" | null; photographer_name?: string | null; admin_email: string | null };
 type Detail = Omit<Tenant, "admin_email"> & { gallery_count: number; photo_count: number; observed_at: string };
@@ -193,10 +193,12 @@ function ConsoleContent() {
     }, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   }
 
-  return <div className="mk-stack">
-    <PageHeading eyebrow="Pick-your-Pic" title="Plataforma" detail="Contas de fotógrafos e acompanhamento da operação." />
-    <SurfaceCard><h2>Fotógrafos</h2>
-      <form onSubmit={submit}>
+  const drive = sources?.find((item) => item.key === "drive");
+
+  return <div className={`mk-stack ${styles.console}`}>
+    <div className={styles.heading}><PageHeading eyebrow="Área do proprietário" title="Plataforma" detail="Consulte contas de fotógrafos e acompanhe a operação." /></div>
+    <SurfaceCard className={styles.directory}><h2 id="platform-directory">Fotógrafos</h2>
+      <form className={styles.filters} onSubmit={submit}>
         <label>Nome ou e-mail do fotógrafo<input type="search" maxLength={320} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <label>Organização<select value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
           <option value="">Pesquisar por nome ou e-mail</option><option value="all">Todos</option>
@@ -204,61 +206,94 @@ function ConsoleContent() {
         </select></label>
         <MarkinaButton disabled={busy || (!mode && query.trim().length < 2)}>Pesquisar</MarkinaButton>
       </form>
-      {!page && !busy && !error ? <p>Pesquise um nome ou e-mail ou escolha uma organização para consultar as contas.</p> : null}
-      {busy ? <p role="status">Consultando contas…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
-      {page ? <><p>Consulta em {new Date(page.observed_at).toLocaleString("pt-BR")}</p>
-        {page.items.length === 0 ? <p>Nenhuma conta encontrada.</p> : <ul>{page.items.map((item) => <li key={item.tenant_id}>
-          <strong>{item.photographer_name || item.admin_email || "E-mail indisponível"}</strong>{item.photographer_name && item.admin_email ? <span> · {item.admin_email}</span> : null} · Disponibilidade: {item.status === "active" ? "Ativa" : "Suspensa"} · Encerramento: {lifecycleLabel(item.lifecycle)}
-          <MarkinaButton variant="quiet" disabled={busy} onClick={() => consultTenant(item.tenant_id)}>Consultar {item.admin_email || "conta"}</MarkinaButton>
+      {!page && !busy && !error ? <p className={styles.hint}>Pesquise um nome ou e-mail ou escolha uma organização para consultar as contas.</p> : null}
+      {busy ? <p className={styles.hint} role="status">Consultando contas…</p> : null}
+      {error ? <p className={styles.error} role="alert">{error}</p> : null}
+      {page ? <><p className={styles.observed}>Consulta em <time dateTime={page.observed_at}>{new Date(page.observed_at).toLocaleString("pt-BR")}</time></p>
+        {page.items.length === 0 ? <p className={styles.hint}>Nenhuma conta encontrada.</p> : <ul className={styles.results}>{page.items.map((item) => <li key={item.tenant_id}>
+          <div className={styles.identity}>
+            <strong>{item.photographer_name || item.admin_email || "E-mail indisponível"}</strong>
+            {item.photographer_name && item.admin_email ? <span>{item.admin_email}</span> : null}
+          </div>
+          <div className={styles.states}>
+            <StatusBadge tone={item.status === "active" ? "success" : "neutral"}>Disponibilidade: {item.status === "active" ? "Ativa" : "Suspensa"}</StatusBadge>
+            <StatusBadge tone={item.lifecycle === "closing" ? "warning" : "neutral"}>Encerramento: {lifecycleLabel(item.lifecycle)}</StatusBadge>
+          </div>
+          <MarkinaButton variant="secondary" className={styles.consult} aria-label={`Consultar ${item.admin_email || "conta"}`} disabled={busy} onClick={() => consultTenant(item.tenant_id)}>Consultar</MarkinaButton>
         </li>)}</ul>}
-        <MarkinaButton variant="secondary" disabled={busy || offset === 0} onClick={() => search(Math.max(0, offset - 10))}>Anterior</MarkinaButton>
-        <MarkinaButton variant="secondary" disabled={busy || !page.has_more} onClick={() => search(offset + 10)}>Próxima</MarkinaButton>
+        <div className={styles.pagination} aria-label="Páginas de fotógrafos" role="group">
+          <MarkinaButton variant="secondary" disabled={busy || offset === 0} onClick={() => search(Math.max(0, offset - 10))}>Anterior</MarkinaButton>
+          <MarkinaButton variant="secondary" disabled={busy || !page.has_more} onClick={() => search(offset + 10)}>Próxima</MarkinaButton>
+        </div>
       </> : null}
     </SurfaceCard>
-    {detail ? <SurfaceCard><h2>Resumo da conta</h2><p><strong>{detail.photographer_name || detail.tenant_id}</strong></p><p>Disponibilidade: {detail.status === "active" ? "Ativa" : "Suspensa"}</p><p>Encerramento: {lifecycleLabel(detail.lifecycle)}</p>
-      <p>Galerias: {detail.gallery_count} · Fotografias: {detail.photo_count}</p>
-      <p>Endereço do fotógrafo: {detail.canonical_host || "Não selecionado"}</p>
-      {detail.canonical_host ? <p>Status do endereço: {detail.canonical_host_status === "ready" ? "Pronto para uso" : detail.canonical_host_status === "reserved" ? "Reservado; aguardando liberação" : "Endereço legado"}</p> : null}
-      <small>Banco da aplicação · consulta da conta em {new Date(detail.observed_at).toLocaleString("pt-BR")}</small>
+    {detail ? <SurfaceCard><div className={styles.summary}>
+      <h2>Resumo da conta</h2>
+      <p className={styles.accountName}><strong>{detail.photographer_name || detail.tenant_id}</strong></p>
+      <div className={styles.summaryFacts}>
+        <p>Disponibilidade: {detail.status === "active" ? "Ativa" : "Suspensa"}</p>
+        <p>Encerramento: {lifecycleLabel(detail.lifecycle)}</p>
+        <p>Galerias: {detail.gallery_count} · Fotografias: {detail.photo_count}</p>
+        <p>Endereço do fotógrafo: {detail.canonical_host || "Não selecionado"}</p>
+        {detail.canonical_host ? <p>Status do endereço: {detail.canonical_host_status === "ready" ? "Pronto para uso" : detail.canonical_host_status === "reserved" ? "Reservado; aguardando liberação" : "Endereço legado"}</p> : null}
+      </div>
+      <small className={styles.observed}>Banco da aplicação · consulta da conta em <time dateTime={detail.observed_at}>{new Date(detail.observed_at).toLocaleString("pt-BR")}</time></small>
+    </div>
       <TenantClosureConsole key={`closure:${detail.tenant_id}`} tenantId={detail.tenant_id} onUpdated={() => consultTenant(detail.tenant_id)} />
-      {detail.canonical_host && detail.canonical_host_status === "reserved" ? <form onSubmit={activateHostname}>
+      <div className={styles.tenantOperations}>
+      {detail.canonical_host && detail.canonical_host_status === "reserved" ? <form className={styles.formPanel} aria-label="Liberação de endereço" onSubmit={activateHostname}>
         <h3>Liberar endereço do fotógrafo</h3>
         <p>Revise o relatório de DNS, certificado e rota antes de liberar. Informe o SHA-256 do relatório revisado. O hash identifica o arquivo; ele não comprova sozinho o conteúdo.</p>
         <label>SHA-256 do relatório operacional<input type="text" inputMode="text" autoComplete="off" spellCheck={false} required minLength={64} maxLength={64} pattern="[0-9a-f]{64}" value={hostnameHash} onChange={(event) => setHostnameHash(event.target.value.toLowerCase())} /></label>
-        <label><input type="checkbox" required checked={hostnameConfirmed} onChange={(event) => setHostnameConfirmed(event.target.checked)} />Confirmo que revisei o relatório para este endereço</label>
-        <label>Senha do proprietário para esta liberação<input type="password" autoComplete="current-password" required maxLength={128} value={hostnamePassword} onChange={(event) => setHostnamePassword(event.target.value)} /></label>
-        <label>Código do autenticador para esta liberação<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={hostnameTotp} onChange={(event) => setHostnameTotp(event.target.value)} /></label>
+        <label className={styles.check}><input type="checkbox" required checked={hostnameConfirmed} onChange={(event) => setHostnameConfirmed(event.target.checked)} />Confirmo que revisei o relatório para este endereço</label>
+        <div className={styles.formFields}>
+          <label>Senha do proprietário para esta liberação<input type="password" autoComplete="current-password" required maxLength={128} value={hostnamePassword} onChange={(event) => setHostnamePassword(event.target.value)} /></label>
+          <label>Código do autenticador para esta liberação<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={hostnameTotp} onChange={(event) => setHostnameTotp(event.target.value)} /></label>
+        </div>
         <MarkinaButton disabled={busy || !/^[0-9a-f]{64}$/.test(hostnameHash)}>Confirmar liberação do endereço</MarkinaButton>
       </form> : null}
-      {detail.canonical_host && detail.canonical_host_status === "ready" ? <p>Este endereço está liberado para uso.</p> : null}
-      {detail.lifecycle !== "closed" ? <form className={`${recoveryStyles.panel} ${recoveryStyles.statusForm}`} onSubmit={changeStatus}>
+      {detail.canonical_host && detail.canonical_host_status === "ready" ? <p className={styles.hint}>Este endereço está liberado para uso.</p> : null}
+      {detail.lifecycle !== "closed" ? <form className={styles.formPanel} aria-label="Disponibilidade da conta" onSubmit={changeStatus}>
         <h3>{detail.status === "active" ? "Suspender conta" : "Reativar conta"}</h3>
         <p>Suspender bloqueia acessos, uploads, processamento e mensagens. Os dados e a conciliação de pagamentos já iniciados são preservados.</p>
-        <label>Senha atual<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-        <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
-        <label><input type="checkbox" required />Confirmo a alteração do estado desta conta</label>
+        <div className={styles.formFields}>
+          <label>Senha atual<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
+        </div>
+        <label className={styles.check}><input type="checkbox" required />Confirmo a alteração do estado desta conta</label>
         <MarkinaButton disabled={busy}>{detail.status === "active" ? "Confirmar suspensão" : "Confirmar reativação"}</MarkinaButton>
-      </form> : <p>A conta encerrada não pode ser ativada pelo controle comum de disponibilidade. Use o fluxo de recuperação e reabertura acima.</p>}
+      </form> : <p className={styles.hint}>A conta encerrada não pode ser ativada pelo controle comum de disponibilidade. Use o fluxo de recuperação e reabertura acima.</p>}
+      </div>
       <PhotographerTotpSupport key={`totp-support:${detail.tenant_id}`} tenantId={detail.tenant_id} />
       <PhotographerAccessRecovery key={`access-recovery:${detail.tenant_id}`} tenantId={detail.tenant_id} />
     </SurfaceCard> : null}
     {detail ? <PhotographerTermsHistory key={detail.tenant_id} tenantId={detail.tenant_id} /> : null}
-    <SurfaceCard><h2>Auditoria administrativa</h2><MarkinaButton variant="secondary" disabled={busy} onClick={() => void load<{ items: Audit[] }>("/api/admin/platform/console/audit", (result) => setAudit(result.items))}>Consultar ações recentes</MarkinaButton>
-      {audit ? audit.length ? <ul>{audit.map((item) => <li key={item.id}>{new Date(item.created_at).toLocaleString("pt-BR")} · {auditActionLabel(item.action)} · {item.result === "success" ? "Concluída" : "Recusada"}{item.reason_code ? ` · ${supportReasonLabel(item.reason_code)}` : ""}{item.evidence_sha256 ? ` · SHA-256 ${item.evidence_sha256}` : ""}</li>)}</ul> : <p>Nenhuma ação registrada.</p> : null}
+    <SurfaceCard className={styles.panel}>
+      <header className={styles.panelHeader}>
+        <h2>Auditoria administrativa</h2>
+        <MarkinaButton variant="secondary" disabled={busy} onClick={() => void load<{ items: Audit[] }>("/api/admin/platform/console/audit", (result) => setAudit(result.items))}>Consultar ações recentes</MarkinaButton>
+      </header>
+      {audit ? audit.length ? <ul className={styles.auditList}>{audit.map((item) => <li key={item.id}>
+        <div className={styles.panelHeader}>
+          <strong>{auditActionLabel(item.action)}</strong>
+          <StatusBadge tone={item.result === "success" ? "success" : "warning"}>{item.result === "success" ? "Concluída" : "Recusada"}</StatusBadge>
+        </div>
+        <time className={styles.observed} dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("pt-BR")}</time>
+        {item.reason_code ? <p>{supportReasonLabel(item.reason_code)}</p> : null}
+        {item.evidence_sha256 ? <p>SHA-256 <code>{item.evidence_sha256}</code></p> : null}
+      </li>)}</ul> : <p className={styles.hint}>Nenhuma ação registrada.</p> : null}
     </SurfaceCard>
     <SurfaceCard><h2>Créditos e compras</h2><p>Pacotes, carteiras e histórico de compras estão na área de créditos.</p><Link href="/admin/credits">Administrar créditos</Link></SurfaceCard>
     <PhotographerTermsEditor />
-    <SurfaceCard><h2>Armazenamento externo e recuperação</h2>
-      {sourcesFailed ? <p role="alert">Não foi possível consultar as fontes de acompanhamento.</p> : null}
-      {!sources && !sourcesFailed ? <p role="status">Consultando registros de armazenamento…</p> : null}
+    <SurfaceCard className={styles.panel}><h2>Armazenamento externo e recuperação</h2>
+      {sourcesFailed ? <p className={styles.error} role="alert">Não foi possível consultar as fontes de acompanhamento.</p> : null}
+      {!sources && !sourcesFailed ? <p className={styles.hint} role="status">Consultando registros de armazenamento…</p> : null}
       {sources ? <>
-        {(() => {
-          const drive = sources.find((item) => item.key === "drive");
-          if (!drive) return <p>Registro do Google Drive indisponível.</p>;
-          return <div>
-            <h3>Google Drive</h3>
-            <p>{driveStateLabel(drive)}</p>
+        {drive ? <article className={styles.sourceCard}>
+            <header className={styles.panelHeader}>
+              <h3>Google Drive</h3>
+              <StatusBadge tone={drive.availability === "authorization_recorded" ? "success" : "neutral"}>{driveStateLabel(drive)}</StatusBadge>
+            </header>
             {drive.availability === "authorization_recorded"
               ? <p>Há uma autorização registrada. A disponibilidade atual do Drive não foi verificada.</p>
               : drive.availability === "revoked"
@@ -266,12 +301,13 @@ function ConsoleContent() {
                 : drive.availability === "reauthorization_required"
                   ? <p>O registro informa que é necessária uma nova autorização. A disponibilidade atual do Drive não foi verificada.</p>
                   : <p>Sem registro de conexão; quota desconhecida. A disponibilidade atual do Drive não foi verificada.</p>}
-            {drive.quota_observed_at ? <p>Última quota registrada: {formatBytes(drive.quota_usage)} usados de {formatBytes(drive.quota_limit)} · consulta em {new Date(drive.quota_observed_at).toLocaleString("pt-BR")}</p> : <p>Quota ainda não observada.</p>}
-            <small>{drive.connection_updated_at ? `Estado salvo em ${new Date(drive.connection_updated_at).toLocaleString("pt-BR")} · ` : ""}Registro consultado em {drive.observed_at ? new Date(drive.observed_at).toLocaleString("pt-BR") : "instante desconhecido"}</small>
+            <div className={styles.sourceQuota}>
+              {drive.quota_observed_at ? <p>Última quota registrada: {formatBytes(drive.quota_usage)} usados de {formatBytes(drive.quota_limit)} · consulta em {new Date(drive.quota_observed_at).toLocaleString("pt-BR")}</p> : <p>Quota ainda não observada.</p>}
+              <small className={styles.observed}>{drive.connection_updated_at ? `Estado salvo em ${new Date(drive.connection_updated_at).toLocaleString("pt-BR")} · ` : ""}Registro consultado em {drive.observed_at ? new Date(drive.observed_at).toLocaleString("pt-BR") : "instante desconhecido"}</small>
+            </div>
             {drive.availability !== "authorization_recorded" ? <GoogleDriveConnectForm /> : null}
-          </div>;
-        })()}
-        <p>Estado do arquivo de mídia e da restauração indisponível.</p>
+          </article> : <p className={styles.hint}>Registro do Google Drive indisponível.</p>}
+        <p className={styles.hint}>Estado do arquivo de mídia e da restauração indisponível.</p>
       </> : null}
     </SurfaceCard>
   </div>;
