@@ -34,6 +34,7 @@ A direção Dourado Claro aprovada no Stitch reúne navegação, ações e indic
 - Adaptar a revisão do carrinho, os meios de pagamento disponíveis e o recibo de comunicação do PIX ao Stitch.
 - Adaptar a entrada e a confirmação por WhatsApp ao Stitch, mantendo o fluxo autorizado de autenticação.
 - Adaptar a recuperação do fotógrafo, a redefinição por link e a confirmação de e-mail, preservando os fatores existentes.
+- Adaptar a conferência manual de PIX dentro do pedido ao Stitch, com os dados de comunicação disponíveis.
 
 ## Capabilities
 

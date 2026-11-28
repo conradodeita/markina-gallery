@@ -231,3 +231,11 @@
 
 - Edge em 1440 px verificou escolha do fluxo, progresso, campo de código vazio, reenvio e conclusão neutra. Em 390 px, testou redefinição com segundo fator e recuperação assistida, rejeitando confirmação de senha divergente localmente. Em 320 px, testou link ausente, confirmação explícita de e-mail e nova tentativa após 503. Tokens foram removidos da URL, com apenas POSTs interceptados e zero rolagem horizontal.
 - Vitest passou 78 testes, incluindo autenticação, sessão, ações públicas e PWA. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## 28. Conferência manual de PIX
+
+- [x] 28.1 Adaptar o detalhe da comunicação de PIX ao Stitch com dados existentes e preservar a decisão explícita.
+- [x] 28.2 Validar desktop e celular com PIX individual, agrupado, cancelamento e respostas sintéticas.
+
+- Edge em 1440 px verificou pedidos e valor total do PIX agrupado e decisão com o identificador do grupo. Em 390 px, cancelar bloqueou escrita e a recusa sintética enviou somente a decisão individual. Em 320 px, exibiu o estado confirmado sem ação indevida e verificou a quebra de linha do rótulo financeiro longo. Zero rolagem horizontal e nenhum pagamento real.
+- Vitest passou 37 testes, incluindo decisão, correção, bloqueio de duplicação e PWA. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.

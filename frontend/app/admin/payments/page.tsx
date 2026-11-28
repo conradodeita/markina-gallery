@@ -670,13 +670,28 @@ function OrderCard({ order, clientId, onRefresh }: { order: Order; clientId: str
       </> : order.provider_payment_id || order.payment_method === "credit_card" ? <>
         <p>Registro de pagamento InfinitePay legado, somente leitura: {order.provider_payment_state ?? "estado indisponível"}{order.provider_payment_id ? ` · compra ${order.provider_payment_id.slice(0, 8)}` : ""}.</p>
         {downloadPurchasedPhotos ? <div className="dashboard-actions">{downloadPurchasedPhotos}</div> : null}
-      </> : order.payment_status === "not_required" ? <p>Seleção finalizada sem cobrança.</p> : !communication && isConfirmedFinancialStatus(order.financial_status) ? <p>Pagamento confirmado no histórico.</p> : !communication ? <p>A cliente ainda não comunicou o pagamento.</p> : <>
-        <p><strong>{decisionLabel[communication.status]}</strong> · comunicado em {new Date(communication.created_at).toLocaleString("pt-BR")}</p>
-        <div className="dashboard-actions">
+      </> : order.payment_status === "not_required" ? <p>Seleção finalizada sem cobrança.</p> : !communication && isConfirmedFinancialStatus(order.financial_status) ? <p>Pagamento confirmado no histórico.</p> : !communication ? <p>A cliente ainda não comunicou o pagamento.</p> : (
+        <section className={styles.pixReview} aria-label="Conferência manual de PIX">
+          <header>
+            <h5>Conferência manual de PIX</h5>
+            <strong>{decisionLabel[communication.status]}</strong>
+          </header>
+          <dl className={styles.pixFacts}>
+            <div><dt>Cliente</dt><dd>{communication.client_name}</dd></div>
+            <div><dt>Valor deste pedido</dt><dd>{money(communication.total_cents)}</dd></div>
+            <div><dt>Comunicado em</dt><dd><time dateTime={communication.created_at}>{new Date(communication.created_at).toLocaleString("pt-BR")}</time></dd></div>
+          </dl>
+          {communication.can_decide ? <aside className={styles.bankReview}>
+            <span className={styles.noticeIcon}><OverviewIcon name="checklist_rtl" /></span>
+            <div>
+              <strong>Confira no extrato bancário</strong>
+              <p>{paymentGroup ? "Confira o total do PIX único antes de registrar a decisão sobre a compra." : "Confirme se o valor do pedido consta no extrato antes de registrar a decisão."}</p>
+            </div>
+          </aside> : null}
           <PaymentActions order={{ ...communication, quantity }} clientName={communication.client_name} onRefresh={onRefresh} />
-          {downloadPurchasedPhotos}
-        </div>
-      </>}
+          {downloadPurchasedPhotos ? <div className="dashboard-actions">{downloadPurchasedPhotos}</div> : null}
+        </section>
+      )}
       </section>
       <section className={styles.deliverySection} aria-label="Entrega do pedido"><h4>Entrega</h4><p>{order.delivery?.album_url && (isConfirmedFinancialStatus(order.financial_status) || order.payment_status === "not_required") ? "Fotos disponíveis" : "Fotos indisponíveis"}</p>
       {recovery?.reopened_at && order.payment_status !== "confirmed"

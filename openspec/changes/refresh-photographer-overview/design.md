@@ -178,6 +178,12 @@ Reconstruir a composição da rota `/admin` e manter seus fluxos autenticados. R
 - O fluxo de recuperação mantém `/api/auth/admin/recovery/{challenge,resend,verify,reset}` e `/api/auth/photographer-signup/recovery/email-link`, com as mesmas mensagens neutras e fatores. Contas que recebem link direto por e-mail podem saltar a etapa de WhatsApp. A interface indica as etapas sem representar envio, elegibilidade ou resultado antes da resposta. Os formulários são separados para abrir a entrada de código vazia após o e-mail.
 - Em `/admin/reset-password`, `/admin/verify-email` e `/photographer-access-recovery`, o token continua retirado do fragmento e enviado somente por POST explícito. A troca de e-mail mantém `/api/auth/admin/email/confirm`. A recuperação assistida mantém `/api/auth/photographer-access-recovery/confirm` e aguarda o proprietário. Os cartões preservam estados de link, falha e conclusão; a validação da senha e dos fatores permanece no contrato atual.
 
+### Conferência manual de PIX
+
+- Referência Stitch `5d51c80514a840279750b071ab229cf8`: identificação do pedido, contexto do PIX, conferência bancária e decisão. O recorte fica dentro de Vendas e pagamentos, ao abrir os detalhes do pedido.
+- `GET /api/admin/payment-communications` fornece estado, cliente, valor, data e agrupamento da comunicação, quando disponível. A tela usa esses dados. O contrato não entrega imagem de comprovante, identificador do banco ou outro detalhe de extrato. A conferência acontece no banco do fotógrafo.
+- As ações de confirmação, recusa e correção usam as permissões, a confirmação explícita, os endpoints `decision` e `correction` e o tratamento de concorrência atuais. Uma decisão agrupada preserva o escopo de todos os pedidos do mesmo PIX. Mercado Pago e histórico InfinitePay permanecem nos caminhos próprios.
+
 ## Risks / Trade-offs
 
 O cabeçalho e a navegação aparecem em tamanhos diferentes conforme a janela, com um único menu de navegação ativo e foco visível. Sem resumo autorizado disponível a estrutura visual permanece acessível, e o conteúdo informa carregamento ou erro. Preferências de movimento reduzido e tema são preservadas.

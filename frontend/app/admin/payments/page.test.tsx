@@ -272,8 +272,11 @@ describe("controle operacional de pagamentos", () => {
     expect(screen.queryByText(/Aviso ao fotógrafo: falha de mensagem/i)).toBeNull();
     expect(screen.getByLabelText("Link externo do álbum")).toBeTruthy();
     expect(screen.queryByText(/copia e cola|api key/i)).toBeNull();
+    const pix = screen.getByRole("region", { name: "Conferência manual de PIX" });
+    expect(within(pix).getByText("Confira no extrato bancário")).toBeTruthy();
+    expect(within(pix).getByText("Valor deste pedido")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar pagamento" }));
+    fireEvent.click(within(pix).getByRole("button", { name: "Confirmar pagamento" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/payment-communications/communication-1/decision",
       expect.objectContaining({ method: "POST" }),

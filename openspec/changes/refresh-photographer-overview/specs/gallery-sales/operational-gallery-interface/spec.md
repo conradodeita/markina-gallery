@@ -198,3 +198,13 @@ A Conferência de prévias SHALL apresentar o formulário e o derivado administr
 
 - **WHEN** o fotógrafo autenticado informa o identificador e solicita a prévia
 - **THEN** a tela mostra carregamento, prévia disponível ou indisponibilidade conforme a resposta do endpoint protegido
+
+### Requirement: Apresentação da conferência manual de PIX
+
+O detalhe do pedido SHALL identificar a comunicação de PIX do sistema, os dados disponíveis para conferência e o escopo da decisão. As ações SHALL manter as permissões, a confirmação explícita e o agrupamento do PIX existentes.
+
+#### Scenario: Fotógrafo revisa um PIX comunicado
+
+- **WHEN** há comunicação de PIX do sistema no pedido aberto
+- **THEN** a tela apresenta estado, valor, cliente e data retornados e orienta a conferência no extrato quando houver decisão disponível
+- **AND** em PIX agrupado, os pedidos e o valor global continuam identificados antes e durante a confirmação
