@@ -1,0 +1,14 @@
+## Context
+
+A rota `/admin/credits` atende fotógrafo e proprietário. O catálogo Stitch acessível não tem protótipo exclusivo do proprietário. Este recorte usa o mesmo sistema de apresentação do Console SaaS e componentes existentes.
+
+## Decisions
+
+- Montar os painéis globais somente no ramo autorizado por `GET /api/admin/credits/capabilities`. Preservar o fluxo de carteiras e compras dos fotógrafos.
+- No catálogo, alinhar cartões por item e separar configuração do pacote da confirmação com senha e código. Manter `GET/POST /api/admin/platform/credit-packages` e `PUT /api/admin/platform/credit-packages/{id}`, campos em centavos, moeda, estados, revisão da intenção e dados de confirmação.
+- Nas carteiras, manter busca/detalhe em `/api/admin/platform/credit-tenants`, fila e histórico financeiro em `/api/admin/platform/credit-purchases` e concessão/revogação em `/api/admin/platform/credit-grants`. Destacar conta, escopo, feedback e controles condicionais sem alterar a montagem, sequência ou payload da ação.
+- A recuperação de mídia do proprietário continua vinculada à carteira selecionada. Apresentar resultados e progresso da resposta, preservando reautenticação e regras de nova tentativa.
+
+## Risks / Trade-offs
+
+Todas as evidências de ações financeiras usam respostas interceptadas. Os novos estilos ficam estritamente no ramo global da página e nos componentes exclusivos.
