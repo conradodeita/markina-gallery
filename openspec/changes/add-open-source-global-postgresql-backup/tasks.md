@@ -43,7 +43,7 @@
 
 - [x] 4.1 Restaurar uma cópia para PostgreSQL isolado e verificar hash, schema, extensões, roles e relações globais de dois fotógrafos sintéticos; registrar duração como medição do fixture e não como SLA. Evidência: `validation-results.md`, prova local de 27/11/2026 (57,45 s; não é SLA).
 - [ ] 4.2 Garantir que restore não substitua banco ativo nem processe filas; testes deverão demonstrar que workers permanecem pausados até reconciliação e que registros de arquivo frio/créditos não disparam cobrança, upload, exclusão ou recuperação de mídia.
-- [ ] 4.3 Preparar procedimento protegido de promoção/rollback com inventário do SHA, versão/schema, destino, serviços, portas e instância saudável anterior; validar somente o bloqueio quando faltar autorização operacional, sem executar em produção nesta change.
+- [ ] 4.3 Preparar procedimento protegido de promoção/rollback com inventário do SHA, versão/schema, destino, serviços, portas e instância saudável anterior; validar somente o bloqueio quando faltar autorização operacional, sem executar em produção nesta change. A proposta documental separada está em `handoff-bootstrap-review.md`; promoção e rollback continuam gates humanos e operacionais independentes do restore isolado.
 
 ## 5. Integração e fechamento da proposta
 

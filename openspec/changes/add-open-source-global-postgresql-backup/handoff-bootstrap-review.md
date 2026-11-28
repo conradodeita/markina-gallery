@@ -43,3 +43,15 @@ Recomenda-se um workflow protegido dedicado, disparável somente a partir de `ma
 - Aprovar separadamente qualquer promoção/rollback do DB ativo; a proposta de bootstrap nunca promove.
 
 Até essas decisões, tasks 1.4, 3.1 e 3.2 permanecem abertas. Aprovação documental não substitui revisão da PR, CI da main do SHA exato nem autorização operacional.
+
+## Gate futuro de promoção/rollback — task 4.3
+
+Este fluxo é deliberadamente separado do restore isolado e não está autorizado nem implementado nesta PR. A aprovação do environment usado para um restore isolado não autoriza trocar o banco ativo.
+
+**Pré-condições para sequer apresentar uma promoção:** autorização operacional específica do proprietário; CI verde do SHA exato da aplicação; novo preflight somente leitura; recibo validado do snapshot e do restore isolado; compatibilidade comprovada entre release, versão PostgreSQL, schema/Alembic, extensões e roles; instância saudável anterior identificada e preservada; plano de impacto zero que registre SHA/imagens, serviços/containers, schema, destino, portas publicadas/subdomínio, capacidade e referência de rollback. Filas e operações externas também devem ter plano explícito de reconciliação antes de workers retomarem.
+
+**Sequência candidata:** (1) coletar inventário atual pelo canal protegido; (2) confirmar a cópia ativa saudável e a referência de retorno compatível; (3) validar novamente a cópia em alvo isolado; (4) apresentar inventário, impacto e rollback para aprovação humana específica da promoção; (5) somente então admitir uma operação fixa via canal protegido; (6) executar smoke/compatibilidade do SHA aprovado e manter a referência anterior íntegra até aceite final. Um restore isolado ou aprovação de environment, isoladamente, não satisfaz a etapa 4.
+
+**Bloqueio fail-closed:** se faltar autorização, fingerprint/inventário atual, SHA/CI exatos, compatibilidade, referência saudável anterior ou plano de impacto zero, não alterar serviço, `DATABASE_URL`, porta, DNS ou volume; não ativar workers e não remover snapshots, alvo ou referência anterior. Registrar a condição sanitizada e parar antes do primeiro write. Se a promoção falhar e não for possível provar um rollback compatível, preservar o estado observado e ambas as referências para recuperação manual; não improvisar downgrade de schema ou substituição.
+
+**Decisões humanas ainda necessárias:** qual teste/critério autoriza o aceite da promoção; quem inicia e quem aprova, incluindo eventual controle dual; como tratar escritas que ocorram após o snapshot; e qual mecanismo/teste torna o rollback compatível quando o schema já avançou. Sem essas decisões, a proposta só define condições de bloqueio e preservação, não garante RTO nem recuperação ativa.
