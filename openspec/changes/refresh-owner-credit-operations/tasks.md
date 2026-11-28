@@ -8,5 +8,8 @@
 
 ## 2. Carteiras, revisões e recuperação de mídia
 
-- [ ] 2.1 Adaptar busca e operações de carteira, fila e histórico de revisão e acompanhamento da recuperação.
-- [ ] 2.2 Validar desktop e mobile, estados, escopo e confirmação com respostas interceptadas.
+- [x] 2.1 Adaptar busca e operações de carteira, fila e histórico de revisão e acompanhamento da recuperação.
+- [x] 2.2 Validar desktop e mobile, estados, escopo e confirmação com respostas interceptadas.
+
+- Edge em 1440 px selecionou a carteira e simulou concessão e revogação da origem indicada. Em 390 px verificou os controles da revisão e simulou decisão com justificativa. Em 320 px simulou nova tentativa de recuperação com fatores, prazo de origem e identificador da intenção, e leu o estado na fila. Requisições interceptadas e sem rolagem horizontal.
+- Vitest passou 53 testes de créditos, console e PWA. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
