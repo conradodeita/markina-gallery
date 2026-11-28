@@ -97,6 +97,33 @@ def test_conversion_postgres_rollback_and_replay(postgres_schema):
         owner_tenant, other_tenant, owner, _photographer = create_accounts(db)
         db.commit()
         request_id = uuid4()
+        extra = TenantAdmin(tenant_id=other_tenant.id, admin_user_id=owner.id, active=True)
+        db.add(extra)
+        db.flush()
+        with pytest.raises(HTTPException) as ambiguous:
+            owner_wallet_conversion.convert_owner_wallet(
+                db, actor_admin_id=owner.id, request_id=request_id,
+                owner_writes_quiesced=True, candidate_sha=SHA,
+            )
+        assert ambiguous.value.status_code == 409
+        extra.active = False
+        photo_in_progress = create_photo(db, owner_tenant.id)
+        active = PhotoCreditOperation(
+            tenant_id=owner_tenant.id, photo_asset_id=photo_in_progress.id,
+            photo_asset_id_snapshot=photo_in_progress.id,
+            storage_key_snapshot=photo_in_progress.storage_key,
+            payload_fingerprint="b" * 64, status="reconciliation_required",
+        )
+        db.add(active)
+        db.flush()
+        with pytest.raises(HTTPException) as pending:
+            owner_wallet_conversion.convert_owner_wallet(
+                db, actor_admin_id=owner.id, request_id=request_id,
+                owner_writes_quiesced=True, candidate_sha=SHA,
+            )
+        assert pending.value.status_code == 409
+        db.delete(active)
+        db.flush()
         assert owner_wallet_conversion.convert_owner_wallet(
             db, actor_admin_id=owner.id, request_id=request_id,
             owner_writes_quiesced=True, candidate_sha=SHA,
