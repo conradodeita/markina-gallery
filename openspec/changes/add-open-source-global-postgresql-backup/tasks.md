@@ -186,3 +186,19 @@
 - O scheduler persiste `pending` antes da retenção; após sucesso persiste `complete`; em falha usa erro sanitizado e só mantém o recibo validado se a presença do snapshot for confirmada, caso contrário rebaixa para `unknown`. Leitura de estado usa registros locais; a UI exibe o status salvo sem consultar Restic/Rclone.
 - `python -m pytest backend/tests/test_global_postgresql_backup.py backend/tests/test_global_postgresql_backup_scheduler.py -q`: **36 passed, 1 skipped** (teste dependente de permissão POSIX no Windows). A prova integrada registrada acima exercitou três snapshots sintéticos, removeu dois, preservou o novo, deixou um e passou `restic check --read-data`; falhas de senha/archive não acionaram retenção nem removeram o último snapshot válido.
 - Nenhum prune operacional, destino externo ou runtime de produção foi usado. RPO/RTO segue em 1.2; uso remoto segue bloqueado por 1.3/1.4 e seus gates próprios.
+
+### Classificação das tabelas sem fixture representativa — progresso da task 1.1 — 28/11/2026
+
+- O inventário PostgreSQL completo de schemas/relações permanece no dump e na comparação de schema/conteúdo; **as 49 tabelas sem linhas representativas não são excluídas do backup**. A lacuna é apenas de dados sintéticos de domínio nessas tabelas.
+- A revisão estática das declarações de modelo agrupou o restante em autenticação/identidade/encerramento (13), credenciais/integrações (9), pagamentos/créditos/entregas externas (14) e mídia/biometria/RAW (13). Não há base segura para inventar sessões, tokens, prova legal, biometria, transações/outboxes externas, referências de mídia ou estado RAW só para ampliar contagem; RAW continua fora do produto.
+- **1.1 permanece aberta** para eventual fixture adicional com estado neutro já definido por migration/contrato, e para inventário autorizado do runtime real e provisionamento de roles, extensões, ownership e ACLs.
+
+### Revisão estrutural do diff — progresso da task 5.2 — 28/11/2026
+
+- A revisão dos consumidores confirmou uma engine fixa em `backend/app/global_postgresql_backup.py`, um scheduler conectado ao ciclo do worker existente, binários apenas no target `backup-worker` e status no Console `/admin/platform` existente. Não há engine, fila, worker ou UI paralelos; o adapter/provider de arquivo frio continua separado.
+- **5.2 permanece aberta.** OpenSpec strict, Ruff, `py_compile` e testes backend/scripts direcionados passaram; validação frontend/typecheck não iniciou porque os pacotes Vitest, ESLint e TypeScript faltam no `node_modules` desta worktree. Build Docker não foi executado sem coordenação da infraestrutura compartilhada; CI continua sob monitoramento do coordenador.
+
+### Revisão estrutural do diff — progresso da task 5.2 — 28/11/2026
+
+- A revisão dos consumidores confirmou uma engine fixa em `backend/app/global_postgresql_backup.py`, um scheduler conectado ao ciclo do worker existente, binários apenas no target `backup-worker` e status no Console `/admin/platform` existente. Não há engine, fila, worker ou UI paralelos; o adapter/provider de arquivo frio continua separado.
+- **5.2 permanece aberta.** OpenSpec strict, Ruff, `py_compile` e testes backend/scripts direcionados passaram; validação frontend/typecheck não iniciou porque os pacotes Vitest, ESLint e TypeScript faltam no `node_modules` desta worktree. Build Docker não foi executado sem coordenação da infraestrutura compartilhada; CI continua sob monitoramento do coordenador.
