@@ -340,6 +340,67 @@ def test_credit_wallet_existing_tenants_get_owner_exception_and_safe_downgrade_r
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == CURRENT_SCHEMA
 
 
+def test_global_backup_operation_migration_refuses_downgrade_with_data(
+    migration_db, monkeypatch, secret_keyring,  # noqa: F811
+):
+    """0129 não apaga operação nem auditoria em downgrade, mesmo isoladamente."""
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ADMIN_TOTP_SECRET_ENV", "development")
+    url, engine = migration_db
+    migrate(url, "20261031_0093")
+    with engine.begin() as connection:
+        _tenant_id, admin_id, _other_tenant_id = seed_persistent_owner(connection)
+    migrate(url, CURRENT_SCHEMA)
+
+    operation_id = uuid4()
+    with Session(engine) as db:
+        db.add(auth.GlobalPostgreSQLBackupOperation(
+            id=operation_id,
+            actor_admin_id=admin_id,
+            action="prepare_restore",
+            idempotency_key=uuid4(),
+            status="requested",
+        ))
+        db.commit()
+
+    refusal = migrate(url, "20261128_0128", downgrade=True, succeeds=False)
+    assert "Preserve operações e auditorias de backup global" in refusal.stderr
+    with engine.begin() as connection:
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == CURRENT_SCHEMA
+        assert connection.scalar(sa.text(
+            "SELECT id FROM global_postgresql_backup_operation WHERE id=:id"
+        ), {"id": operation_id}) == operation_id
+        connection.execute(sa.text(
+            "DELETE FROM global_postgresql_backup_operation WHERE id=:id"
+        ), {"id": operation_id})
+
+    audit_id = uuid4()
+    with Session(engine) as db:
+        db.add(auth.PlatformAdminEvent(
+            id=audit_id,
+            actor_admin_id=admin_id,
+            object_id=operation_id,
+            tenant_id=None,
+            action="global_backup.operation_requested",
+            result="success",
+            origin="web_console",
+        ))
+        db.commit()
+
+    refusal = migrate(url, "20261128_0128", downgrade=True, succeeds=False)
+    assert "Preserve operações e auditorias de backup global" in refusal.stderr
+    with engine.connect() as connection:
+        inspector = sa.inspect(connection)
+        assert "global_postgresql_backup_operation" in inspector.get_table_names()
+        assert "tenant_id" not in {
+            column["name"] for column in inspector.get_columns("global_postgresql_backup_operation")
+        }
+        assert connection.scalar(sa.text(
+            "SELECT id FROM platform_admin_event WHERE id=:id"
+        ), {"id": audit_id}) == audit_id
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == CURRENT_SCHEMA
+
+
 def test_credit_wallet_ambiguous_owner_aborts_before_any_credit_ddl(migration_db, secret_keyring):  # noqa: F811
     url, engine = migration_db
     migrate(url, "20261031_0093")
