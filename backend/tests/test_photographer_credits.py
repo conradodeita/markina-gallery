@@ -162,6 +162,32 @@ def test_only_platform_owner_can_manage_packages_and_grant(client_db):
     assert owner_wallet["can_upload_content"] is True
 
 
+def test_finite_owner_uses_own_credits_without_losing_global_grant_authority(client_db):
+    owner_tenant, tenant, owner, _photographer = create_accounts(client_db)
+    client_db.get(TenantCreditWallet, owner_tenant.id).mode = "finite"
+    client_db.flush()
+    own_grant = credits.grant_credits(client_db, owner.id, owner_tenant.id, 1,
+                                      "owner-self-grant", "synthetic")
+    assert credits.grant_credits(client_db, owner.id, owner_tenant.id, 1,
+                                  "owner-self-grant", "synthetic").id == own_grant.id
+    photo = create_photo(client_db, owner_tenant.id)
+    fingerprint = "a" * 64
+    operation = credits.reserve_photo_credit(
+        client_db, owner_tenant.id, photo.id, photo.storage_key, fingerprint,
+    )
+    assert operation is not None and operation.status == "reserved"
+    assert credits.consume_photo_credit(
+        client_db, owner_tenant.id, photo.id, fingerprint,
+    ).delta == -1
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["available_credits"] == 0
+
+    other_grant = credits.grant_credits(client_db, owner.id, tenant.id, 2,
+                                        "other-tenant-grant", "synthetic")
+    assert other_grant.tenant_id == tenant.id
+    assert credits.wallet_snapshot(client_db, tenant.id)["available_credits"] == 2
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["available_credits"] == 0
+
+
 def test_photographer_catalog_returns_only_active_priced_packages(client_db, monkeypatch):
     _, tenant, owner, photographer = create_accounts(client_db)
     active = credits.create_package(

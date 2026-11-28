@@ -398,7 +398,7 @@ export default function CreditsPage() {
             <SystemState tone="error" title="Conta bloqueada para revisão financeira"
               detail="O proprietário está revisando uma ocorrência de pagamento. Novos uploads e compras ficam pausados até a decisão." />
           ) : wallet.mode === "finite" && !wallet.can_upload_content ? (
-            <CreditShortfallNotice />
+            <CreditShortfallNotice owner={capabilityState === "owner"} />
           ) : null)}
 
           <MediaArchiveRecoveryPanel onWalletChange={refreshWalletAfterRecovery} />
@@ -571,7 +571,7 @@ export default function CreditsPage() {
             </>
           )}
         </SurfaceCard>
-        <OwnerCreditOperations />
+        <div id="owner-credit-operations"><OwnerCreditOperations /></div>
         </>
       ) : null}
     </div>

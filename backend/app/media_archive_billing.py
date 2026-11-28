@@ -430,14 +430,22 @@ def request_recovery(
     wallet = _lock_wallet(db, tenant_id)
     owner_exempt = _owner_wallet_exemption(db, tenant_id, wallet)
     technical_cover_exempt = folder.purpose == "cover_assets" and not owner_exempt
-    exempt = owner_exempt or technical_cover_exempt
     if retry_of_operation_id is not None:
-        if previous_request is None or previous_request.owner_exempt != owner_exempt:
+        if previous_request is None:
             raise HTTPException(503, "Preço original da recuperação indisponível.")
-        if previous_request.technical_cover_exempt != technical_cover_exempt:
+        # A carteira do proprietário pode ser convertida após o pedido original.
+        # Retry conserva a isenção capturada, sem convertê-la em cobrança nova.
+        if previous_request.owner_exempt:
+            if not _is_platform_owner_tenant(db, tenant_id):
+                raise HTTPException(503, "Isenção original da recuperação indisponível.")
+            owner_exempt = True
+            technical_cover_exempt = False
+        elif previous_request.technical_cover_exempt != technical_cover_exempt or owner_exempt:
             raise HTTPException(503, "Isenção original da recuperação indisponível.")
+        exempt = owner_exempt or technical_cover_exempt
         fee = None if exempt else previous_request.fee_credits_snapshot
     else:
+        exempt = owner_exempt or technical_cover_exempt
         setting = db.scalar(select(MediaArchiveRecoveryPricing).where(
             MediaArchiveRecoveryPricing.id == 1,
         ).with_for_update())
@@ -610,8 +618,12 @@ def consume_verified_recovery(
         raise HTTPException(503, "Reserva de recuperação indisponível.")
     wallet = _lock_wallet(db, operation.tenant_id)
     if recovery_is_exempt(request):
-        actual_owner_exemption = _owner_wallet_exemption(db, operation.tenant_id, wallet)
-        if request.owner_exempt != actual_owner_exemption or reservation.status != "exempt":
+        if reservation.status != "exempt":
+            raise HTTPException(503, "Isenção da recuperação inconsistente.")
+        if request.owner_exempt:
+            if not _is_platform_owner_tenant(db, operation.tenant_id):
+                raise HTTPException(503, "Isenção da recuperação inconsistente.")
+        elif _owner_wallet_exemption(db, operation.tenant_id, wallet):
             raise HTTPException(503, "Isenção da recuperação inconsistente.")
         if request.technical_cover_exempt and wallet.mode != "finite":
             raise HTTPException(503, "Isenção da unidade técnica inconsistente.")
