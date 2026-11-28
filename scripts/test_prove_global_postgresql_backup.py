@@ -22,6 +22,7 @@ from scripts.prove_global_postgresql_backup import (
     _fixture_row_summary,
     _fixture_uuid,
     _global_backup_receipt_fixture,
+    _inert_payment_message_template_fixture,
     _inventory_delta_summary,
     _legacy_payment_without_provider_issue_fixture,
     _no_owner_profile_summary,
@@ -30,6 +31,7 @@ from scripts.prove_global_postgresql_backup import (
     _row_inventory_difference_summary,
     _schema_catalog_difference_summary,
     _unconfigured_global_pix_fixture,
+    _validate_inert_payment_message_template,
     _validate_unconfigured_global_pix_state,
     _verify_release_archive_member,
 )
@@ -66,6 +68,10 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
         self.assertEqual(
             APPLICATION_FIXTURE_DOMAINS["unconfigured_global_pix"],
             ("global_pix_settings",),
+        )
+        self.assertEqual(
+            APPLICATION_FIXTURE_DOMAINS["inert_payment_message_template"],
+            ("payment_message_template",),
         )
         self.assertEqual(
             APPLICATION_FIXTURE_DOMAINS["legacy_payment_without_provider_issue"],
@@ -199,6 +205,31 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
             _validate_unconfigured_global_pix_state(
                 {**row, "pix_key": "synthetic-value"}, admin_id
             )
+
+    def test_payment_message_template_fixture_is_tenant_scoped_and_inert(self) -> None:
+        tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
+        other_tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000003")
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+
+        row = _inert_payment_message_template_fixture(
+            "synthetic-proof", tenant_id, observed_at
+        )
+
+        self.assertEqual(row["tenant_id"], tenant_id)
+        self.assertEqual(row["kind"], "confirmed")
+        self.assertEqual(
+            row["body"], "Mensagem sintética: pedido {{pedido}} confirmado."
+        )
+        _validate_inert_payment_message_template(row, tenant_id)
+        for invalid in (
+            {**row, "tenant_id": other_tenant_id},
+            {**row, "kind": "refused"},
+            {**row, "body": "conteúdo inesperado"},
+        ):
+            with self.assertRaisesRegex(
+                ProofFailure, "synthetic_fixture_payment_template_state_unexpected"
+            ):
+                _validate_inert_payment_message_template(invalid, tenant_id)
 
     def test_legacy_payment_fixture_never_claims_provider_issue_or_confirmation(
         self,

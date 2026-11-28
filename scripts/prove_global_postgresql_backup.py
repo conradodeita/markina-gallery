@@ -84,6 +84,7 @@ APPLICATION_FIXTURE_DOMAINS: dict[str, tuple[str, ...]] = {
     "revoked_gallery_capabilities": ("gallery_access_capability",),
     "disabled_payment_preferences": ("payment_preferences",),
     "unconfigured_global_pix": ("global_pix_settings",),
+    "inert_payment_message_template": ("payment_message_template",),
     "tenant_credit_wallet_modes": ("tenant_credit_wallet",),
     "tenant_branding": ("branding_settings",),
     "inactive_progressive_pricing": (
@@ -1656,6 +1657,29 @@ def _validate_unconfigured_global_pix_state(
         raise ProofFailure("synthetic_fixture_global_pix_state_unexpected")
 
 
+def _inert_payment_message_template_fixture(
+    proof_id: str, tenant_id: uuid.UUID, observed_at: datetime
+) -> dict[str, Any]:
+    return {
+        "id": _fixture_uuid(proof_id, tenant_id, "payment-message-template-confirmed"),
+        "tenant_id": tenant_id,
+        "kind": "confirmed",
+        "body": "Mensagem sintética: pedido {{pedido}} confirmado.",
+        "updated_at": observed_at,
+    }
+
+
+def _validate_inert_payment_message_template(
+    template: dict[str, Any], tenant_id: uuid.UUID
+) -> None:
+    if (
+        template["tenant_id"] != tenant_id
+        or template["kind"] != "confirmed"
+        or template["body"] != "Mensagem sintética: pedido {{pedido}} confirmado."
+    ):
+        raise ProofFailure("synthetic_fixture_payment_template_state_unexpected")
+
+
 def _legacy_payment_without_provider_issue_fixture(
     proof_id: str,
     tenant_id: uuid.UUID,
@@ -1863,6 +1887,32 @@ def _seed_application_fixture(
                 )
             else:
                 _validate_unconfigured_global_pix_state(pix_settings, admin_id)
+            payment_template_table = sa.Table(
+                "payment_message_template", metadata, autoload_with=connection
+            )
+            payment_templates = (
+                connection.execute(
+                    sa.select(payment_template_table).where(
+                        payment_template_table.c.tenant_id == tenant_id
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            if not payment_templates:
+                insert(
+                    connection,
+                    "payment_message_template",
+                    _inert_payment_message_template_fixture(proof_id, tenant_id, now),
+                )
+            elif len(payment_templates) == 1:
+                _validate_inert_payment_message_template(
+                    payment_templates[0], tenant_id
+                )
+            else:
+                raise ProofFailure(
+                    "synthetic_fixture_payment_template_state_unexpected"
+                )
             wallet_table = sa.Table(
                 "tenant_credit_wallet", metadata, autoload_with=connection
             )

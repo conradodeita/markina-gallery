@@ -173,3 +173,9 @@
 - A fixture agora cobre `global_pix_settings` nos dois tenants sintéticos. Preserva apenas o default `unconfigured`, versão zero, sem chave, payload, dados do recebedor ou instruções; o estado ausente do segundo tenant recebe o mesmo default vazio. Configuração ativa ou divergente falha fechado sem sobrescrever a linha existente.
 - O mapa explícito passou a cobrir dados representativos em **64 de 114 tabelas tenant-scoped**. A prova integrada PostgreSQL 17.11 isolada e os testes unitários do guard passaram; detalhes, hashes e limites estão em `validation-results.md`.
 - **1.1 continua aberta** para as 50 tabelas restantes, reconciliação do runtime real e provisionamento de roles, extensões, ownership e ACLs. Nenhum dado/segredo real, pagamento ou serviço externo foi usado.
+
+### Modelo de comunicação inerte na fixture — progresso da task 1.1 — 28/11/2026
+
+- A fixture inclui `payment_message_template` tenant-scoped com um texto confirmado sintético, sem outbox, envio ou worker; conteúdo existente que não corresponda ao default sintético esperado não é sobrescrito e falha fechado.
+- A prova isolada comparou dois tenants, o schema restaurado e os dados/roles/ACLs sintéticos; oito casos negativos foram rejeitados. O mapa agora cobre **65 de 114 tabelas tenant-scoped**. Evidência e hash do dump estão em `validation-results.md`.
+- **1.1 continua aberta** para as 49 tabelas restantes e para inventário/provisionamento autorizado do runtime PostgreSQL real, extensões, roles, ownership e ACLs.
