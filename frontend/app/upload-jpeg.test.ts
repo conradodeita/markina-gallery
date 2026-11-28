@@ -121,6 +121,31 @@ it("notifica o gate de onboarding sem transformar a resposta em sucesso", async 
   expect((onGate.mock.calls[0][0] as CustomEvent).detail).toEqual({ returnTo: "/admin/galleries/source-a" });
 });
 
+it("permite que o editor trate o gate durante a transferência sem abrir aviso global duplicado", async () => {
+  class FakeXHR {
+    status = 409;
+    responseText = JSON.stringify({ detail: { code: "photographer_onboarding_required", settings_url: "/admin/settings" } });
+    onload: (() => void) | null = null;
+    upload = { addEventListener: () => {} };
+    open() {}
+    setRequestHeader() {}
+    getResponseHeader() { return null; }
+    send() { this.onload?.(); }
+  }
+  const onGate = vi.fn();
+  window.addEventListener("photographer-onboarding-required", onGate);
+  vi.stubGlobal("XMLHttpRequest", FakeXHR);
+
+  try {
+    await expect(uploadJpeg("/api/source", new File(["jpeg"], "foto.jpg"), undefined, vi.fn(), {
+      notifyOnboardingGate: false,
+    })).rejects.toMatchObject({ httpStatus: 409, onboardingGate: true });
+    expect(onGate).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("photographer-onboarding-required", onGate);
+  }
+});
+
 it("rejeita fonte que não seja JPEG antes do envio", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
