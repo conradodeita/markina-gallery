@@ -11,7 +11,9 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
+import platform
 import posixpath
 import re
 import shutil
@@ -20,10 +22,14 @@ import stat
 import subprocess
 import uuid
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
 from urllib.request import urlopen
+
+# O helper executado no host usa Python 3.10, anterior a datetime.UTC.
+UTC = timezone.utc  # noqa: UP017
 
 try:  # Linux-only host operations; the transaction coordinator is portable for local tests.
     import fcntl
@@ -82,8 +88,16 @@ OBJECT_ID = re.compile(r"^[0-9a-f]{64}$")
 VALID_MODES = {
     "support-inventory", "prepare-support", "repair-support-backups-mode",
     "restore-support-inventory", "restore-support",
-    "backup-retirement-inventory", "retire-backup-runtime",
+    "backup-retirement-inventory", "backup-capacity-inventory", "retire-backup-runtime",
 }
+CAPACITY_CONTAINER_STATES = (
+    "created", "restarting", "running", "paused", "exited", "dead", "removing",
+)
+CAPACITY_POSTGRES_HEALTH_STATES = {"healthy", "unhealthy", "starting", "none"}
+CAPACITY_POSTGRES_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){0,2}(?:[A-Za-z][A-Za-z0-9._+-]*)?$")
+CAPACITY_VOLUME_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
+CAPACITY_NETWORK_ID = re.compile(r"^[0-9a-f]{12,64}$")
+CAPACITY_CONTAINER_ID = re.compile(r"^[0-9a-f]{12,64}$")
 INTERNAL_ERROR_CODES: tuple[tuple[type[BaseException], str], ...] = (
     (UnicodeError, "support_internal_encoding_error"),
     (subprocess.SubprocessError, "support_internal_command_error"),
@@ -189,6 +203,134 @@ def _parse_retirement_witness_inventory(output: bytes) -> dict[str, Any]:
     return {"registered": scalars["witness_registered"] == "true",
             "fingerprint": scalars["witness_fingerprint"], "active_ids": sorted(active_ids),
             "witness_count": witness_count, "witnesses": witnesses}
+
+
+def _parse_capacity_meminfo(output: bytes) -> tuple[int, int]:
+    try:
+        lines = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_memory_invalid") from None
+    values: dict[str, int] = {}
+    for line in lines:
+        match = re.fullmatch(r"(MemTotal|MemAvailable):\s+([0-9]+)\s+kB", line)
+        if not match:
+            continue
+        name, raw_value = match.groups()
+        if name in values:
+            raise SupportError("backup_capacity_memory_invalid")
+        values[name] = int(raw_value)
+    total_kib = values.get("MemTotal")
+    available_kib = values.get("MemAvailable")
+    if (total_kib is None or available_kib is None or total_kib <= 0
+            or available_kib > total_kib):
+        raise SupportError("backup_capacity_memory_invalid")
+    return total_kib * 1024, available_kib * 1024
+
+
+def _parse_capacity_container_states(output: bytes) -> dict[str, int]:
+    try:
+        states = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_container_inventory_invalid") from None
+    counts = {state: 0 for state in CAPACITY_CONTAINER_STATES}
+    for state in states:
+        if state not in counts:
+            raise SupportError("backup_capacity_container_inventory_invalid")
+        counts[state] += 1
+    return counts
+
+
+def _parse_capacity_ports(output: bytes) -> list[int]:
+    try:
+        lines = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_port_inventory_invalid") from None
+    ports: set[int] = set()
+    for entry in (part.strip() for line in lines for part in line.split(",")):
+        if not entry or "->" not in entry:
+            continue
+        local, remote = entry.split("->", 1)
+        if not re.fullmatch(r"[0-9]{1,5}/(?:tcp|udp)", remote):
+            raise SupportError("backup_capacity_port_inventory_invalid")
+        raw_port = local.rsplit(":", 1)[-1]
+        if not raw_port.isdigit():
+            raise SupportError("backup_capacity_port_inventory_invalid")
+        port = int(raw_port)
+        if not 1 <= port <= 65535:
+            raise SupportError("backup_capacity_port_inventory_invalid")
+        ports.add(port)
+    return sorted(ports)
+
+
+def _parse_capacity_host_listeners(output: bytes) -> dict[str, list[int]]:
+    try:
+        lines = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_listener_inventory_invalid") from None
+    ports: dict[str, set[int]] = {"tcp": set(), "udp": set()}
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 6:
+            raise SupportError("backup_capacity_listener_inventory_invalid")
+        protocol = fields[0].removesuffix("6")
+        if protocol not in ports:
+            raise SupportError("backup_capacity_listener_inventory_invalid")
+        expected_state = "LISTEN" if protocol == "tcp" else "UNCONN"
+        if fields[1] != expected_state:
+            raise SupportError("backup_capacity_listener_inventory_invalid")
+        raw_port = fields[4].rsplit(":", 1)[-1]
+        if not raw_port.isdigit():
+            raise SupportError("backup_capacity_listener_inventory_invalid")
+        port = int(raw_port)
+        if not 1 <= port <= 65535:
+            raise SupportError("backup_capacity_listener_inventory_invalid")
+        ports[protocol].add(port)
+    return {protocol: sorted(values) for protocol, values in ports.items()}
+
+
+def _parse_capacity_counted_output(output: bytes, *, volume: bool) -> int:
+    try:
+        values = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_resource_inventory_invalid") from None
+    pattern = CAPACITY_VOLUME_NAME if volume else CAPACITY_NETWORK_ID
+    if any(not pattern.fullmatch(value) for value in values):
+        raise SupportError("backup_capacity_resource_inventory_invalid")
+    return len(values)
+
+
+def _parse_capacity_container_ids(output: bytes) -> list[str]:
+    try:
+        values = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_postgres_identity_invalid") from None
+    if (any(not CAPACITY_CONTAINER_ID.fullmatch(value) for value in values)
+            or len(set(values)) != len(values)):
+        raise SupportError("backup_capacity_postgres_identity_invalid")
+    return values
+
+
+def _parse_capacity_postgres_state(output: bytes) -> tuple[str, str]:
+    try:
+        value = output.decode("ascii").strip()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_postgres_identity_invalid") from None
+    fields = value.split("|")
+    if (len(fields) != 4 or fields[0] != "markina-gallery" or fields[1] != "db"
+            or fields[2] not in CAPACITY_CONTAINER_STATES
+            or fields[3] not in CAPACITY_POSTGRES_HEALTH_STATES):
+        raise SupportError("backup_capacity_postgres_identity_invalid")
+    return fields[2], fields[3]
+
+
+def _parse_capacity_postgres_version(output: bytes) -> str:
+    try:
+        lines = output.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise SupportError("backup_capacity_postgres_version_invalid") from None
+    if len(lines) != 1 or not CAPACITY_POSTGRES_VERSION.fullmatch(lines[0].strip()):
+        raise SupportError("backup_capacity_postgres_version_invalid")
+    return lines[0].strip()
 
 
 def _parse_picker_free_runtime_inventory(output: bytes) -> dict[str, Any]:
@@ -1078,6 +1220,158 @@ class LocalSupportHost:
             ),
         }
 
+    def collect_backup_capacity_snapshot(self, support_sha: str,
+                                         connection_binding: str) -> dict[str, Any]:
+        _safe_sha(support_sha, HEX40, "support_sha_invalid")
+        _safe_sha(connection_binding, HEX64, "support_connection_invalid")
+        self._assert_host_repository()
+        if self._remote_main_sha() != support_sha:
+            raise SupportError("support_main_changed")
+        _, status = self._git(["status", "--porcelain"])
+        if status.strip():
+            raise SupportError("backup_capacity_checkout_dirty")
+
+        try:
+            cpu_count = os.cpu_count()
+            loads = os.getloadavg()
+            architecture = {
+                "x86_64": "amd64", "amd64": "amd64",
+                "aarch64": "arm64", "arm64": "arm64",
+            }.get(platform.machine().lower(), "other")
+            memory_total_bytes, memory_available_bytes = _parse_capacity_meminfo(
+                Path("/proc/meminfo").read_bytes(),
+            )
+        except SupportError:
+            raise
+        except (OSError, AttributeError, ValueError):
+            raise SupportError("backup_capacity_host_measurement_unavailable") from None
+        if (type(cpu_count) is not int or cpu_count < 1 or len(loads) != 3
+                or any(not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
+                       for value in loads)):
+            raise SupportError("backup_capacity_host_measurement_unavailable")
+        load_milli = [round(value * 1000) for value in loads]
+
+        root_result = self._run(
+            ["docker", "--context", "default", "info", "--format", "{{.DockerRootDir}}"],
+            timeout=20, code="backup_capacity_docker_root_unavailable",
+        )
+        try:
+            root_text = root_result.stdout.decode("utf-8").strip()
+            if (not root_text or not posixpath.isabs(root_text)
+                    or any(not character.isprintable() for character in root_text)):
+                raise ValueError
+            filesystem = os.statvfs(root_text)
+            root_block_bytes = filesystem.f_frsize or filesystem.f_bsize
+            root_total_bytes = int(filesystem.f_blocks * root_block_bytes)
+            root_available_bytes = int(filesystem.f_bavail * root_block_bytes)
+            root_total_inodes = int(filesystem.f_files)
+            root_available_inodes = int(filesystem.f_favail)
+        except (OSError, UnicodeDecodeError, ValueError, AttributeError):
+            raise SupportError("backup_capacity_docker_root_unavailable") from None
+        if (root_block_bytes <= 0 or root_total_bytes <= 0
+                or not 0 <= root_available_bytes <= root_total_bytes
+                or root_total_inodes < 0 or not 0 <= root_available_inodes <= root_total_inodes):
+            raise SupportError("backup_capacity_docker_root_unavailable")
+
+        container_states = _parse_capacity_container_states(self._run(
+            ["docker", "--context", "default", "ps", "--all", "--format", "{{.State}}"],
+            timeout=20, code="backup_capacity_container_inventory_unavailable",
+        ).stdout)
+        docker_ports = _parse_capacity_ports(self._run(
+            ["docker", "--context", "default", "ps", "--all", "--format", "{{.Ports}}"],
+            timeout=20, code="backup_capacity_port_inventory_unavailable",
+        ).stdout)
+        volume_count = _parse_capacity_counted_output(self._run(
+            ["docker", "--context", "default", "volume", "ls", "--quiet"],
+            timeout=20, code="backup_capacity_resource_inventory_unavailable",
+        ).stdout, volume=True)
+        network_count = _parse_capacity_counted_output(self._run(
+            ["docker", "--context", "default", "network", "ls", "--quiet"],
+            timeout=20, code="backup_capacity_resource_inventory_unavailable",
+        ).stdout, volume=False)
+        listeners = _parse_capacity_host_listeners(self._run(
+            ["ss", "-H", "-lntu"], timeout=20,
+            code="backup_capacity_listener_inventory_unavailable",
+        ).stdout)
+
+        postgres_ids = _parse_capacity_container_ids(self._run(
+            ["docker", "--context", "default", "ps", "--all", "--quiet",
+             "--filter", "label=com.docker.compose.project=markina-gallery",
+             "--filter", "label=com.docker.compose.service=db"],
+            timeout=20, code="backup_capacity_postgres_inventory_unavailable",
+        ).stdout)
+        if not postgres_ids:
+            postgres_state, postgres_health = "absent", "unavailable"
+            postgres_version, version_status = "unavailable", "unavailable"
+        elif len(postgres_ids) > 1:
+            postgres_state, postgres_health = "ambiguous", "unavailable"
+            postgres_version, version_status = "unavailable", "unavailable"
+        else:
+            observed_state = self._run(
+                ["docker", "--context", "default", "inspect", "--format",
+                 (
+                     '{{index .Config.Labels "com.docker.compose.project"}}|'
+                     '{{index .Config.Labels "com.docker.compose.service"}}|'
+                     '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
+                 ),
+                 postgres_ids[0]],
+                timeout=20, code="backup_capacity_postgres_inventory_unavailable",
+            ).stdout
+            postgres_state, postgres_health = _parse_capacity_postgres_state(observed_state)
+            postgres_version, version_status = "unavailable", "unavailable"
+            if postgres_state == "running" and postgres_health == "healthy":
+                try:
+                    version_output = self._run(
+                        ["docker", "--context", "default", "exec", "--user", "postgres",
+                         postgres_ids[0], "sh", "-c",
+                         (
+                             'unset PGPASSWORD; exec psql --no-psqlrc --tuples-only --no-align '
+                             '--set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" '
+                             '--command "SHOW server_version"'
+                         )],
+                        timeout=15, code="backup_capacity_postgres_version_unavailable",
+                    ).stdout
+                    postgres_version = _parse_capacity_postgres_version(version_output)
+                    version_status = "verified"
+                except SupportError:
+                    postgres_version, version_status = "unavailable", "unavailable"
+
+        postgres = {
+            "container_count": len(postgres_ids),
+            "state": postgres_state,
+            "health": postgres_health,
+            "server_version": postgres_version,
+            "version_status": version_status,
+        }
+        complete = (postgres_state == "running" and postgres_health == "healthy"
+                    and version_status == "verified")
+        return {
+            "schema": "pyp-backup-capacity-inventory-v1",
+            "support_sha": support_sha,
+            "connection_binding": connection_binding,
+            "collected_at": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "architecture": architecture,
+            "cpu_count": cpu_count,
+            "cpu_load_milli": load_milli,
+            "memory_total_bytes": memory_total_bytes,
+            "memory_available_bytes": memory_available_bytes,
+            "docker": {
+                "container_states": container_states,
+                "volume_count": volume_count,
+                "network_count": network_count,
+                "published_host_ports": docker_ports,
+                "listening_tcp_ports": listeners["tcp"],
+                "listening_udp_ports": listeners["udp"],
+                "root_total_bytes": root_total_bytes,
+                "root_available_bytes": root_available_bytes,
+                "root_total_inodes": root_total_inodes,
+                "root_available_inodes": root_available_inodes,
+            },
+            "postgres": postgres,
+            "completeness": "complete" if complete else "partial",
+            "assessment": "review_required",
+        }
+
     def remove_backup_retirement_targets(self) -> None:
         self._assert_root()
         try:
@@ -1825,6 +2119,111 @@ class SupportCoordinator:
             snapshot = self.host.collect_backup_retirement_snapshot(support_sha, connection_binding)
             return _digest(snapshot), snapshot
 
+    @staticmethod
+    def _assert_backup_capacity_snapshot(snapshot: dict[str, Any]) -> None:
+        expected = {
+            "schema", "support_sha", "connection_binding", "collected_at", "architecture",
+            "cpu_count", "cpu_load_milli", "memory_total_bytes", "memory_available_bytes",
+            "docker", "postgres", "completeness", "assessment",
+        }
+        if not isinstance(snapshot, dict) or set(snapshot) != expected:
+            raise SupportError("backup_capacity_inventory_invalid")
+        if (snapshot.get("schema") != "pyp-backup-capacity-inventory-v1"
+                or not isinstance(snapshot.get("support_sha"), str)
+                or not HEX40.fullmatch(snapshot["support_sha"])
+                or not isinstance(snapshot.get("connection_binding"), str)
+                or not HEX64.fullmatch(snapshot["connection_binding"])
+                or not isinstance(snapshot.get("architecture"), str)
+                or snapshot["architecture"] not in {"amd64", "arm64", "other"}
+                or snapshot.get("assessment") != "review_required"):
+            raise SupportError("backup_capacity_inventory_invalid")
+        collected_at = snapshot.get("collected_at")
+        try:
+            # Python 3.10 não interpreta o sufixo Z sem normalização explícita.
+            parsed_time = datetime.fromisoformat(
+                collected_at.replace("Z", "+00:00")  # noqa: FURB162
+            )
+        except (AttributeError, TypeError, ValueError):
+            raise SupportError("backup_capacity_inventory_invalid") from None
+        if not collected_at.endswith("Z") or parsed_time.utcoffset() != UTC.utcoffset(parsed_time):
+            raise SupportError("backup_capacity_inventory_invalid")
+        cpu_count = snapshot.get("cpu_count")
+        loads = snapshot.get("cpu_load_milli")
+        total_memory = snapshot.get("memory_total_bytes")
+        available_memory = snapshot.get("memory_available_bytes")
+        if (type(cpu_count) is not int or cpu_count < 1
+                or not isinstance(loads, list) or len(loads) != 3
+                or any(type(value) is not int or value < 0 for value in loads)
+                or type(total_memory) is not int or total_memory <= 0
+                or type(available_memory) is not int
+                or not 0 <= available_memory <= total_memory):
+            raise SupportError("backup_capacity_inventory_invalid")
+
+        docker = snapshot.get("docker")
+        docker_fields = {
+            "container_states", "volume_count", "network_count", "published_host_ports",
+            "listening_tcp_ports", "listening_udp_ports", "root_total_bytes", "root_available_bytes",
+            "root_total_inodes", "root_available_inodes",
+        }
+        if not isinstance(docker, dict) or set(docker) != docker_fields:
+            raise SupportError("backup_capacity_inventory_invalid")
+        states = docker.get("container_states")
+        if (not isinstance(states, dict) or set(states) != set(CAPACITY_CONTAINER_STATES)
+                or any(type(value) is not int or value < 0 for value in states.values())):
+            raise SupportError("backup_capacity_inventory_invalid")
+        for name in ("volume_count", "network_count"):
+            if type(docker.get(name)) is not int or docker[name] < 0:
+                raise SupportError("backup_capacity_inventory_invalid")
+        for name in ("published_host_ports", "listening_tcp_ports", "listening_udp_ports"):
+            ports = docker.get(name)
+            if (not isinstance(ports, list)
+                    or any(type(port) is not int or not 1 <= port <= 65535 for port in ports)
+                    or ports != sorted(set(ports))):
+                raise SupportError("backup_capacity_inventory_invalid")
+        total_disk = docker.get("root_total_bytes")
+        available_disk = docker.get("root_available_bytes")
+        total_inodes = docker.get("root_total_inodes")
+        available_inodes = docker.get("root_available_inodes")
+        if (type(total_disk) is not int or total_disk <= 0 or type(available_disk) is not int
+                or not 0 <= available_disk <= total_disk or type(total_inodes) is not int
+                or total_inodes < 0 or type(available_inodes) is not int
+                or not 0 <= available_inodes <= total_inodes):
+            raise SupportError("backup_capacity_inventory_invalid")
+
+        postgres = snapshot.get("postgres")
+        postgres_fields = {"container_count", "state", "health", "server_version", "version_status"}
+        if not isinstance(postgres, dict) or set(postgres) != postgres_fields:
+            raise SupportError("backup_capacity_inventory_invalid")
+        count = postgres.get("container_count")
+        state = postgres.get("state")
+        health = postgres.get("health")
+        version = postgres.get("server_version")
+        version_status = postgres.get("version_status")
+        if (type(count) is not int or count < 0 or not isinstance(state, str) or not isinstance(health, str)
+                or state not in set(CAPACITY_CONTAINER_STATES) | {"absent", "ambiguous"}
+                or health not in CAPACITY_POSTGRES_HEALTH_STATES | {"unavailable"}):
+            raise SupportError("backup_capacity_inventory_invalid")
+        if ((count == 0 and state != "absent") or (count > 1 and state != "ambiguous")
+                or (count == 1 and state in {"absent", "ambiguous"})
+                or (count != 1 and health != "unavailable")):
+            raise SupportError("backup_capacity_inventory_invalid")
+        if version_status == "verified":
+            if (state != "running" or health != "healthy" or not isinstance(version, str)
+                    or not CAPACITY_POSTGRES_VERSION.fullmatch(version)):
+                raise SupportError("backup_capacity_inventory_invalid")
+        elif version_status != "unavailable" or version != "unavailable":
+            raise SupportError("backup_capacity_inventory_invalid")
+        complete = state == "running" and health == "healthy" and version_status == "verified"
+        if snapshot.get("completeness") != ("complete" if complete else "partial"):
+            raise SupportError("backup_capacity_inventory_invalid")
+
+    def backup_capacity_inventory(self, support_sha: str,
+                                  connection_binding: str) -> tuple[str, dict[str, Any]]:
+        with self.host.lock():
+            snapshot = self.host.collect_backup_capacity_snapshot(support_sha, connection_binding)
+            self._assert_backup_capacity_snapshot(snapshot)
+            return _digest(snapshot), snapshot
+
     def retire_backup_runtime(self, support_sha: str, connection_binding: str,
                               approval_fingerprint: str) -> str:
         _safe_sha(approval_fingerprint, HEX64, "support_fingerprint_invalid")
@@ -2142,6 +2541,10 @@ def _validate_mode_arguments(args: argparse.Namespace) -> None:
         if approval or receipt:
             raise SupportError("support_arguments_invalid")
         return
+    if args.mode == "backup-capacity-inventory":
+        if approval or receipt:
+            raise SupportError("support_arguments_invalid")
+        return
     if args.mode == "retire-backup-runtime":
         if not approval or receipt:
             raise SupportError("support_arguments_invalid")
@@ -2210,6 +2613,38 @@ def main(argv: list[str] | None = None) -> int:
             print(f"support_backup_directory_diagnostics={backup_diagnostics}")
             print(f"support_fingerprint={fingerprint}")
             return 0
+        if args.mode == "backup-capacity-inventory":
+            fingerprint, snapshot = coordinator.backup_capacity_inventory(
+                args.support_sha, args.connection_binding,
+            )
+            docker = snapshot["docker"]
+            postgres = snapshot["postgres"]
+            print(f"backup_capacity_inventory={snapshot['completeness']}")
+            print(f"backup_capacity_sha={snapshot['support_sha']}")
+            print(f"backup_capacity_collected_at={snapshot['collected_at']}")
+            print(f"backup_capacity_fingerprint={fingerprint}")
+            print(f"backup_capacity_assessment={snapshot['assessment']}")
+            print(f"backup_capacity_architecture={snapshot['architecture']}")
+            print(f"backup_capacity_cpu_count={snapshot['cpu_count']}")
+            for index, value in zip(("1m", "5m", "15m"), snapshot["cpu_load_milli"], strict=True):
+                print(f"backup_capacity_cpu_load_{index}_milli={value}")
+            print(f"backup_capacity_memory_total_bytes={snapshot['memory_total_bytes']}")
+            print(f"backup_capacity_memory_available_bytes={snapshot['memory_available_bytes']}")
+            for state in CAPACITY_CONTAINER_STATES:
+                print(f"backup_capacity_containers_{state}={docker['container_states'][state]}")
+            print(f"backup_capacity_volumes={docker['volume_count']}")
+            print(f"backup_capacity_networks={docker['network_count']}")
+            for name in ("published_host_ports", "listening_tcp_ports", "listening_udp_ports"):
+                ports = docker[name]
+                print(f"backup_capacity_{name}={','.join(str(port) for port in ports) if ports else 'none'}")
+            for name in ("root_total_bytes", "root_available_bytes", "root_total_inodes", "root_available_inodes"):
+                print(f"backup_capacity_docker_{name}={docker[name]}")
+            print(f"backup_capacity_postgres_containers={postgres['container_count']}")
+            print(f"backup_capacity_postgres_state={postgres['state']}")
+            print(f"backup_capacity_postgres_health={postgres['health']}")
+            print(f"backup_capacity_postgres_server_version={postgres['server_version']}")
+            print(f"backup_capacity_postgres_version_status={postgres['version_status']}")
+            return 0 if snapshot["completeness"] == "complete" else 1
         if args.mode == "backup-retirement-inventory":
             fingerprint, snapshot = coordinator.backup_retirement_inventory(
                 args.support_sha, args.connection_binding,

@@ -1950,5 +1950,174 @@ class BackupRuntimeRetirementTests(unittest.TestCase):
                 self.assertNotIn("exception", host.receipts[-1])
 
 
+def capacity_snapshot() -> dict:
+    return {
+        "schema": "pyp-backup-capacity-inventory-v1",
+        "support_sha": SHA_MAIN,
+        "connection_binding": SHA_CONNECTION,
+        "collected_at": "2026-11-28T15:00:00Z",
+        "architecture": "amd64",
+        "cpu_count": 8,
+        "cpu_load_milli": [500, 1000, 1500],
+        "memory_total_bytes": 16 * 1024**3,
+        "memory_available_bytes": 8 * 1024**3,
+        "docker": {
+            "container_states": {state: int(state == "running") for state in support.CAPACITY_CONTAINER_STATES},
+            "volume_count": 4,
+            "network_count": 3,
+            "published_host_ports": [8080],
+            "listening_tcp_ports": [22, 8080],
+            "listening_udp_ports": [53],
+            "root_total_bytes": 100 * 1024**3,
+            "root_available_bytes": 70 * 1024**3,
+            "root_total_inodes": 10_000_000,
+            "root_available_inodes": 8_000_000,
+        },
+        "postgres": {
+            "container_count": 1,
+            "state": "running",
+            "health": "healthy",
+            "server_version": "17.11",
+            "version_status": "verified",
+        },
+        "completeness": "complete",
+        "assessment": "review_required",
+    }
+
+
+class BackupCapacityInventoryTests(unittest.TestCase):
+    def test_parsers_return_only_aggregated_measurements(self):
+        self.assertEqual(support._parse_capacity_meminfo(
+            b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
+            (16 * 1024**2, 8 * 1024**2))
+        self.assertEqual(support._parse_capacity_container_states(b"running\nexited\n"), {
+            **{state: 0 for state in support.CAPACITY_CONTAINER_STATES},
+            "running": 1,
+            "exited": 1,
+        })
+        self.assertEqual(support._parse_capacity_ports(
+            b"0.0.0.0:8080->80/tcp, :::8080->80/tcp\n5432/tcp\n"), [8080])
+        self.assertEqual(support._parse_capacity_host_listeners(
+            b"tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*\n"
+            b"udp UNCONN 0 0 [::]:53 [::]:*\n"),
+            {"tcp": [8080], "udp": [53]})
+        self.assertEqual(support._parse_capacity_postgres_state(
+            b"markina-gallery|db|running|healthy\n"), ("running", "healthy"))
+        self.assertEqual(support._parse_capacity_postgres_version(b"17.11\n"), "17.11")
+
+    def test_parsers_fail_closed_on_malformed_measurements(self):
+        invalid_cases = (
+            (support._parse_capacity_meminfo, (b"MemTotal: 1024 kB\n",), "backup_capacity_memory_invalid"),
+            (support._parse_capacity_container_states, (b"reconfiguring\n",),
+             "backup_capacity_container_inventory_invalid"),
+            (support._parse_capacity_ports, (b"0.0.0.0:70000->80/tcp\n",),
+             "backup_capacity_port_inventory_invalid"),
+            (support._parse_capacity_host_listeners, (b"tcp LISTEN 0 128 *:* *:*\n",),
+             "backup_capacity_listener_inventory_invalid"),
+            (support._parse_capacity_container_ids, (b"container-name\n",),
+             "backup_capacity_postgres_identity_invalid"),
+            (support._parse_capacity_postgres_state, (b"other-project|db|running|healthy\n",),
+             "backup_capacity_postgres_identity_invalid"),
+            (support._parse_capacity_postgres_version, (b"17.11 with private detail\n",),
+             "backup_capacity_postgres_version_invalid"),
+        )
+        for parser, args, code in invalid_cases:
+            with self.subTest(code=code), self.assertRaisesRegex(support.SupportError, code):
+                parser(*args)
+
+    def test_capacity_contract_rejects_resource_names_and_false_readiness(self):
+        snapshot = capacity_snapshot()
+        support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+        with self.assertRaisesRegex(support.SupportError, "backup_capacity_inventory_invalid"):
+            support.SupportCoordinator._assert_backup_capacity_snapshot({
+                **snapshot, "container_ids": ["b" * 64],
+            })
+        partial = copy.deepcopy(snapshot)
+        partial["postgres"].update({
+            "health": "unavailable", "server_version": "unavailable", "version_status": "unavailable",
+        })
+        partial["completeness"] = "complete"
+        with self.assertRaisesRegex(support.SupportError, "backup_capacity_inventory_invalid"):
+            support.SupportCoordinator._assert_backup_capacity_snapshot(partial)
+
+    def test_capacity_inventory_uses_fixed_read_only_sources_and_hides_resource_identity(self):
+        host = support.LocalSupportHost()
+        postgres_id = "b" * 64
+        commands = []
+
+        def run(args, **_kwargs):
+            commands.append(args)
+            if args[0] == "ss":
+                output = b"tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:*\nudp UNCONN 0 0 *:53 *:*\n"
+            elif args[3] == "info":
+                output = b"/var/lib/docker\n"
+            elif args[3] == "ps" and "--filter" in args:
+                output = f"{postgres_id}\n".encode("ascii")
+            elif args[3] == "ps" and "{{.State}}" in args:
+                output = b"running\nexited\n"
+            elif args[3] == "ps" and "{{.Ports}}" in args:
+                output = b"0.0.0.0:8080->80/tcp, :::8080->80/tcp\n5432/tcp\n"
+            elif args[3] == "volume":
+                output = b"pyp-volume-secret-looking-name\n"
+            elif args[3] == "network":
+                output = ("a" * 64 + "\n").encode("ascii")
+            elif args[3] == "inspect":
+                output = b"markina-gallery|db|running|healthy\n"
+            elif args[3] == "exec":
+                output = b"17.11\n"
+            else:
+                self.fail("unexpected command in capacity inventory")
+            return subprocess.CompletedProcess(args, 0, output, b"")
+
+        with (
+            patch.object(host, "_assert_host_repository", return_value=support.REPOSITORY),
+            patch.object(host, "_remote_main_sha", return_value=SHA_MAIN),
+            patch.object(host, "_git", return_value=(0, b"")),
+            patch.object(host, "_run", side_effect=run),
+            patch.object(support.os, "cpu_count", return_value=8),
+            patch.object(support.os, "getloadavg", return_value=(0.5, 1.0, 1.5), create=True),
+            patch.object(support.platform, "machine", return_value="x86_64"),
+            patch.object(Path, "read_bytes", return_value=b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
+            patch.object(support.os, "statvfs", return_value=SimpleNamespace(
+                f_frsize=4096, f_bsize=4096, f_blocks=1000, f_bavail=700,
+                f_files=10000, f_favail=8000,
+            ), create=True),
+        ):
+            snapshot = host.collect_backup_capacity_snapshot(SHA_MAIN, SHA_CONNECTION)
+
+        support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+        rendered = json.dumps(snapshot, sort_keys=True)
+        for hidden in (postgres_id, "pyp-volume-secret-looking-name", "/var/lib/docker", "127.0.0.1"):
+            self.assertNotIn(hidden, rendered)
+        self.assertEqual(snapshot["assessment"], "review_required")
+        self.assertEqual(snapshot["completeness"], "complete")
+        self.assertEqual(snapshot["postgres"]["server_version"], "17.11")
+        self.assertEqual(snapshot["docker"]["published_host_ports"], [8080])
+        self.assertIn(["ss", "-H", "-lntu"], commands)
+        self.assertTrue(any("SHOW server_version" in " ".join(command) for command in commands))
+        allowed_docker_commands = {"info", "ps", "volume", "network", "inspect", "exec"}
+        self.assertTrue(all(command[0] == "ss" or command[3] in allowed_docker_commands
+                            for command in commands))
+
+    def test_partial_postgres_inventory_never_reports_capacity_readiness(self):
+        snapshot = capacity_snapshot()
+        snapshot["postgres"].update({
+            "container_count": 0, "state": "absent", "health": "unavailable",
+            "server_version": "unavailable", "version_status": "unavailable",
+        })
+        snapshot["completeness"] = "partial"
+        support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+        self.assertEqual(snapshot["assessment"], "review_required")
+
+    def test_capacity_mode_rejects_fingerprint_and_receipt_inputs(self):
+        args = SimpleNamespace(mode="backup-capacity-inventory", approval_fingerprint="", receipt_sha256="")
+        support._validate_mode_arguments(args)
+        for field, value in (("approval_fingerprint", SHA_CONNECTION), ("receipt_sha256", SHA_CONNECTION)):
+            invalid = SimpleNamespace(**vars(args))
+            setattr(invalid, field, value)
+            with self.subTest(field=field), self.assertRaisesRegex(support.SupportError, "support_arguments_invalid"):
+                support._validate_mode_arguments(invalid)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

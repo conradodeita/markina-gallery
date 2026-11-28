@@ -143,3 +143,24 @@ O ledger SHALL aceitar somente `requested`, `running`, `validated`, `failed`, `u
 #### Scenario: Alvo isolado indisponível
 - **WHEN** o worker recebe `prepare_restore` sem um alvo isolado fixo, provisionado e verificável
 - **THEN** registra `unavailable` com código sanitizado, não inicia subprocesso e mantém o banco ativo intacto
+
+### Requirement: Inventário de capacidade pelo canal protegido
+A operação de capacidade SHALL ser manual e allowlisted no canal protegido existente, somente em `main` com CI verde do SHA exato e environment de produção aprovado. MUST NOT receber alvo/credencial nem criar, reiniciar, reservar ou remover recursos.
+
+#### Scenario: Coletar capacidade no canal protegido
+- **WHEN** o proprietário executa o modo allowlisted de inventário a partir de `main`, com evidência de CI do SHA exato e environment aprovado
+- **THEN** o modo coleta informações sem mutação, sem executar ensaio temporário e sem receber caminho, alvo, fingerprint de aprovação ou recibo
+
+### Requirement: Métricas de capacidade do host e PostgreSQL
+O inventário SHALL registrar instante UTC, SHA e fingerprint; CPU/carga e memória; bytes/inodes disponíveis no Docker root; contagens agregadas de containers, volumes e redes; portas em uso; e saúde/versão do serviço `markina-gallery/db`.
+
+#### Scenario: Inventário de host e PostgreSQL
+- **WHEN** as fontes fixas de host, Docker e PostgreSQL retornam medições válidas
+- **THEN** o resumo lista estados de container, portas publicadas e TCP/UDP sem IP/processo, além de health e `SHOW server_version` do PostgreSQL
+
+### Requirement: Resumo de capacidade sanitizado e não aprovador
+A saída SHALL incluir somente métricas allowlisted, sem nomes/IDs de recursos, caminhos, ambiente/configuração, logs, credenciais ou linhas de negócio. MUST distinguir coleta completa/parcial e manter avaliação `review_required`; nunca aprova suficiência automaticamente.
+
+#### Scenario: Uma medição obrigatória está indisponível
+- **WHEN** Docker, filesystem, portas ou PostgreSQL não fornecem uma medição válida
+- **THEN** o inventário marca completude parcial ou retorna erro sanitizado, não transforma ausência em zero nem apresenta prontidão para ensaio

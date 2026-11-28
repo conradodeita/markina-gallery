@@ -49,6 +49,9 @@ case "$mode" in
   backup-retirement-inventory)
     [[ $# == 0 ]] || fail arguments_invalid
     ;;
+  backup-capacity-inventory)
+    [[ $# == 0 ]] || fail arguments_invalid
+    ;;
   retire-backup-runtime)
     [[ $# == 2 && "$1" == --approval-fingerprint && "$2" =~ ^[0-9a-f]{64}$ ]] || fail arguments_invalid
     support_args+=(--approval-fingerprint "$2")
