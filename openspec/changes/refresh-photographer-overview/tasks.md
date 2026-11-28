@@ -3,7 +3,7 @@
 ## 1. Visão Geral do fotógrafo
 
 - [x] 1.1 Reconstruir a composição Dourado Claro em `/admin`, incluindo navegação lateral e cabeçalho, preservando dados autenticados, carteira, ações e atalhos existentes.
-- [ ] 1.2 Exercitar as respostas do backend, carteira, navegação e resoluções de celular e desktop. Comparar com a tela de referência, revisar o escopo, executar testes direcionados, lint, checagem de tipos e build aplicáveis e registrar a demonstração.
+- [x] 1.2 Exercitar as respostas do backend, carteira, navegação e resoluções de celular e desktop. Comparar com a tela de referência, revisar o escopo, executar testes direcionados, lint, checagem de tipos e build aplicáveis e registrar a demonstração.
 
 ### Evidência de validação local
 
@@ -239,3 +239,9 @@
 
 - Edge em 1440 px verificou pedidos e valor total do PIX agrupado e decisão com o identificador do grupo. Em 390 px, cancelar bloqueou escrita e a recusa sintética enviou somente a decisão individual. Em 320 px, exibiu o estado confirmado sem ação indevida e verificou a quebra de linha do rótulo financeiro longo. Zero rolagem horizontal e nenhum pagamento real.
 - Vitest passou 37 testes, incluindo decisão, correção, bloqueio de duplicação e PWA. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## Evidência de integração da CI — 28/11/2026
+
+- A execução [46146800262](https://github.com/conradodeita/markina-gallery/actions/runs/46146800262) terminou com `success` para o SHA `b15ade15b7eeb2c09914379c230ef9ac6d87fa7a` da PR #458. No [job frontend](https://github.com/conradodeita/markina-gallery/actions/runs/46146800262/job/140984545434), instalação reproduzível, ESLint, Vitest e build terminaram com sucesso. Os jobs OpenSpec, Gitleaks e imagens AMD64/ARM64 também passaram; não foi iniciada outra execução de CI.
+- Esse resultado fecha o gate de build ainda indicado nos checkpoints anteriores. A task 1.2 está concluída no escopo da change, combinando os testes locais e as verificações responsivas/autenticadas já registrados com a CI do código final. O roteiro de demonstração permanece acima. A CI não comprova envio real de mensagens, pagamento, recuperação operacional ou operação com dados de clientes.
+- Esta reconciliação altera somente este registro de tarefas. O diff preexistente de `frontend/next-env.d.ts` foi preservado. Revisão humana da PR, integração, publicação e sincronização/arquivamento permanecem etapas separadas; não foram executadas nem autorizadas por este resultado.
