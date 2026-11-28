@@ -37,3 +37,12 @@ O console SHALL distinguir liberação de endereço e disponibilidade da conta. 
 
 - **WHEN** o estado do endereço ou da conta permite uma ação
 - **THEN** a interface apresenta o formulário correspondente e preserva a conferência do estado esperado
+
+### Requirement: Apresentação dos painéis de suporte
+
+Os painéis de TOTP e recuperação assistida SHALL separar consulta, estado retornado e ações autorizadas. Todos os campos e fatores exigidos SHALL manter as mesmas condições de apresentação e submissão.
+
+#### Scenario: Proprietário consulta suporte para um fotógrafo
+
+- **WHEN** executa uma consulta explícita
+- **THEN** vê apenas o resumo autorizado e os controles condicionados ao estado retornado

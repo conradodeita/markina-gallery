@@ -8,7 +8,7 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 | Origem | Escopo confirmado | Recorte atual |
 | --- | --- | --- |
-| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria, armazenamento, Termos/histórico, liberação de endereço e disponibilidade. |
+| `/admin/platform` e `ConsoleContent` | Uma rota global exclusiva, com 11 áreas funcionais: diretório, resumo, encerramento, liberação de endereço, suspensão/reativação, suporte ao TOTP, recuperação assistida, histórico de aceite, auditoria, editor dos Termos e armazenamento/recuperação. O atalho para créditos abre outra rota. | Diretório, resumo, auditoria, armazenamento, Termos/histórico, liberação de endereço, disponibilidade e os dois painéis de suporte. |
 | `/admin/credits` e `OwnerCreditOperations` | Uma rota compartilhada com experiência separada por capability. O proprietário gerencia pacotes, consulta carteiras, concede/revoga créditos e revisa compras. | Inventariado. |
 | `/admin/system-monitor` | Grants técnicos próprios, distintos da propriedade. | Fora do console comercial. |
 
@@ -34,6 +34,11 @@ O Stitch retornou um projeto próprio, `Pick your Pic — Visual Redesign` (`149
 
 - Os formulários sensíveis têm painéis separados e mantêm as mesmas condições de exibição. Endereço reservado preserva `POST /api/admin/platform/console/tenants/{tenant_id}/hostname/activate`, SHA-256, confirmação, senha, TOTP, estado e hostname esperados e identificador de intenção.
 - Suspensão e reativação mantêm `POST /api/admin/platform/console/tenants/{tenant_id}/status`, conferência do estado, senha e TOTP e identificador de intenção. Uma conta encerrada continua fora do controle comum. Recarregar o resumo após uma resposta preserva os dados atuais.
+
+### Suporte ao autenticador e recuperação assistida
+
+- Os dois painéis continuam consultados sob ação explícita. O suporte ao TOTP mostra apenas e-mail mascarado, autorização e estado devolvido. Preserva `totp-support` e `photographers/{admin_id}/revoke-totp` sob a rota do tenant, com versão, motivo, reautenticação e identificador da intenção.
+- Em `access-recovery`, mantêm-se verificação de identidade externa, convite ao novo e-mail, estados de confirmação e conclusão pelo proprietário. A interface mostra somente contato mascarado e estados conhecidos, sem mostrar senha, link ou códigos.
 
 ## Risks / Trade-offs
 

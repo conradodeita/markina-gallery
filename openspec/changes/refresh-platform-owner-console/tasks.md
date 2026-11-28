@@ -31,3 +31,11 @@
 
 - Edge em 1440 px impediu submissão antes da confirmação e enviou somente a intenção sintética de hostname com SHA-256 e precondições. Em 390 px, confirmou suspensão e reativação com estados esperados e POSTs interceptados. Em 320 px, ocultou a ação comum na conta encerrada. Zero rolagem horizontal e nenhuma alteração real.
 - Vitest passou 21 testes de console, recuperação e encerramento. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.
+
+## 5. Suporte ao autenticador e recuperação assistida
+
+- [x] 5.1 Adaptar os painéis de suporte, estados e ações protegidas preservando seus contratos.
+- [x] 5.2 Validar desktop e celular com respostas sintéticas, consulta sob demanda, operações interceptadas e caso indisponível.
+
+- Edge em 1440 px verificou consulta explícita, contato mascarado e revogação sintética com motivo, versão e fatores. Em 390 px, confirmou a ação somente após confirmação simulada do novo e-mail. Em 320 px, verificou a indisponibilidade sem ação de conclusão. Somente POSTs esperados interceptados, sem envio real nem rolagem horizontal.
+- Vitest passou 13 testes de suporte e console. TypeScript, ESLint, OpenSpec estrito, diff-check e verificação de segredos passaram.

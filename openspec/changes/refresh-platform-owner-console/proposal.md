@@ -9,6 +9,7 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 - Adaptar a auditoria administrativa e os registros de armazenamento externo.
 - Adaptar edição, prévia, publicação explícita e histórico de aceite dos Termos.
 - Dar tratamento visual próprio à liberação de endereço e à suspensão ou reativação da conta.
+- Destacar as consultas e etapas existentes de suporte ao autenticador e recuperação assistida.
 - Preservar a consulta explícita e a revisão de acesso do proprietário.
 
 ## Capabilities
@@ -19,4 +20,4 @@ O proprietário usa superfícies globais distintas das telas de fotógrafo e cli
 
 ## Impact
 
-Frontend de `/admin/platform`, após autorização de leitura. A administração de créditos e as operações de suporte permanecem nos pontos existentes para recortes próprios. A mudança não introduz endpoints, permissões, mutações ou configuração de produção.
+Frontend de `/admin/platform`, após autorização de leitura. A administração de créditos permanece em rota própria e não integra estes recortes. A mudança não introduz endpoints, permissões, mutações ou configuração de produção.
