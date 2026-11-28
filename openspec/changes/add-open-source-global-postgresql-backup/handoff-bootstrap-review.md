@@ -2,7 +2,7 @@
 
 ## Estado e limite
 
-O proprietário aprovou em 28/11/2026 a Proposta A para implementação local: ações manuais na Plataforma, somente `PlatformOwner` inicia/aprova após reautenticação, auditoria, ledger separado, worker existente, idempotência, sem retry automático após `unknown` e restauração somente isolada, sem promoção. A implementação local do handoff está nesta worktree e tem validação sintética focada; ainda não foi publicada/mesclada nem aplicada por migration no runtime. A aprovação não autoriza acesso a host, credenciais, Drive, ativação, backup real, restauração operacional ou promoção do banco ativo.
+O proprietário aprovou em 28/11/2026 a Proposta A para implementação local: ações manuais na Plataforma, somente `PlatformOwner` inicia/aprova após reautenticação, auditoria, ledger separado, worker existente, idempotência, sem retry automático após `unknown` e restauração somente isolada, sem promoção. A branch draft da PR #443 contém a implementação do handoff e validação sintética focada; ela ainda não foi integrada à `main` nem aplicada por migration no runtime. A aprovação não autoriza acesso a host, credenciais, Drive, ativação, backup real, restauração operacional ou promoção do banco ativo.
 
 ## Evidência do código atual
 
