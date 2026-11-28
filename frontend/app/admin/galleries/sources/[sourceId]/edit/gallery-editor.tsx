@@ -1,6 +1,9 @@
 "use client";
-import { confirmDuplicateJpegs, isJpegFilename, jpegStorageKey, uploadJpeg } from "../../../../../upload-jpeg";
-import { notifyPhotographerOnboardingGate } from "../../../../../photographer-onboarding-gate";
+import { confirmDuplicateJpegs, isJpegFilename, jpegStorageKey, UploadJpegError, uploadJpeg } from "../../../../../upload-jpeg";
+import {
+  notifyPhotographerOnboardingGate,
+  photographerOnboardingSettingsHref,
+} from "../../../../../photographer-onboarding-gate";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,6 +24,11 @@ import { FolderProcessingPanel } from "../../../folder-processing-panel";
 import { isDefinitiveUploadRejection, useCreditUploadStatus } from "../../../../credits/credit-upload-status";
 import { GlobalPixSummary, type GlobalPix } from "../../../../settings/pix-panel";
 import { formatBrazilianCurrency, maskBrazilianCurrencyInput, parseBrazilianCurrency, type PriceTier } from "../../../pricing-rules";
+import {
+  PhotographerUploadTermsDialog,
+  type PhotographerUploadTermsDialogView,
+  type PhotographerUploadTermsDocument,
+} from "../../../../photographer-upload-terms-dialog";
 
 type StepId = "ajustes" | "vendas" | "detalhes" | "imagens" | "clientes";
 type EditorStep = { id: StepId; label: string; status: "complete" | "pending" | "unavailable"; available: boolean };
@@ -43,6 +51,15 @@ type VisualPreview = { folder_display_mode: string; cover_title_font: string; co
 type UnlinkPreview = { operation_type: "unlink_client"; target: { parent_gallery_id: string; parent_gallery_name: string; client_id: string; client_name: string }; inventory: { remove: Record<string, number>; preserve: Record<string, number | Record<string, number>> }; consequences: { gallery_relationship_removed: boolean; private_gallery_removed: boolean; client_preserved: boolean; commercial_history_preserved: boolean; other_gallery_relationships_preserved: boolean; restoration_available_after_start: boolean } };
 type LifecycleOperation = { operation_id: string; status: string; status_url: string; last_error: string | null; progress: { label: string; percent: number; failed_step: string | null }; actions: { can_cancel: boolean; can_retry: boolean; should_poll: boolean; poll_after_ms: number | null } };
 type PhotoBulkDeleteResult = { deleted_ids?: string[]; blocked_ids?: string[]; missing_ids?: string[] };
+type PhotographerOnboardingUploadStatus = { profile_complete: boolean; terms_accepted: boolean; terms_available: boolean };
+type PhotographerOnboardingGateDetail = { code: "photographer_onboarding_required"; settings_url?: string; profile_complete?: boolean; terms_accepted?: boolean };
+
+class PhotographerOnboardingGateError extends Error {
+  constructor(readonly detail: PhotographerOnboardingGateDetail) {
+    super("O upload precisa de uma etapa de onboarding.");
+    this.name = "PhotographerOnboardingGateError";
+  }
+}
 
 const PHOTO_BULK_DELETE_BATCH_SIZE = 100;
 
@@ -85,15 +102,39 @@ function FolderPublicationSummary({ folder, at }: { folder: Folder; at: number }
   </span>;
 }
 
-async function jsonRequest(path: string, init?: RequestInit) {
+async function jsonRequest(path: string, init?: RequestInit, options: { notifyOnboardingGate?: boolean } = {}) {
   const response = await fetch(path, { credentials: "same-origin", ...init });
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     const detail = payload?.detail;
+    if (detail?.code === "photographer_onboarding_required") {
+      if (options.notifyOnboardingGate !== false) notifyPhotographerOnboardingGate(detail);
+      throw new PhotographerOnboardingGateError(detail as PhotographerOnboardingGateDetail);
+    }
     notifyPhotographerOnboardingGate(detail);
     throw new Error(typeof detail === "string" ? detail : detail?.message ?? "Não foi possível concluir a operação.");
   }
   return response.status === 204 ? { cleanup_pending: response.headers.get("X-Asset-Cleanup") === "failed" } : response.json();
+}
+
+async function responseJson(response: Response): Promise<unknown> {
+  return response.json().catch(() => null);
+}
+
+function isPhotographerOnboardingUploadStatus(value: unknown): value is PhotographerOnboardingUploadStatus {
+  if (!value || typeof value !== "object") return false;
+  const status = value as Record<string, unknown>;
+  return typeof status.profile_complete === "boolean"
+    && typeof status.terms_accepted === "boolean"
+    && typeof status.terms_available === "boolean";
+}
+
+function isPhotographerUploadTermsDocument(value: unknown): value is PhotographerUploadTermsDocument {
+  if (!value || typeof value !== "object") return false;
+  const terms = value as Record<string, unknown>;
+  return typeof terms.version === "string" && terms.version.trim().length > 0
+    && typeof terms.text === "string" && terms.text.trim().length > 0
+    && (terms.test_only === undefined || typeof terms.test_only === "boolean");
 }
 
 async function readFolderSummaries(sourceId: string) {
@@ -137,6 +178,12 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
   const [details, setDetails] = useState<DetailsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [uploadTermsDialog, setUploadTermsDialog] = useState<PhotographerUploadTermsDialogView | null>(null);
+  const [uploadTermsAccepted, setUploadTermsAccepted] = useState(false);
+  const [uploadTermsAccepting, setUploadTermsAccepting] = useState(false);
+  const [uploadTermsAcceptanceConfirmed, setUploadTermsAcceptanceConfirmed] = useState(false);
+  const [uploadTermsAcceptanceError, setUploadTermsAcceptanceError] = useState("");
+  const [uploadPreflightBusy, setUploadPreflightBusy] = useState(false);
   const [bulkDeleteBusy, setBulkDeleteBusy] = useState(false);
   const [folderDeleteBusy, setFolderDeleteBusy] = useState(false);
   const [folderRenameBusy, setFolderRenameBusy] = useState(false);
@@ -160,6 +207,7 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
   const uploadInput = useRef<HTMLInputElement>(null);
   const coverUploadInput = useRef<HTMLInputElement>(null);
   const uploadForm = useRef<HTMLFormElement>(null);
+  const uploadPreflightBusyRef = useRef(false);
   const unlinkIdempotencyKey = useRef("");
   const loadedStep = useRef<StepId | null>(null);
 
@@ -679,27 +727,152 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
     }
   }
 
+  function closeUploadTermsDialog() {
+    setUploadTermsDialog(null);
+    setUploadTermsAccepted(false);
+    setUploadTermsAcceptanceConfirmed(false);
+    setUploadTermsAcceptanceError("");
+    window.setTimeout(() => uploadForm.current?.focus(), 0);
+  }
+
+  async function loadUploadTermsDialog(source: "preflight" | "fallback" | "refresh", notice = ""):
+    Promise<"ready" | "blocked" | "legacy" | "other-gate"> {
+    setUploadTermsDialog({ phase: "loading", message: "Validando os Termos de uso antes do upload…" });
+    setUploadTermsAccepted(false);
+    setUploadTermsAcceptanceConfirmed(false);
+    setUploadTermsAcceptanceError("");
+    try {
+      const statusResponse = await fetch("/api/admin/onboarding", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (statusResponse.status === 403 && source === "preflight") {
+        // A rota exige cadastro ativo de fotógrafo SaaS. Contas legadas continuam sob o gate de upload existente.
+        setUploadTermsDialog(null);
+        return "legacy";
+      }
+      if (!statusResponse.ok) {
+        setUploadTermsDialog({ phase: "blocked", message: "Não foi possível validar seu perfil e o aceite dos Termos. O upload continua bloqueado. Tente novamente ou confira Configurações." });
+        return "blocked";
+      }
+      const statusPayload = await responseJson(statusResponse);
+      if (!isPhotographerOnboardingUploadStatus(statusPayload)) {
+        setUploadTermsDialog({ phase: "blocked", message: "A resposta de onboarding está indisponível ou incompleta. O upload continua bloqueado; confira Configurações." });
+        return "blocked";
+      }
+      if (!statusPayload.profile_complete) {
+        setUploadTermsDialog({ phase: "blocked", message: "Complete o perfil do fotógrafo em Configurações antes de aceitar os Termos de uso e enviar fotos." });
+        return "blocked";
+      }
+      if (!statusPayload.terms_available) {
+        setUploadTermsDialog({ phase: "blocked", message: "Os Termos de uso não estão disponíveis nesta configuração. O upload continua bloqueado; confira Configurações." });
+        return "blocked";
+      }
+      if (statusPayload.terms_accepted) {
+        if (source === "preflight") {
+          setUploadTermsDialog(null);
+          return "ready";
+        }
+        setUploadTermsDialog({ phase: "complete", message: "O servidor confirmou o aceite vigente dos Termos, mas esta tentativa de upload continua interrompida por outra etapa. Confira Configurações e inicie um novo upload manualmente." });
+        return "other-gate";
+      }
+
+      const termsResponse = await fetch("/api/admin/onboarding/terms", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!termsResponse.ok) {
+        setUploadTermsDialog({ phase: "blocked", message: "Não foi possível carregar os Termos de uso vigentes. O upload continua bloqueado; tente novamente ou confira Configurações." });
+        return "blocked";
+      }
+      const termsPayload = await responseJson(termsResponse);
+      if (!isPhotographerUploadTermsDocument(termsPayload)) {
+        setUploadTermsDialog({ phase: "blocked", message: "O documento vigente não pôde ser validado. O upload continua bloqueado; confira Configurações." });
+        return "blocked";
+      }
+      const document: PhotographerUploadTermsDocument = {
+        version: termsPayload.version,
+        text: termsPayload.text,
+        test_only: termsPayload.test_only === true,
+      };
+      setUploadTermsDialog({ phase: "terms", document, ...(notice ? { notice } : {}) });
+      return "blocked";
+    } catch {
+      setUploadTermsDialog({ phase: "blocked", message: "Não foi possível validar os Termos de uso por uma falha de conexão. O upload continua bloqueado; tente novamente ou confira Configurações." });
+      return "blocked";
+    }
+  }
+
+  async function acceptUploadTerms() {
+    if (uploadTermsDialog?.phase !== "terms" || !uploadTermsAccepted || uploadTermsAccepting) return;
+    const { document } = uploadTermsDialog;
+    setUploadTermsAccepting(true);
+    setUploadTermsAcceptanceError("");
+    try {
+      const response = await fetch(document.test_only
+        ? "/api/admin/onboarding/terms/test-acceptance"
+        : "/api/admin/onboarding/terms/accept", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(document.test_only
+          ? { accepted: true }
+          : { version: document.version, accepted: true }),
+      });
+      const payload = await responseJson(response) as { terms_accepted?: unknown; version?: unknown; test_only?: unknown } | null;
+      if (response.status === 409) {
+        await loadUploadTermsDialog("refresh", "Os Termos ou o perfil mudaram durante a leitura. Confira a informação atualizada antes de confirmar novamente.");
+        return;
+      }
+      if (!response.ok || payload?.terms_accepted !== true
+        || (document.test_only ? payload.test_only !== true : payload.version !== document.version)) {
+        setUploadTermsAcceptanceError("O aceite não foi confirmado. Seu upload continua bloqueado. Tente novamente ou confira Configurações.");
+        return;
+      }
+      setUploadTermsAcceptanceConfirmed(true);
+      setMessage("Termos aceitos. Nenhuma foto foi enviada automaticamente; retome o upload manualmente.");
+    } catch {
+      setUploadTermsAcceptanceError("Não foi possível confirmar o aceite. Seu upload continua bloqueado. Tente novamente ou confira Configurações.");
+    } finally {
+      setUploadTermsAccepting(false);
+    }
+  }
+
   async function uploadPhotos(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const folderId = String(form.get("folder") ?? "");
+    const folderField = formElement.elements.namedItem("folder") as HTMLInputElement | null;
+    const folderId = folderField?.value ?? "";
     const input = formElement.elements.namedItem("jpeg") as HTMLInputElement;
     const files = Array.from(input.files ?? []);
-    if (!folderId || !files.length || uploading) return;
+    if (!folderId || !files.length || uploading || uploadPreflightBusyRef.current) return;
     if (files.some((file) => !isJpegFilename(file.name))) {
       setMessage("Envie somente arquivos JPEG. Nenhum arquivo foi registrado.");
       input.value = "";
       return;
     }
+    uploadPreflightBusyRef.current = true;
+    setUploadPreflightBusy(true);
+    let uploadTermsResult: "ready" | "blocked" | "legacy" | "other-gate" = "blocked";
+    uploadTermsResult = await loadUploadTermsDialog("preflight");
+    if (uploadTermsResult !== "ready" && uploadTermsResult !== "legacy") {
+      uploadPreflightBusyRef.current = false;
+      setUploadPreflightBusy(false);
+      return;
+    }
+
     const folderName = folders.find((folder) => folder.id === folderId)?.name ?? "Pasta";
     function updateUpload(value: Omit<FolderUpload, "folderId" | "folderName">) {
       setUploads((current) => ({ ...current, [folderId]: { folderId, folderName, ...value } }));
     }
     updateUpload({ phase: "uploading", current: 0, progress: 0, total: files.length });
+    uploadPreflightBusyRef.current = false;
+    setUploadPreflightBusy(false);
     let batchId: string | null = null;
     let firstFailure: { error: unknown; file: File; index: number } | null = null;
     let closeFailure: unknown = null;
+    let onboardingGateFailure = false;
     let uploadFiles = files;
     let skippedDuplicates = 0;
     let duplicateIndexes = new Set<number>();
@@ -740,19 +913,25 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
               body: JSON.stringify({ filename: file.name, storage_key: storageKey,
                 allow_duplicate_content: duplicateIndexes.has(index),
                 ...(batchId ? { upload_batch_id: batchId } : {}) }),
-            });
+            }, { notifyOnboardingGate: false });
             const registeredPhotoId = typeof photo.id === "string" ? photo.id : "";
             if (!registeredPhotoId) throw new Error("O servidor não confirmou o cadastro da foto.");
             photoId = registeredPhotoId;
             creditUpload.startPhoto(registeredPhotoId, file.name);
             await uploadJpeg(`/api/admin/photo-assets/${registeredPhotoId}/source`, file, () => updateUpload({ phase: "uploading", current: index + 1, progress: index, total: uploadFiles.length, filename: file.name, waiting: true }),
-              (loaded, total) => updateUpload({ phase: "uploading", current: index + 1, progress: index + loaded / Math.max(total, 1), total: uploadFiles.length, filename: file.name }));
+              (loaded, total) => updateUpload({ phase: "uploading", current: index + 1, progress: index + loaded / Math.max(total, 1), total: uploadFiles.length, filename: file.name }),
+              { notifyOnboardingGate: false });
             await creditUpload.refreshPhoto(registeredPhotoId, file.name);
           } catch (error) {
             if (photoId) {
               void creditUpload.refreshPhoto(photoId, file.name, isDefinitiveUploadRejection(error));
             }
             firstFailure ??= { error, file, index };
+            if (error instanceof PhotographerOnboardingGateError
+              || (error instanceof UploadJpegError && error.onboardingGate)) {
+              onboardingGateFailure = true;
+              break;
+            }
           }
         }
       } finally {
@@ -770,6 +949,19 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
       }
     } catch (error) {
       firstFailure ??= { error, file: files[0], index: 0 };
+      if (error instanceof PhotographerOnboardingGateError
+        || (error instanceof UploadJpegError && error.onboardingGate)) onboardingGateFailure = true;
+    }
+    if (onboardingGateFailure) {
+      updateUpload({ phase: "error", current: firstFailure?.index ?? 0, total: uploadFiles.length,
+        filename: firstFailure?.file.name ?? uploadFiles[0]?.name });
+      const closeNotice = closeFailure ? " O lote parcial também não pôde ser encerrado; confira Configurações antes de uma nova tentativa." : "";
+      setMessage(`O servidor interrompeu o upload por uma etapa de onboarding. Nenhuma próxima foto foi iniciada.${closeNotice}`);
+      setRefresh((value) => value + 1);
+      if (selectedFolderId.current === folderId) await inspectFolder(folderId);
+      formElement.reset();
+      await loadUploadTermsDialog("fallback");
+      return;
     }
     if (closeFailure) {
       const error = closeFailure instanceof Error ? closeFailure.message : "Não foi possível encerrar o lote de upload.";
@@ -997,7 +1189,7 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
             <div className="gallery-folder-workspace">
               {selectedFolder.media_state && selectedFolder.media_state !== "available" ? <p role="status">{mediaArchiveStatusLabel(selectedFolder.media_state)}{selectedFolder.media_state === "archived" ? <>. Consulte <Link href="/admin/credits">Créditos</Link> para solicitar a recuperação.</> : "."}</p> : <FolderProcessingPanel key={selectedFolder.id} folderId={selectedFolder.id} folderName={selectedFolder.name} uploading={uploads[selectedFolder.id]?.phase === "uploading"} />}
                 {photos.length ? <><div className="folder-photo-toolbar"><label><input type="checkbox" checked={photos.length > 0 && selectedPhotoIds.length === photos.length} disabled={bulkDeleteBusy} onChange={(event) => setSelectedPhotoIds(event.target.checked ? photos.map((photo) => photo.id) : [])} /> Selecionar todas</label><MarkinaButton type="button" className="mk-button--danger" disabled={bulkDeleteBusy || !selectedPhotoIds.some((id) => photos.some((photo) => photo.id === id && photo.can_delete))} onClick={deleteSelectedPhotos}>{bulkDeleteBusy ? "Excluindo…" : "Excluir selecionadas"}</MarkinaButton></div><div className="folder-photo-grid">{photos.map((photo) => <article key={photo.id} className={`photo-state-${photo.publication_state ?? "processing"}`}><label className="photo-select"><input type="checkbox" checked={selectedPhotoIds.includes(photo.id)} disabled={bulkDeleteBusy || !photo.can_delete} onChange={(event) => setSelectedPhotoIds((current) => event.target.checked ? [...current, photo.id] : current.filter((id) => id !== photo.id))} /> {photo.can_delete ? "Selecionar" : selectedFolder.media_state && selectedFolder.media_state !== "available" ? "Mídia arquivada" : "Compra confirmada"}</label>{photo.preview_url ? <button type="button" className="photo-preview-button" onClick={() => setExpandedPhoto(photo)} aria-label={`Ampliar ${photo.name}`}><img src={`/api${photo.preview_url}`} alt={`Prévia com marca d’água de ${photo.name}`} /></button> : <div className="gallery-cover">{selectedFolder.media_state && selectedFolder.media_state !== "available" ? mediaArchiveStatusLabel(selectedFolder.media_state) : "Preparando prévia"}</div>}<strong>{photo.name}</strong><small>{photo.error ?? (selectedFolder.media_state && selectedFolder.media_state !== "available" ? mediaArchiveStatusLabel(selectedFolder.media_state) : photo.publication_state === "published" ? "Disponível" : photo.publication_state === "ready_to_publish" ? "Aguardando liberação automática" : photo.publication_state === "failed" ? "Falha no processamento" : "Preparando prévia")}</small><div className="photo-card-actions"><button type="button" className="link-button danger-action" disabled={bulkDeleteBusy || !photo.can_delete} title={photo.can_delete ? "Excluir foto" : "Há uma compra confirmada para esta foto"} onClick={() => deletePhoto(photo)}>{photo.can_delete ? "Excluir" : selectedFolder.media_state && selectedFolder.media_state !== "available" ? "Indisponível" : "Compra confirmada"}</button></div></article>)}</div></> : <SystemState title="Pasta sem fotos" detail="Selecione arquivos JPEG para iniciar o processamento." />}
-                <form ref={uploadForm} className="gallery-inline-form" onSubmit={uploadPhotos}><input name="folder" type="hidden" value={selectedFolder.id} /><input ref={uploadInput} name="jpeg" type="file" accept="image/jpeg,.jpg,.jpeg" multiple required hidden onChange={() => uploadForm.current?.requestSubmit()} /><MarkinaButton type="button" disabled={!editor.actions.can_upload || uploading || (selectedFolder.media_state !== undefined && selectedFolder.media_state !== "available")} onClick={() => uploadInput.current?.click()}>Carregar fotos</MarkinaButton></form>
+                <form ref={uploadForm} className="gallery-inline-form" tabIndex={-1} onSubmit={uploadPhotos}><input name="folder" type="hidden" value={selectedFolder.id} /><input ref={uploadInput} name="jpeg" type="file" accept="image/jpeg,.jpg,.jpeg" multiple required hidden onChange={() => uploadForm.current?.requestSubmit()} /><MarkinaButton type="button" disabled={!editor.actions.can_upload || uploading || uploadPreflightBusy || (selectedFolder.media_state !== undefined && selectedFolder.media_state !== "available")} onClick={() => uploadInput.current?.click()}>Carregar fotos</MarkinaButton></form>
             </div>
           ) : null}
         </section>
@@ -1041,6 +1233,18 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
       {expandedPhoto ? <div className="photo-preview-dialog" role="presentation" onMouseDown={() => setExpandedPhoto(null)}><div ref={previewDialog} role="dialog" aria-modal="true" aria-label={`Prévia ampliada de ${expandedPhoto.name}`} tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape") setExpandedPhoto(null); }} onMouseDown={(event) => event.stopPropagation()}><button type="button" className="photo-preview-close" onClick={() => setExpandedPhoto(null)}>Fechar</button><img src={`/api${expandedPhoto.preview_url}`} alt={`Prévia com marca d’água ampliada de ${expandedPhoto.name}`} /><p>{expandedPhoto.name}</p></div></div> : null}
       {clientEditTarget ? <ClientEditorDialog key={clientEditTarget.id} client={clientEditTarget} onClose={() => setClientEditTarget(null)} onUpdated={(updated) => { setClientOptions((current) => current.map((item) => item.id === updated.id ? updated : item)); setClientEditTarget(null); setMessage("Cadastro da cliente atualizado sem alterar seus vínculos ou histórico."); setRefresh((value) => value + 1); }} onDeleted={(clientId) => { setClientOptions((current) => current.filter((item) => item.id !== clientId)); setClientEditTarget(null); setMessage("Cadastro e estado operacional excluídos."); setRefresh((value) => value + 1); }} /> : null}
       {unlinkPreview ? <div className="mk-dialog-backdrop" role="presentation"><section aria-labelledby="unlink-client-title" aria-modal="true" className="mk-dialog" role="dialog"><p className="eyebrow">Desvinculação da Galeria pública</p><h2 id="unlink-client-title">Desvincular {unlinkPreview.target.client_name}?</h2><p>O acesso desta cliente será encerrado nesta Galeria pública e na privada associada. O cadastro, as outras galerias e todo histórico comercial serão preservados; o acervo privado compartilhado permanece para os demais membros.</p><div className="unlink-summary"><span><strong>{unlinkPreview.inventory.remove.memberships ?? 0}</strong> vínculo privado</span><span><strong>{unlinkPreview.inventory.remove.selections ?? 0}</strong> selecionadas removíveis</span><span><strong>{typeof unlinkPreview.inventory.preserve.orders === "number" ? unlinkPreview.inventory.preserve.orders : 0}</strong> pedidos preservados</span><span><strong>{typeof unlinkPreview.inventory.preserve.available_references === "number" ? unlinkPreview.inventory.preserve.available_references : 0}</strong> fotos preservadas</span></div><p>Um pagamento informado e ainda em análise impede a desvinculação até a decisão administrativa.</p>{unlinkError ? <p className="form-message form-message--error" role="alert">{unlinkError}</p> : null}<div className="mk-dialog__actions"><MarkinaButton type="button" variant="secondary" disabled={unlinkBusy} onClick={() => { setUnlinkPreview(null); setUnlinkTarget(null); setUnlinkError(""); }}>Cancelar</MarkinaButton><MarkinaButton type="button" className="mk-button--danger" disabled={unlinkBusy} onClick={confirmUnlink}>{unlinkBusy ? "Iniciando…" : "Confirmar desvinculação"}</MarkinaButton></div></section></div> : null}
+      {uploadTermsDialog ? <PhotographerUploadTermsDialog
+        view={uploadTermsDialog}
+        accepted={uploadTermsAccepted}
+        accepting={uploadTermsAccepting}
+        acceptanceConfirmed={uploadTermsAcceptanceConfirmed}
+        acceptanceError={uploadTermsAcceptanceError}
+        settingsHref={photographerOnboardingSettingsHref(`/admin/galleries/sources/${sourceId}/edit/imagens`)}
+        onAcceptedChange={setUploadTermsAccepted}
+        onAccept={() => { void acceptUploadTerms(); }}
+        onReload={() => { void loadUploadTermsDialog("refresh", "Confira a versão atual antes de confirmar o aceite."); }}
+        onClose={closeUploadTermsDialog}
+      /> : null}
       {message ? <p className="notice" role="status">{message}</p> : null}
       <footer className="gallery-editor-footer">
         {previous ? <Link className="mk-button mk-button--secondary" href={`/admin/galleries/sources/${sourceId}/edit/${previous}`} onClick={confirmDiscard}>← Voltar</Link> : <span />}

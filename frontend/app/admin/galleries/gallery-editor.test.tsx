@@ -1484,6 +1484,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     });
     const folders = ["A", "B"].map((name, position) => ({ id: `folder-${name}`, name, status: "released", position, photo_count: 0, preview_url: null }));
     vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) => {
+      if (path === "/api/admin/onboarding") return response({ profile_complete: true, terms_available: true, terms_accepted: true });
       if (path.endsWith("/editor")) return response(editor);
       if (path.split("?")[0].endsWith("/folders")) return response({ folders });
       if (path.endsWith("/photos")) return response(init?.method === "POST" ? { id: "upload-photo" } : { photos: [] });
@@ -1516,6 +1517,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
       reserved_credits: reserved, pending_operations: reserved, recent_consumed_credits: 0,
       recent_period_days: 30, can_upload_content: available > 0, as_of: "2026-11-01T12:00:00Z" });
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
+      if (path === "/api/admin/onboarding") return response({ profile_complete: true, terms_available: true, terms_accepted: true });
       if (path.endsWith("/editor")) return response(editor);
       if (path.split("?")[0].endsWith("/folders")) return response({ folders: [{
         id: "folder-credit", name: "Envio", status: "released", position: 0, photo_count: 0, preview_url: null,
@@ -1557,6 +1559,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
       pending_operations: reserved, recent_consumed_credits: 0, recent_period_days: 30, can_upload_content: true,
       as_of: "2026-11-01T12:00:00Z" });
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
+      if (path === "/api/admin/onboarding") return response({ profile_complete: true, terms_available: true, terms_accepted: true });
       if (path.endsWith("/editor")) return response(editor);
       if (path.split("?")[0].endsWith("/folders")) return response({ folders: [{
         id: "folder-unknown", name: "Pendência", status: "released", position: 0, photo_count: 0, preview_url: null,
@@ -1595,6 +1598,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     const batchCalls: Array<{ path: string; init?: RequestInit }> = [];
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
       batchCalls.push({ path, init });
+      if (path === "/api/admin/onboarding") return response({ profile_complete: true, terms_available: true, terms_accepted: true });
       if (path.endsWith("/editor")) return response(editor);
       if (path.split("?")[0].endsWith("/folders")) return response({ folders: [{
         id: "private-folder", name: "Retratos", audience_scope: "selected", client_names: ["Ana"],
@@ -1625,8 +1629,8 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     const form = input.closest("form")!;
     vi.spyOn(form, "requestSubmit").mockImplementation(() => { fireEvent.submit(form); });
     fireEvent.change(input, { target: { files: [
-      new File(["jpeg"], "falha.jpg", { type: "image/jpeg" }),
-      new File(["jpeg"], "ok.jpg", { type: "image/jpeg" }),
+      new File(["jpeg-falha"], "falha.jpg", { type: "image/jpeg" }),
+      new File(["jpeg-ok"], "ok.jpg", { type: "image/jpeg" }),
     ] } });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/photo-folders/private-folder/upload-batches/batch-private/close",
@@ -1644,6 +1648,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     vi.spyOn(sourceUpload, "jpegStorageKey").mockResolvedValue("public/file.jpg");
     vi.spyOn(sourceUpload, "uploadJpeg").mockResolvedValue();
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
+      if (path === "/api/admin/onboarding") return response({ profile_complete: true, terms_available: true, terms_accepted: true });
       if (path.endsWith("/editor")) return response(editor);
       if (path.split("?")[0].endsWith("/folders")) return response({ folders: [{
         id: "public-folder", name: "Pública", audience_scope: "all", status: "released", position: 0, photo_count: 0, preview_url: null,

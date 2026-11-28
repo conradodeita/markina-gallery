@@ -7,10 +7,24 @@ export async function jpegFingerprint(file: File) {
 }
 
 export class UploadJpegError extends Error {
-  constructor(message: string, readonly httpStatus: number | null) {
+  constructor(message: string, readonly httpStatus: number | null, readonly onboardingGate = false) {
     super(message);
     this.name = "UploadJpegError";
   }
+}
+
+export type UploadJpegOptions = { notifyOnboardingGate?: boolean };
+
+function isPhotographerOnboardingGate(detail: unknown) {
+  if (!detail || typeof detail !== "object") return false;
+  const value = detail as { code?: unknown; settings_url?: unknown };
+  return value.code === "photographer_onboarding_required" && value.settings_url === "/admin/settings";
+}
+
+function onboardingGateError(detail: unknown, status: number, options: UploadJpegOptions) {
+  if (!isPhotographerOnboardingGate(detail)) return null;
+  if (options.notifyOnboardingGate !== false) notifyPhotographerOnboardingGate(detail);
+  return new UploadJpegError("Complete as etapas pendentes em Configurações e tente enviar novamente.", status, true);
 }
 
 /** Identidade estável do mesmo intento e distinta para cada novo envio deliberado. */
@@ -86,13 +100,13 @@ function putWithProgress(path: string, file: File, contentType: string, onProgre
 
 /** Envia JPEG pela rota existente, preservando progresso e tentativas atuais. */
 export async function uploadJpeg(path: string, file: File, onWaiting?: () => void,
-  onProgress?: (loaded: number, total: number) => void) {
+  onProgress?: (loaded: number, total: number) => void, options: UploadJpegOptions = {}) {
   if (!isJpegFilename(file.name)) throw new Error("Envie um arquivo JPEG.");
-  return uploadSource(path, file, "image/jpeg", onWaiting, onProgress);
+  return uploadSource(path, file, "image/jpeg", onWaiting, onProgress, options);
 }
 
 async function uploadSource(path: string, file: File, contentType: string, onWaiting?: () => void,
-  onProgress?: (loaded: number, total: number) => void) {
+  onProgress?: (loaded: number, total: number) => void, options: UploadJpegOptions = {}) {
   for (let attempt = 0; attempt <= 20; attempt++) {
     if (onProgress) {
       onProgress(0, file.size);
@@ -103,9 +117,8 @@ async function uploadSource(path: string, file: File, contentType: string, onWai
         await new Promise((resolve) => setTimeout(resolve, Math.max(1, Math.min(60, response.retryAfter)) * 1000));
         continue;
       }
-      if (notifyPhotographerOnboardingGate(response.detail)) {
-        throw new UploadJpegError("Complete as etapas pendentes em Configurações e tente enviar novamente.", response.status);
-      }
+      const gateError = onboardingGateError(response.detail, response.status, options);
+      if (gateError) throw gateError;
       throw new UploadJpegError(typeof response.detail === "string"
         ? response.detail : "Não foi possível enviar o arquivo para processamento.", response.status);
     }
@@ -120,9 +133,8 @@ async function uploadSource(path: string, file: File, contentType: string, onWai
     }
     const payload = await response.json().catch(() => null);
     const detail = payload && typeof payload === "object" ? payload.detail : null;
-    if (notifyPhotographerOnboardingGate(detail)) {
-      throw new UploadJpegError("Complete as etapas pendentes em Configurações e tente enviar novamente.", response.status);
-    }
+    const gateError = onboardingGateError(detail, response.status, options);
+    if (gateError) throw gateError;
     throw new UploadJpegError(typeof detail === "string"
       ? detail : "Não foi possível enviar o arquivo para processamento.", response.status);
   }
