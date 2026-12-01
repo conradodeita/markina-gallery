@@ -72,6 +72,7 @@ def validate_source_context(*, root: Path, ref: str, source_sha: str, run_sha: s
 
 
 CONTROL_PATHS = frozenset({
+    "scripts/production-preflight-ssh-wrapper.sh",
     "openspec/changes/add-protected-global-postgresql-backup-release/writer-runtime-inventory-20261201.md",
     "backend/tests/test_preview_adjustment_worker_shutdown.py",
     "backend/app/preview_adjustment/worker.py",
