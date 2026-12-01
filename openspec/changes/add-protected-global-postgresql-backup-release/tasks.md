@@ -41,3 +41,10 @@
 - [x] 5.2 Atualizar o gate aditivo e target migrate para a cadeia até 0132, sem alegar prova de quiescência operacional.
 - [x] 5.3 Vincular builds aos contextos corretos, labels de revisão/target e plataforma; validar falhas com fixtures sintéticas e manter o workflow restrito à preparação/revisão de bundle.
 - [x] 5.4 Revisar diff, OpenSpec e testes afetados; registrar gates externos e dependências do executor antes de publicar candidato.
+
+## 6. Entrada do executor B1
+
+- [x] 6.1 Verificar identidades das quatro imagens importadas contra recibo de bundle íntegro, plataforma/revision/target, reutilizando a validação existente e sem mutar Docker.
+- [x] 6.2 Provar recusa de imagem ausente, extra, duplicada ou divergente e de recibo incompleto antes de qualquer adapter mutável.
+- [x] 6.3 Validar diff/OpenSpec/lint e revisão do recorte; registrar que nenhum transporte/aplicação no host foi implementado por esse gate.
+- [ ] 6.4 Concluir adapter mutável somente com inventário revisado de escritores/modelos efetivos, drenagem/quiescência, backup recuperável e plano de recuperação compatível; sem isso, não usar o bridge API/web como executor B1 nem invocar Compose genérico. Gate pendente e registrado em design.md.

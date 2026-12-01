@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
+from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,7 @@ from scripts.global_postgresql_backup_release import (
     render_release_manifest_review_summary,
     validate_source_context,
     verify_built_image,
+    verify_imported_bundle_images,
     verify_release_bundle,
     verify_release_bundle_manifest,
     verify_release_manifest,
@@ -649,3 +653,94 @@ def test_bundle_builds_use_backend_context_and_verify_images_before_save():
     assert "verify-image" in build and build.index("verify-image") < build.index("docker save")
     assert "_verified_config()" in build and "smoke_backup_worker_tools.sh" in build
     assert "org.opencontainers.image.revision=$GITHUB_SHA" in build
+
+
+@pytest.fixture
+def imported_bundle(tmp_path):
+    archive, manifest = release_bundle(tmp_path)
+    bundle = tmp_path / "approved.bundle"
+    digest = create_release_bundle(
+        image_archive=archive, output=bundle, target_sha=SHA, run_id=9,
+        source_manifest_sha256="c" * 64, image_ids=manifest["image_ids"],
+    )
+    verified = verify_release_bundle(
+        bundle, expected_sha=SHA, run_id=9,
+        source_manifest_sha256="c" * 64, expected_bundle_sha256=digest,
+    )
+    inspections = {
+        target: [{"Id": image_id, "Os": "linux", "Architecture": "arm64",
+                  "Config": {"Labels": {"org.opencontainers.image.revision": SHA,
+                                         "com.markina-gallery.build-target": target}}}]
+        for target, image_id in verified.image_ids
+    }
+    return bundle, verified, inspections
+
+
+def test_imported_images_match_every_approved_bundle_identity_without_mutation(imported_bundle):
+    _, verified, inspections = imported_bundle
+    original = deepcopy(inspections)
+    assert verify_imported_bundle_images(verified, inspections) == verified.image_ids
+    assert inspections == original
+
+
+@pytest.mark.parametrize("target", BUNDLE_TARGETS)
+@pytest.mark.parametrize("fault", ["id", "revision", "role", "platform", "missing", "duplicate"])
+def test_imported_image_divergence_is_refused_for_each_target(imported_bundle, target, fault):
+    _, verified, inspections = imported_bundle
+    if fault == "missing":
+        inspections.pop(target)
+    elif fault == "duplicate":
+        inspections[target] *= 2
+    elif fault == "id":
+        inspections[target][0]["Id"] = "sha256:" + "f" * 64
+    elif fault == "platform":
+        inspections[target][0]["Architecture"] = "amd64"
+    else:
+        key = "org.opencontainers.image.revision" if fault == "revision" else "com.markina-gallery.build-target"
+        inspections[target][0]["Config"]["Labels"][key] = "different"
+    with pytest.raises(ReleaseScopeError):
+        verify_imported_bundle_images(verified, inspections)
+
+
+def test_imported_gate_refuses_unverified_receipt_extra_roles_and_incomplete_bindings(imported_bundle):
+    _, verified, inspections = imported_bundle
+    for malformed in (
+        None, replace(verified, bundle_sha256=""), replace(verified, run_id=True),
+        replace(verified, archive_size=0), replace(verified, image_ids=verified.image_ids[:-1]),
+        replace(verified, image_ids=(verified.image_ids[0],) * 4),
+    ):
+        with pytest.raises(ReleaseScopeError):
+            verify_imported_bundle_images(malformed, inspections)
+    with pytest.raises(ReleaseScopeError):
+        verify_imported_bundle_images(verified, inspections | {"db": inspections["api"]})
+
+
+def test_imported_cli_verifies_bundle_before_accepting_inspection_evidence(imported_bundle, tmp_path, capsys):
+    bundle, verified, inspections = imported_bundle
+    evidence = tmp_path / "inspections.json"
+    evidence.write_text(json.dumps(inspections), encoding="utf-8")
+    args = ["verify-imported-images", "--bundle", str(bundle), "--bundle-sha256", verified.bundle_sha256,
+            "--target-sha", SHA, "--run-id", "9", "--source-manifest-sha256", "c" * 64,
+            "--inspections", str(evidence)]
+    assert main(args) == 0
+    assert capsys.readouterr().out.strip() == "release_imported_images_verified=4"
+    bundle.write_bytes(b"tampered")
+    assert main(args) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and captured.err.strip() == "global_postgresql_backup_release_evidence_invalid"
+
+
+@pytest.mark.parametrize("raw", [b"\xff", b'{"api":[],"api":[]}', b" " * (1024 * 1024 + 1)])
+def test_imported_cli_sanitizes_malformed_duplicate_or_oversized_inspections(
+    imported_bundle, tmp_path, capsys, raw,
+):
+    bundle, verified, _ = imported_bundle
+    evidence = tmp_path / "inspection.json"
+    evidence.write_bytes(raw)
+    assert main([
+        "verify-imported-images", "--bundle", str(bundle), "--bundle-sha256", verified.bundle_sha256,
+        "--target-sha", SHA, "--run-id", "9", "--source-manifest-sha256", "c" * 64,
+        "--inspections", str(evidence),
+    ]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and captured.err.strip() == "global_postgresql_backup_release_evidence_invalid"
