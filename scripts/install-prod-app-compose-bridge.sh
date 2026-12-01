@@ -49,6 +49,14 @@ case "$mode" in
   backup-retirement-inventory)
     [[ $# == 0 ]] || fail arguments_invalid
     ;;
+  backup-capacity-inventory)
+    [[ $# == 0 ]] || fail arguments_invalid
+    ;;
+  global-postgresql-restore|global-postgresql-restore-cleanup)
+    [[ $# == 4 && "$1" == --execution-id && "$2" =~ ^[1-9][0-9]{0,19}$ \
+      && "$3" == --execution-attempt && "$4" =~ ^[1-9][0-9]{0,3}$ ]] || fail arguments_invalid
+    support_args+=(--execution-id "$2" --execution-attempt "$4")
+    ;;
   retire-backup-runtime)
     [[ $# == 2 && "$1" == --approval-fingerprint && "$2" =~ ^[0-9a-f]{64}$ ]] || fail arguments_invalid
     support_args+=(--approval-fingerprint "$2")
@@ -60,8 +68,10 @@ esac
   && "$(pwd -P 2>/dev/null)" == "$PROJECT_ROOT" ]] || fail host_or_checkout_invalid
 origin_url="$(git remote get-url origin 2>/dev/null)" || fail origin_invalid
 origin_is_canonical "$origin_url" || fail origin_invalid
-remote_main="$(git ls-remote --exit-code origin refs/heads/main 2>/dev/null)" || fail main_unavailable
-[[ "$remote_main" == "$support_sha"$'\t''refs/heads/main' ]] || fail main_changed
+remote_main_line="$(git ls-remote --exit-code origin refs/heads/main 2>/dev/null)" || fail main_unavailable
+remote_main_sha="${remote_main_line%%$'\t'*}"
+[[ "$remote_main_line" == "$remote_main_sha"$'\t''refs/heads/main' \
+  && "$remote_main_sha" =~ ^[0-9a-f]{40}$ ]] || fail main_unavailable
 [[ -z "$(git status --porcelain 2>/dev/null)" ]] || fail checkout_dirty
 sudo -n true >/dev/null 2>&1 || fail sudo_unavailable
 
@@ -69,6 +79,10 @@ refs_before="$(git for-each-ref --format='%(refname) %(objectname)' 2>/dev/null)
 git fetch --no-tags --no-write-fetch-head --refmap= origin refs/heads/main >/dev/null 2>&1 || fail support_objects_unavailable
 refs_after="$(git for-each-ref --format='%(refname) %(objectname)' 2>/dev/null)" || fail refs_unavailable
 [[ "$refs_before" == "$refs_after" ]] || fail support_fetch_changed_refs
+if [[ "$remote_main_sha" != "$support_sha" ]]; then
+  [[ "$mode" == global-postgresql-restore-cleanup ]] || fail main_changed
+  git merge-base --is-ancestor "$support_sha" "$remote_main_sha" >/dev/null 2>&1 || fail cleanup_sha_not_ancestor
+fi
 
 actual_helper_blob="$(git rev-parse "$support_sha:$SUPPORT_HELPER" 2>/dev/null)" || fail support_helper_unavailable
 [[ "$actual_helper_blob" == "$helper_blob" ]] || fail support_helper_blob_mismatch

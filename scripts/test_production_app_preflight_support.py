@@ -1,6 +1,7 @@
 """Failure-boundary tests for the approved app preflight support contract."""
 from __future__ import annotations
 
+import ast
 import contextlib
 import copy
 import hashlib
@@ -29,6 +30,27 @@ def state(content: bytes | None) -> dict:
         return {"present": False}
     return {"present": True, "sha256": hashlib.sha256(content).hexdigest(),
             "uid": 0, "gid": 0, "mode": 0o755, "links": 1}
+
+
+def _valid_restore_receipt(run_id: str = "12345", attempt: str = "2") -> dict:
+    return {
+        "run_id": run_id,
+        "attempt": attempt,
+        "sha": SHA_MAIN,
+        "status": "validated",
+        "error_code": "",
+        "snapshot_id": "c" * 64,
+        "snapshot_created_at_utc": "2026-11-29T10:00:00.000Z",
+        "archive_sha256": "d" * 64,
+        "archive_size_bytes": 8192,
+        "target_identity": f"pyp-global-pg-restore-{run_id}-{attempt}",
+        "started_at_utc": "2026-11-29T10:01:00.000Z",
+        "completed_at_utc": "2026-11-29T10:01:05.000Z",
+        "duration_ms": 5000,
+        "postgres_version": "17.11",
+        "schema_head": "20261128_0129",
+        "cleanup": "verified",
+    }
 
 
 class FakeHost:
@@ -1969,6 +1991,463 @@ class BackupRuntimeRetirementTests(unittest.TestCase):
                 self.assertEqual(host.removal_calls, 1)
                 self.assertEqual(host.receipts[-1]["kind"], "backup-runtime-retirement-incomplete")
                 self.assertNotIn("exception", host.receipts[-1])
+
+
+def capacity_snapshot() -> dict:
+    return {
+        "schema": "pyp-backup-capacity-inventory-v1",
+        "support_sha": SHA_MAIN,
+        "connection_binding": SHA_CONNECTION,
+        "collected_at": "2026-11-28T15:00:00Z",
+        "architecture": "amd64",
+        "cpu_count": 8,
+        "cpu_load_milli": [500, 1000, 1500],
+        "memory_total_bytes": 16 * 1024**3,
+        "memory_available_bytes": 8 * 1024**3,
+        "docker": {
+            "container_states": {state: int(state == "running") for state in support.CAPACITY_CONTAINER_STATES},
+            "volume_count": 4,
+            "network_count": 3,
+            "published_host_ports": [8080],
+            "listening_tcp_ports": [22, 8080],
+            "listening_udp_ports": [53],
+            "root_total_bytes": 100 * 1024**3,
+            "root_available_bytes": 70 * 1024**3,
+            "root_total_inodes": 10_000_000,
+            "root_available_inodes": 8_000_000,
+        },
+        "postgres": {
+            "container_count": 1,
+            "state": "running",
+            "health": "healthy",
+            "server_version": "17.11",
+            "version_status": "verified",
+        },
+        "completeness": "complete",
+        "assessment": "review_required",
+    }
+
+
+class BackupCapacityInventoryTests(unittest.TestCase):
+    def test_parsers_return_only_aggregated_measurements(self):
+        self.assertEqual(support._parse_capacity_meminfo(
+            b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
+            (16 * 1024**2, 8 * 1024**2))
+        self.assertEqual(support._parse_capacity_container_states(b"running\nexited\n"), {
+            **{state: 0 for state in support.CAPACITY_CONTAINER_STATES},
+            "running": 1,
+            "exited": 1,
+        })
+        self.assertEqual(support._parse_capacity_ports(
+            b"0.0.0.0:8080->80/tcp, :::8080->80/tcp\n5432/tcp\n"), [8080])
+        self.assertEqual(support._parse_capacity_host_listeners(
+            b"tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*\n"
+            b"udp UNCONN 0 0 [::]:53 [::]:*\n"),
+            {"tcp": [8080], "udp": [53]})
+        self.assertEqual(support._parse_capacity_postgres_state(
+            b"markina-gallery|db|running|healthy\n"), ("running", "healthy"))
+        self.assertEqual(support._parse_capacity_postgres_version(b"17.11\n"), "17.11")
+
+    def test_parsers_fail_closed_on_malformed_measurements(self):
+        invalid_cases = (
+            (support._parse_capacity_meminfo, (b"MemTotal: 1024 kB\n",), "backup_capacity_memory_invalid"),
+            (support._parse_capacity_container_states, (b"reconfiguring\n",),
+             "backup_capacity_container_inventory_invalid"),
+            (support._parse_capacity_ports, (b"0.0.0.0:70000->80/tcp\n",),
+             "backup_capacity_port_inventory_invalid"),
+            (support._parse_capacity_host_listeners, (b"tcp LISTEN 0 128 *:* *:*\n",),
+             "backup_capacity_listener_inventory_invalid"),
+            (support._parse_capacity_container_ids, (b"container-name\n",),
+             "backup_capacity_postgres_identity_invalid"),
+            (support._parse_capacity_postgres_state, (b"other-project|db|running|healthy\n",),
+             "backup_capacity_postgres_identity_invalid"),
+            (support._parse_capacity_postgres_version, (b"17.11 with private detail\n",),
+             "backup_capacity_postgres_version_invalid"),
+        )
+        for parser, args, code in invalid_cases:
+            with self.subTest(code=code), self.assertRaisesRegex(support.SupportError, code):
+                parser(*args)
+
+    def test_capacity_contract_rejects_resource_names_and_false_readiness(self):
+        snapshot = capacity_snapshot()
+        support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+        with self.assertRaisesRegex(support.SupportError, "backup_capacity_inventory_invalid"):
+            support.SupportCoordinator._assert_backup_capacity_snapshot({
+                **snapshot, "container_ids": ["b" * 64],
+            })
+        partial = copy.deepcopy(snapshot)
+        partial["postgres"].update({
+            "health": "unavailable", "server_version": "unavailable", "version_status": "unavailable",
+        })
+        partial["completeness"] = "complete"
+        with self.assertRaisesRegex(support.SupportError, "backup_capacity_inventory_invalid"):
+            support.SupportCoordinator._assert_backup_capacity_snapshot(partial)
+
+    def test_capacity_contract_requires_a_python310_compatible_utc_z_timestamp(self):
+        support.SupportCoordinator._assert_backup_capacity_snapshot(capacity_snapshot())
+        invalid_timestamps = (
+            "2026-11-28T15:00:00+00:00",
+            "2026-11-28T15:00:00-03:00",
+            "2026-11-28T15:00:00z",
+            None,
+            42,
+        )
+        for timestamp in invalid_timestamps:
+            with self.subTest(timestamp=timestamp):
+                snapshot = capacity_snapshot()
+                snapshot["collected_at"] = timestamp
+                with self.assertRaisesRegex(
+                    support.SupportError, "backup_capacity_inventory_invalid",
+                ):
+                    support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+
+    def test_capacity_inventory_uses_fixed_read_only_sources_and_hides_resource_identity(self):
+        host = support.LocalSupportHost()
+        postgres_id = "b" * 64
+        commands = []
+
+        def run(args, **_kwargs):
+            commands.append(args)
+            if args[:3] == ["docker", "context", "inspect"]:
+                output = b"unix:///var/run/docker.sock\n"
+            elif args[0] == "ss":
+                output = b"tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:*\nudp UNCONN 0 0 *:53 *:*\n"
+            elif args[3] == "info":
+                output = b"/var/lib/docker\n"
+            elif args[3] == "ps" and "--filter" in args:
+                output = f"{postgres_id}\n".encode("ascii")
+            elif args[3] == "ps" and "{{.State}}" in args:
+                output = b"running\nexited\n"
+            elif args[3] == "ps" and "{{.Ports}}" in args:
+                output = b"0.0.0.0:8080->80/tcp, :::8080->80/tcp\n5432/tcp\n"
+            elif args[3] == "volume":
+                output = b"pyp-volume-secret-looking-name\n"
+            elif args[3] == "network":
+                output = ("a" * 64 + "\n").encode("ascii")
+            elif args[3] == "inspect":
+                output = b"markina-gallery|db|running|healthy\n"
+            elif args[3] == "exec":
+                output = b"17.11\n"
+            else:
+                self.fail("unexpected command in capacity inventory")
+            return subprocess.CompletedProcess(args, 0, output, b"")
+
+        with (
+            patch.object(host, "_assert_host_repository", return_value=support.REPOSITORY),
+            patch.object(host, "_remote_main_sha", return_value=SHA_MAIN),
+            patch.object(host, "_git", return_value=(0, b"")),
+            patch.object(host, "_run", side_effect=run),
+            patch.object(support.os, "cpu_count", return_value=8),
+            patch.object(support.os, "getloadavg", return_value=(0.5, 1.0, 1.5), create=True),
+            patch.object(support.platform, "machine", return_value="x86_64"),
+            patch.object(Path, "read_bytes", return_value=b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
+            patch.object(support.os, "statvfs", return_value=SimpleNamespace(
+                f_frsize=4096, f_bsize=4096, f_blocks=1000, f_bavail=700,
+                f_files=10000, f_favail=8000,
+            ), create=True),
+        ):
+            snapshot = host.collect_backup_capacity_snapshot(SHA_MAIN, SHA_CONNECTION)
+
+        support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+        rendered = json.dumps(snapshot, sort_keys=True)
+        for hidden in (postgres_id, "pyp-volume-secret-looking-name", "/var/lib/docker", "127.0.0.1"):
+            self.assertNotIn(hidden, rendered)
+        self.assertEqual(snapshot["assessment"], "review_required")
+        self.assertEqual(snapshot["completeness"], "complete")
+        self.assertEqual(snapshot["postgres"]["server_version"], "17.11")
+        self.assertEqual(snapshot["docker"]["published_host_ports"], [8080])
+        self.assertIn(["ss", "-H", "-lntu"], commands)
+        self.assertTrue(any("SHOW server_version" in " ".join(command) for command in commands))
+        docker_commands = [command for command in commands if command[0] == "docker"]
+        context_inspects = [command for command in docker_commands if command[1:3] == ["context", "inspect"]]
+        self.assertEqual(len(context_inspects), 1)
+        self.assertTrue(all(command[1:3] == ["--host", support.CAPACITY_DOCKER_SOCKET]
+                            for command in docker_commands if command not in context_inspects))
+        self.assertTrue(all("--context" not in command for command in docker_commands))
+
+    def test_remote_docker_context_is_rejected_without_exposing_endpoint(self):
+        host = support.LocalSupportHost()
+        remote_endpoint = "tcp://synthetic-docker-endpoint.example.invalid:2376"
+        commands = []
+
+        def run(args, **_kwargs):
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, remote_endpoint.encode("ascii") + b"\n", b"")
+
+        with (
+            patch.object(host, "_assert_host_repository", return_value=support.REPOSITORY),
+            patch.object(host, "_remote_main_sha", return_value=SHA_MAIN),
+            patch.object(host, "_git", return_value=(0, b"")),
+            patch.object(host, "_run", side_effect=run),
+            patch.object(support.os, "cpu_count", return_value=8),
+            patch.object(support.os, "getloadavg", return_value=(0.5, 1.0, 1.5), create=True),
+            patch.object(support.platform, "machine", return_value="x86_64"),
+            patch.object(Path, "read_bytes", return_value=b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
+            self.assertRaisesRegex(
+                support.SupportError, "backup_capacity_docker_endpoint_not_local",
+            ) as raised,
+        ):
+            host.collect_backup_capacity_snapshot(SHA_MAIN, SHA_CONNECTION)
+
+        self.assertNotIn(remote_endpoint, str(raised.exception))
+        self.assertEqual(commands, [[
+            "docker", "context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}",
+        ]])
+
+    def test_partial_postgres_inventory_never_reports_capacity_readiness(self):
+        snapshot = capacity_snapshot()
+        snapshot["postgres"].update({
+            "container_count": 0, "state": "absent", "health": "unavailable",
+            "server_version": "unavailable", "version_status": "unavailable",
+        })
+        snapshot["completeness"] = "partial"
+        support.SupportCoordinator._assert_backup_capacity_snapshot(snapshot)
+        self.assertEqual(snapshot["assessment"], "review_required")
+
+    def test_capacity_mode_rejects_fingerprint_and_receipt_inputs(self):
+        args = SimpleNamespace(mode="backup-capacity-inventory", approval_fingerprint="", receipt_sha256="",
+                               execution_id="", execution_attempt="")
+        support._validate_mode_arguments(args)
+        for field, value in (("approval_fingerprint", SHA_CONNECTION), ("receipt_sha256", SHA_CONNECTION)):
+            invalid = SimpleNamespace(**vars(args))
+            setattr(invalid, field, value)
+            with self.subTest(field=field), self.assertRaisesRegex(support.SupportError, "support_arguments_invalid"):
+                support._validate_mode_arguments(invalid)
+
+    def test_global_postgresql_restore_modes_require_only_run_identity(self):
+        args = SimpleNamespace(
+            mode="global-postgresql-restore", approval_fingerprint="", receipt_sha256="",
+            execution_id="12345", execution_attempt="2",
+        )
+        support._validate_mode_arguments(args)
+        for field, value, expected in (
+            ("execution_id", "", "support_execution_identity_invalid"),
+            ("execution_attempt", "0", "support_execution_identity_invalid"),
+            ("approval_fingerprint", SHA_CONNECTION, "support_arguments_invalid"),
+            ("receipt_sha256", SHA_CONNECTION, "support_arguments_invalid"),
+        ):
+            invalid = SimpleNamespace(**vars(args))
+            setattr(invalid, field, value)
+            with self.subTest(field=field), self.assertRaisesRegex(support.SupportError, expected):
+                support._validate_mode_arguments(invalid)
+        cleanup = SimpleNamespace(**{**vars(args), "mode": "global-postgresql-restore-cleanup"})
+        support._validate_mode_arguments(cleanup)
+        unrelated = SimpleNamespace(**{**vars(args), "mode": "support-inventory"})
+        with self.assertRaisesRegex(support.SupportError, "support_arguments_invalid"):
+            support._validate_mode_arguments(unrelated)
+
+    def test_pinned_restore_helper_returns_only_sanitized_receipt(self):
+        source = b'''import json
+def execute_protected_restore(run_id, attempt, sha):
+    assert backup.__pyp_source_sha__ == sha
+    assert _pyp_pinned_backup_engine_sha == sha
+    assert _pyp_pinned_backup_tools_lock == "RESTIC_VERSION=0.20.0\\n"
+    print("private-runtime-value", file=__import__("sys").stderr)
+    print(json.dumps({"run_id": run_id, "attempt": attempt, "sha": sha, "status": "validated", "error_code": "", "snapshot_id": "c" * 64, "snapshot_created_at_utc": "2026-11-29T10:00:00.000Z", "archive_sha256": "d" * 64, "archive_size_bytes": 8192, "target_identity": "pyp-global-pg-restore-" + run_id + "-" + attempt, "started_at_utc": "2026-11-29T10:01:00.000Z", "completed_at_utc": "2026-11-29T10:01:05.000Z", "duration_ms": 5000, "postgres_version": "17.11", "schema_head": "20261128_0129", "cleanup": "verified"}))
+    return 0
+'''
+        engine_source = b'PINNED_RESTIC_VERSION = "0.20.0"\n'
+        tools_lock_source = b"RESTIC_VERSION=0.20.0\n"
+        blobs = {
+            support.GLOBAL_POSTGRESQL_RESTORE_HELPER: source,
+            support.GLOBAL_POSTGRESQL_BACKUP_ENGINE: engine_source,
+            support.GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK: tools_lock_source,
+        }
+
+        class RestoreHost:
+            @staticmethod
+            def lock():
+                return contextlib.nullcontext()
+
+            @staticmethod
+            def _assert_host_repository():
+                return "fixed-origin"
+
+            @staticmethod
+            def _remote_main_sha():
+                return SHA_MAIN
+
+            @staticmethod
+            def _git(args, *, allow_failure=False):
+                if args == ["status", "--porcelain"]:
+                    return 0, b""
+                assert allow_failure is True
+                assert args[:2] == ["cat-file", "blob"]
+                sha_and_path = args[2]
+                assert sha_and_path.startswith(f"{SHA_MAIN}:")
+                path = sha_and_path.split(":", 1)[1]
+                assert path in blobs
+                return 0, blobs[path]
+
+        result, receipt = support.SupportCoordinator(RestoreHost()).global_postgresql_restore(
+            SHA_MAIN, SHA_CONNECTION, "12345", "2", cleanup=False,
+        )
+        self.assertEqual(result, 0)
+        self.assertIn('"status":"validated"', receipt)
+        self.assertNotIn("private-runtime-value", receipt)
+
+    def test_cleanup_accepts_only_ancestor_sha_after_main_advances(self):
+        current_main = "5" * 40
+        source = b'''import json
+def cleanup_protected_restore(run_id, attempt, sha):
+    assert backup.__pyp_source_sha__ == sha
+    assert _pyp_pinned_backup_engine_sha == sha
+    assert _pyp_pinned_backup_tools_lock == "RESTIC_VERSION=0.20.0\\n"
+    print(json.dumps({"run_id": run_id, "attempt": attempt, "sha": sha, "status": "cleanup_verified", "error_code": "", "snapshot_id": "", "snapshot_created_at_utc": "", "archive_sha256": "", "archive_size_bytes": 0, "target_identity": "pyp-global-pg-restore-" + run_id + "-" + attempt, "started_at_utc": "2026-11-29T10:01:00.000Z", "completed_at_utc": "2026-11-29T10:01:01.000Z", "duration_ms": 1000, "postgres_version": "", "schema_head": "", "cleanup": "verified"}))
+    return 0
+'''
+        engine_source = b'PINNED_RESTIC_VERSION = "0.20.0"\n'
+        tools_lock_source = b"RESTIC_VERSION=0.20.0\n"
+        blobs = {
+            support.GLOBAL_POSTGRESQL_RESTORE_HELPER: source,
+            support.GLOBAL_POSTGRESQL_BACKUP_ENGINE: engine_source,
+            support.GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK: tools_lock_source,
+        }
+
+        class RestoreHost:
+            @staticmethod
+            def lock():
+                return contextlib.nullcontext()
+
+            @staticmethod
+            def _assert_host_repository():
+                return "fixed-origin"
+
+            @staticmethod
+            def _remote_main_sha():
+                return current_main
+
+            @staticmethod
+            def _git(args, *, allow_failure=False):
+                if args == ["status", "--porcelain"]:
+                    return 0, b""
+                if args == ["merge-base", "--is-ancestor", SHA_MAIN, current_main]:
+                    return 0, b""
+                assert allow_failure is True
+                assert args[:2] == ["cat-file", "blob"]
+                sha_and_path = args[2]
+                assert sha_and_path.startswith(f"{SHA_MAIN}:")
+                path = sha_and_path.split(":", 1)[1]
+                assert path in blobs
+                return 0, blobs[path]
+
+        result, receipt = support.SupportCoordinator(RestoreHost()).global_postgresql_restore(
+            SHA_MAIN, SHA_CONNECTION, "12345", "2", cleanup=True,
+        )
+        self.assertEqual(result, 0)
+        self.assertIn('"status":"cleanup_verified"', receipt)
+
+    def test_pinned_backup_engine_rejects_checkout_imports(self):
+        with self.assertRaisesRegex(
+            support.SupportError, "global_postgresql_backup_engine_dependency_invalid"
+        ):
+            support._load_pinned_global_postgresql_backup_engine(
+                b"from app import mutable_checkout_dependency\n", SHA_MAIN,
+            )
+
+    def test_pinned_backup_engine_loads_the_versioned_module_source(self):
+        repository = Path(__file__).resolve().parents[1]
+        source = (repository / "backend" / "app" / "global_postgresql_backup.py").read_bytes()
+        ast.parse(source.decode("utf-8"), feature_version=(3, 10))
+
+        module = support._load_pinned_global_postgresql_backup_engine(source, SHA_MAIN)
+
+        self.assertEqual(module.__pyp_source_sha__, SHA_MAIN)
+        self.assertEqual(module.PINNED_RESTIC_VERSION, "0.20.0")
+        self.assertTrue(callable(module.resolve_latest_validated_global_postgresql_snapshot))
+        database_url, libpq_url = module._database_url_without_password(
+            "postgresql+psycopg://fixture_user:synthetic-only@db.local/testdb?sslmode=require"
+        )
+        self.assertEqual(database_url.password, "synthetic-only")
+        self.assertNotIn("synthetic-only", libpq_url.render_as_string(hide_password=False))
+
+    def test_restore_operation_rejects_ancestor_sha_after_main_advances(self):
+        class RestoreHost:
+            @staticmethod
+            def lock():
+                return contextlib.nullcontext()
+
+            @staticmethod
+            def _assert_host_repository():
+                return "fixed-origin"
+
+            @staticmethod
+            def _remote_main_sha():
+                return "5" * 40
+
+            @staticmethod
+            def _git(args, *, allow_failure=False):
+                assert args == ["status", "--porcelain"]
+                assert allow_failure is False
+                return 0, b""
+
+        with self.assertRaisesRegex(support.SupportError, "support_main_changed"):
+            support.SupportCoordinator(RestoreHost()).global_postgresql_restore(
+                SHA_MAIN, SHA_CONNECTION, "12345", "2", cleanup=False,
+            )
+
+    def test_restore_receipt_parser_rejects_malformed_cleanup_type(self):
+        receipt = {**_valid_restore_receipt(), "cleanup": ["untrusted"]}
+        with self.assertRaisesRegex(support.SupportError, "global_postgresql_restore_receipt_invalid"):
+            support._parse_global_postgresql_restore_receipt(
+                json.dumps(receipt), run_id="12345", attempt="2", support_sha=SHA_MAIN,
+                cleanup=False, result_code=0,
+            )
+
+    def test_restore_receipt_parser_requires_complete_validation_and_cleanup(self):
+        receipt = _valid_restore_receipt()
+        cases = (
+            ("postgres_version", "", False, 0),
+            ("schema_head", "", False, 0),
+            ("error_code", "restore_internal_error", False, 0),
+            ("cleanup", "unverified", False, 1),
+            ("status", "validated", True, 0),
+            ("snapshot_created_at_utc", "not-a-time", False, 0),
+            ("archive_sha256", "private-content", False, 0),
+            ("archive_size_bytes", True, False, 0),
+            ("target_identity", "raw-docker-id", False, 0),
+            ("started_at_utc", "2026-11-29T10:01:00+00:00", False, 0),
+            ("duration_ms", True, False, 0),
+        )
+        for field, value, cleanup_mode, result_code in cases:
+            candidate = {**receipt, field: value}
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(
+                support.SupportError, "global_postgresql_restore_receipt_invalid"
+            ):
+                support._parse_global_postgresql_restore_receipt(
+                    json.dumps(candidate),
+                    run_id="12345",
+                    attempt="2",
+                    support_sha=SHA_MAIN,
+                    cleanup=cleanup_mode,
+                    result_code=result_code,
+                )
+        cleanup_receipt = {
+            **receipt,
+            "status": "cleanup_verified",
+            "snapshot_id": "",
+            "snapshot_created_at_utc": "",
+            "archive_sha256": "",
+            "archive_size_bytes": 0,
+            "postgres_version": "",
+            "schema_head": "",
+        }
+        for cleanup_status, cleanup_value in (
+            ("cleanup_verified", "unverified"),
+            ("cleanup_unverified", "verified"),
+        ):
+            candidate = {**cleanup_receipt, "status": cleanup_status, "cleanup": cleanup_value}
+            with self.subTest(cleanup_status=cleanup_status, cleanup_value=cleanup_value), self.assertRaisesRegex(
+                support.SupportError, "global_postgresql_restore_receipt_invalid"
+            ):
+                support._parse_global_postgresql_restore_receipt(
+                    json.dumps(candidate),
+                    run_id="12345",
+                    attempt="2",
+                    support_sha=SHA_MAIN,
+                    cleanup=True,
+                    result_code=1,
+                )
 
 
 if __name__ == "__main__":

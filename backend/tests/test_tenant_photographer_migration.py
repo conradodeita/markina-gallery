@@ -27,7 +27,9 @@ from tests.test_integration_secrets import secret_keyring  # noqa: F401
 BACKEND = Path(__file__).resolve().parents[1]
 FOUNDATION = "20260929_0069"
 TRANSITION = "20260930_0070"
-CURRENT_SCHEMA = "20261113_0126"
+# Head corrente usado nos cenários de catálogo; as revisões históricas abaixo
+# continuam explicitamente pinadas às versões que estão testando.
+CURRENT_SCHEMA = "20261130_0132"
 POST_TRANSITION_TABLES = frozenset({
     "platform_admin_event", "photographer_signup", "google_drive_connection", "google_drive_oauth_attempt",
     "installation_operator", "platform_owner", "system_monitor_grant",
@@ -42,6 +44,7 @@ POST_TRANSITION_TABLES = frozenset({
     "tenant_credit_wallet", "photographer_credit_package", "photographer_credit_entry",
     "photo_credit_operation", "photo_credit_operation_event",
     "photographer_credit_allocation_event",
+    "global_postgresql_backup_run", "global_postgresql_backup_operation",
 })
 
 
@@ -337,6 +340,67 @@ def test_credit_wallet_existing_tenants_get_owner_exception_and_safe_downgrade_r
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == CURRENT_SCHEMA
 
 
+def test_global_backup_operation_migration_refuses_downgrade_with_data(
+    migration_db, monkeypatch, secret_keyring,  # noqa: F811
+):
+    """0129 não apaga operação nem auditoria em downgrade, mesmo isoladamente."""
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ADMIN_TOTP_SECRET_ENV", "development")
+    url, engine = migration_db
+    migrate(url, "20261031_0093")
+    with engine.begin() as connection:
+        _tenant_id, admin_id, _other_tenant_id = seed_persistent_owner(connection)
+    migrate(url, CURRENT_SCHEMA)
+
+    operation_id = uuid4()
+    with Session(engine) as db:
+        db.add(auth.GlobalPostgreSQLBackupOperation(
+            id=operation_id,
+            actor_admin_id=admin_id,
+            action="prepare_restore",
+            idempotency_key=uuid4(),
+            status="requested",
+        ))
+        db.commit()
+
+    refusal = migrate(url, "20261128_0128", downgrade=True, succeeds=False)
+    assert "Preserve operações e auditorias de backup global" in refusal.stderr
+    with engine.begin() as connection:
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == CURRENT_SCHEMA
+        assert connection.scalar(sa.text(
+            "SELECT id FROM global_postgresql_backup_operation WHERE id=:id"
+        ), {"id": operation_id}) == operation_id
+        connection.execute(sa.text(
+            "DELETE FROM global_postgresql_backup_operation WHERE id=:id"
+        ), {"id": operation_id})
+
+    audit_id = uuid4()
+    with Session(engine) as db:
+        db.add(auth.PlatformAdminEvent(
+            id=audit_id,
+            actor_admin_id=admin_id,
+            object_id=operation_id,
+            tenant_id=None,
+            action="global_backup.operation_requested",
+            result="success",
+            origin="web_console",
+        ))
+        db.commit()
+
+    refusal = migrate(url, "20261128_0128", downgrade=True, succeeds=False)
+    assert "Preserve operações e auditorias de backup global" in refusal.stderr
+    with engine.connect() as connection:
+        inspector = sa.inspect(connection)
+        assert "global_postgresql_backup_operation" in inspector.get_table_names()
+        assert "tenant_id" not in {
+            column["name"] for column in inspector.get_columns("global_postgresql_backup_operation")
+        }
+        assert connection.scalar(sa.text(
+            "SELECT id FROM platform_admin_event WHERE id=:id"
+        ), {"id": audit_id}) == audit_id
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == CURRENT_SCHEMA
+
+
 def test_credit_wallet_ambiguous_owner_aborts_before_any_credit_ddl(migration_db, secret_keyring):  # noqa: F811
     url, engine = migration_db
     migrate(url, "20261031_0093")
@@ -579,6 +643,110 @@ def revision_module():
     return module
 
 
+def global_backup_run_revision_module():
+    path = BACKEND / "migrations/versions/20261127_0127_global_postgresql_backup_runs.py"
+    spec = importlib.util.spec_from_file_location("global_backup_run_0127_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def global_backup_retention_revision_module():
+    path = BACKEND / "migrations/versions/20261128_0128_global_postgresql_backup_retention_state.py"
+    spec = importlib.util.spec_from_file_location("global_backup_retention_0128_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_global_backup_run_downgrade_locks_before_refusing_existing_history(monkeypatch):
+    module = global_backup_run_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    events = []
+    connection.exec_driver_sql.side_effect = lambda sql: events.append(("lock", sql))
+    connection.scalar.side_effect = lambda sql: (events.append(("history", str(sql))) or True)
+    drop_index = Mock()
+    drop_table = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_index", drop_index)
+    monkeypatch.setattr(module.op, "drop_table", drop_table)
+
+    with pytest.raises(RuntimeError, match="Preserve histórico do backup global"):
+        module.downgrade()
+
+    assert events == [
+        ("lock", "LOCK TABLE global_postgresql_backup_run IN ACCESS EXCLUSIVE MODE NOWAIT"),
+        ("history", "SELECT EXISTS (SELECT 1 FROM global_postgresql_backup_run)"),
+    ]
+    drop_index.assert_not_called()
+    drop_table.assert_not_called()
+
+
+def test_global_backup_run_downgrade_lock_failure_aborts_before_history_check(monkeypatch):
+    module = global_backup_run_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    connection.exec_driver_sql.side_effect = RuntimeError("lock unavailable")
+    drop_index = Mock()
+    drop_table = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_index", drop_index)
+    monkeypatch.setattr(module.op, "drop_table", drop_table)
+
+    with pytest.raises(RuntimeError, match="lock unavailable"):
+        module.downgrade()
+
+    connection.scalar.assert_not_called()
+    drop_index.assert_not_called()
+    drop_table.assert_not_called()
+
+
+def test_global_backup_retention_downgrade_locks_before_refusing_retention_history(monkeypatch):
+    module = global_backup_retention_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    events = []
+    connection.exec_driver_sql.side_effect = lambda sql: events.append(("lock", sql))
+    connection.scalar.side_effect = lambda sql: (events.append(("history", str(sql))) or True)
+    drop_constraint = Mock()
+    drop_column = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_constraint", drop_constraint)
+    monkeypatch.setattr(module.op, "drop_column", drop_column)
+
+    with pytest.raises(RuntimeError, match="Preserve estados de retenção do backup global"):
+        module.downgrade()
+
+    assert events[0] == (
+        "lock",
+        "LOCK TABLE global_postgresql_backup_run IN ACCESS EXCLUSIVE MODE NOWAIT",
+    )
+    assert events[1][0] == "history"
+    assert "retention_status != 'unknown'" in events[1][1]
+    drop_constraint.assert_not_called()
+    drop_column.assert_not_called()
+
+
+def test_global_backup_retention_downgrade_lock_failure_aborts_before_history_check(monkeypatch):
+    module = global_backup_retention_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    connection.exec_driver_sql.side_effect = RuntimeError("lock unavailable")
+    drop_constraint = Mock()
+    drop_column = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_constraint", drop_constraint)
+    monkeypatch.setattr(module.op, "drop_column", drop_column)
+
+    with pytest.raises(RuntimeError, match="lock unavailable"):
+        module.downgrade()
+
+    connection.scalar.assert_not_called()
+    drop_constraint.assert_not_called()
+    drop_column.assert_not_called()
+
+
 def test_falha_apos_backfill_reverte_colunas_e_dados(migration_db, monkeypatch):
     _, engine = migration_db
     with engine.begin() as connection:
@@ -747,6 +915,15 @@ def test_limpeza_legado_completo_preserva_administracao(
             MonitorBucket(minute=minute, operation="http.read", latency_bin=100, count=1),
             MonitorActivity(session_id=admin_session.id, last_activity=minute),
         ])
+        backup_receipt = auth.GlobalPostgreSQLBackupRun(
+            scheduled_day=auth.now().date(),
+            status="unknown",
+            started_at=auth.now(),
+            error_code="synthetic_cleanup_receipt",
+        )
+        db.add(backup_receipt)
+        db.flush()
+        backup_receipt_id = backup_receipt.id
         auth.audit(db, "system_monitor.grants_granted", str(records["admin"]), tenant_id=records["owner"])
         db.commit()
         before = homolog_cleanup.inventory(db)
@@ -754,6 +931,12 @@ def test_limpeza_legado_completo_preserva_administracao(
         assert result["preserved"] == before["preserved"]
         assert all(value == 0 for value in result["database"].values())
         assert all(value["files"] == 0 for value in result["media"].values())
+        db.expire_all()
+        preserved_backup_receipt = db.get(auth.GlobalPostgreSQLBackupRun, backup_receipt_id)
+        assert preserved_backup_receipt is not None
+        assert preserved_backup_receipt.status == "unknown"
+        assert preserved_backup_receipt.error_code == "synthetic_cleanup_receipt"
+        assert preserved_backup_receipt.verified is False
         assert db.get(auth.InstallationOperator, records["admin"]).active
         assert db.get(PlatformOwner, 1).admin_user_id == records["admin"]
         assert db.get(auth.ProviderPayment, provider_payment_id) is None

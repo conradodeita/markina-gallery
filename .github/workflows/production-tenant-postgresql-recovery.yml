@@ -1,0 +1,99 @@
+name: Recuperação PostgreSQL seletiva protegida
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation_id:
+        description: UUID da aprovação seletiva registrada no Console
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: production-tenant-postgresql-recovery
+  cancel-in-progress: false
+
+jobs:
+  prepare-tenant-recovery:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Validar a identidade da execução
+        shell: bash
+        env:
+          OPERATION_ID: ${{ inputs.operation_id }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REPOSITORY" == conradodeita/markina-gallery ]]
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$OPERATION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+          [[ "$OPERATION_ID" != 00000000-0000-0000-0000-000000000000 ]]
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Conferir CI da main para o SHA exato
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+      - name: Preparar pacote imutável do launcher
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python scripts/selective_postgresql_bundle.py --sha "$GITHUB_SHA"
+      - name: Executar recuperação seletiva no canal protegido
+        id: selective_execution
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          OPERATION_ID: ${{ inputs.operation_id }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/run-selective-postgresql-handoff.sh execute
+      - name: Confirmar limpeza seletiva
+        id: selective_cleanup
+        if: ${{ always() && steps.selective_execution.outcome != 'skipped' }}
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          OPERATION_ID: ${{ inputs.operation_id }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/run-selective-postgresql-handoff.sh cleanup
+      - name: Registrar recibo seletivo no Console
+        if: ${{ always() && steps.selective_execution.outcome != 'skipped' }}
+        shell: bash
+        env:
+          SELECTIVE_EXECUTION_OUTCOME: ${{ steps.selective_execution.outcome }}
+          SELECTIVE_CLEANUP_OUTCOME: ${{ steps.selective_cleanup.outcome }}
+        run: |
+          set -Eeuo pipefail
+          python scripts/send_selective_postgresql_receipt.py
+      - name: Remover pacote temporário
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rm -f -- "$RUNNER_TEMP/pyp-selective-runtime.tar" "$RUNNER_TEMP/pyp-selective-receipt.json"

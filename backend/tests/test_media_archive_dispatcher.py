@@ -233,6 +233,7 @@ def test_dispatcher_completes_restore_before_new_archive(tmp_path, monkeypatch):
 
 
 def test_general_worker_cycle_calls_the_gated_archive_dispatcher(monkeypatch):
+    import app.global_postgresql_backup_scheduler as global_backup_scheduler
     import app.mercadopago_credit_purchases as credit_purchases
     import app.mercadopago_webhook as payment_webhook
     from app import photographer_signup
@@ -267,6 +268,12 @@ def test_general_worker_cycle_calls_the_gated_archive_dispatcher(monkeypatch):
     monkeypatch.setattr(credit_purchases, "process_next_mercadopago_credit_purchase", lambda: False)
     monkeypatch.setattr(payment_webhook, "process_next_mercadopago_event", lambda: False)
     monkeypatch.setattr(payment_webhook, "reconcile_next_mercadopago_payment", lambda: False)
+    monkeypatch.setattr(
+        global_backup_scheduler, "process_next_global_postgresql_backup_operation", lambda: False
+    )
+    monkeypatch.setattr(
+        global_backup_scheduler, "process_scheduled_global_postgresql_backup", lambda: False
+    )
 
     assert worker.run_cycle() is False
     assert called == ["media_archive"]

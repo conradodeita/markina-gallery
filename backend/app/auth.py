@@ -10,7 +10,7 @@ import hmac
 import os
 import re
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID, uuid4
 
@@ -23,6 +23,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -30,6 +31,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -4368,7 +4370,7 @@ class PlatformAdminEvent(Base):
     __table_args__ = (
         CheckConstraint("result IN ('success','denied')", name="ck_platform_admin_result"),
         CheckConstraint("origin = 'web_console'", name="ck_platform_admin_origin"),
-        CheckConstraint("action IN ('tenant.activate','tenant.suspend','console.access_denied','tenant.status_denied','photographer.totp_revoked','photographer.totp_revoke_denied','tenant.host_ready','tenant.host_activation_denied','media_archive.recovery_pricing_updated','tenant.reopened','tenant.media_deletion_requested','tenant.media_deletion_retry','tenant.profile_reduced','credit.granted','credit.revoked','credit.package_created','credit.package_updated','credit.purchase_reviewed')", name="ck_platform_admin_action"),
+        CheckConstraint("action IN ('tenant.activate','tenant.suspend','console.access_denied','tenant.status_denied','photographer.totp_revoked','photographer.totp_revoke_denied','tenant.host_ready','tenant.host_activation_denied','media_archive.recovery_pricing_updated','tenant.reopened','tenant.media_deletion_requested','tenant.media_deletion_retry','tenant.profile_reduced','credit.granted','credit.revoked','credit.package_created','credit.package_updated','credit.purchase_reviewed','global_backup.operation_requested')", name="ck_platform_admin_action"),
         CheckConstraint(
             "action != 'tenant.profile_reduced' OR (result = 'success' AND tenant_id IS NOT NULL "
             "AND object_id IS NOT NULL AND previous_status IS NOT NULL AND next_status IS NOT NULL "
@@ -5436,3 +5438,153 @@ def revoke_subject_sessions(db: Session, role: str, subject_id: UUID) -> None:
     ):
         session.revoked_at = now()
     audit(db, "session.revoke_all", str(subject_id))
+
+
+class GlobalPostgreSQLBackupRun(Base):
+    """Recibo sanitizado de uma tentativa diária de backup PostgreSQL global."""
+
+    __tablename__ = "global_postgresql_backup_run"
+    __table_args__ = (
+        UniqueConstraint("scheduled_day", name="uq_global_postgresql_backup_run_day"),
+        CheckConstraint(
+            "status IN ('running', 'validated', 'failed', 'unknown')",
+            name="ck_global_postgresql_backup_run_status",
+        ),
+        CheckConstraint(
+            "retention_status IN ('unknown', 'pending', 'complete', 'failed')",
+            name="ck_global_postgresql_backup_run_retention_status",
+        ),
+        CheckConstraint(
+            "dump_size_bytes IS NULL OR dump_size_bytes >= 0",
+            name="ck_global_postgresql_backup_run_dump_size",
+        ),
+        CheckConstraint(
+            "duration_ms IS NULL OR duration_ms >= 0",
+            name="ck_global_postgresql_backup_run_duration",
+        ),
+        CheckConstraint(
+            "status != 'validated' OR "
+            "(verified = true AND snapshot_id IS NOT NULL AND finished_at IS NOT NULL)",
+            name="ck_global_postgresql_backup_run_verified",
+        ),
+        CheckConstraint(
+            "verified = false OR status = 'validated'",
+            name="ck_global_postgresql_backup_run_no_unverified_success",
+        ),
+        Index("ix_global_postgresql_backup_run_status_day", "status", "scheduled_day"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    scheduled_day: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    snapshot_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dump_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    retention_status: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="unknown", server_default="unknown"
+    )
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class GlobalPostgreSQLBackupOperation(Base):
+    """Ledger global das ações manuais da Plataforma, sem escopo de tenant."""
+
+    __tablename__ = "global_postgresql_backup_operation"
+    __table_args__ = (
+        UniqueConstraint(
+            "actor_admin_id", "action", "idempotency_key",
+            name="uq_global_postgresql_backup_operation_idempotency",
+        ),
+        CheckConstraint(
+            "action IN ('create_backup', 'verify_latest', 'prepare_restore')",
+            name="ck_global_postgresql_backup_operation_action",
+        ),
+        CheckConstraint(
+            "status IN ('requested', 'running', 'validated', 'failed', 'unknown', 'unavailable')",
+            name="ck_global_postgresql_backup_operation_status",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code IN ("
+            "'backup_disabled', 'daily_backup_already_completed', 'daily_backup_already_uncertain', "
+            "'daily_backup_unavailable', 'isolated_target_unavailable', 'snapshot_unavailable', "
+            "'github_app_unavailable', 'github_app_auth_failed', 'github_dispatch_rejected', "
+            "'github_dispatch_unknown', "
+            "'configuration_invalid', 'tool_unavailable', 'tool_version_unverified', "
+            "'tool_version_mismatch', 'database_configuration_invalid', "
+            "'database_credentials_permissions_unverified', 'database_configuration_cleanup_failed', "
+            "'backup_execution_failed', 'pg_dump_failed', 'snapshot_create_failed', "
+            "'snapshot_readback_failed', 'backup_receipt_invalid', 'retention_receipt_invalid', "
+            "'retention_forget_unverified', 'retention_inventory_failed', 'retention_inventory_invalid', "
+            "'retention_result_unverified', 'retention_scope_ambiguous', 'retention_target_invalid', "
+            "'retention_target_not_latest', 'retention_target_unverified', "
+            "'restore_callback_conflict', 'restore_callback_receipt_invalid', "
+            "'restore_cleanup_unverified', 'restore_execution_failed', 'restore_result_unknown', "
+            "'restore_snapshot_not_latest', 'operation_failed', "
+            "'operation_interrupted')",
+            name="ck_global_postgresql_backup_operation_error_code",
+        ),
+        CheckConstraint(
+            "(status = 'requested' AND started_at IS NULL AND finished_at IS NULL AND error_code IS NULL) OR "
+            "(status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL AND error_code IS NULL) OR "
+            "(status = 'validated' AND started_at IS NOT NULL AND finished_at IS NOT NULL "
+            "AND backup_run_id IS NOT NULL AND error_code IS NULL) OR "
+            "(status IN ('failed', 'unknown', 'unavailable') AND finished_at IS NOT NULL AND error_code IS NOT NULL)",
+            name="ck_global_postgresql_backup_operation_state_shape",
+        ),
+        CheckConstraint(
+            "(workflow_run_id IS NULL AND workflow_run_attempt IS NULL) OR "
+            "(action = 'prepare_restore' AND workflow_run_id > 0 AND workflow_run_attempt = 1)",
+            name="ck_global_postgresql_backup_operation_workflow_link",
+        ),
+        Index(
+            "ix_global_postgresql_backup_operation_status_created",
+            "status", "created_at",
+        ),
+        Index(
+            "uq_global_postgresql_backup_operation_workflow_run",
+            "workflow_run_id",
+            unique=True,
+        ),
+        CheckConstraint(
+            "(restore_receipt_json IS NULL AND restore_receipt_sha256 IS NULL) OR "
+            "(action = 'prepare_restore' AND restore_receipt_json IS NOT NULL "
+            "AND restore_receipt_sha256 IS NOT NULL AND length(restore_receipt_sha256) = 64 "
+            "AND lower(restore_receipt_sha256) = restore_receipt_sha256)",
+            name="ck_global_postgresql_backup_operation_restore_receipt_pair",
+        ),
+        CheckConstraint(
+            "(selective_tenant_id IS NULL AND selective_snapshot_id IS NULL "
+            "AND selective_workflow_sha IS NULL) OR "
+            "(action = 'prepare_restore' AND selective_tenant_id IS NOT NULL "
+            "AND selective_snapshot_id IS NOT NULL AND length(selective_snapshot_id) = 64 "
+            "AND selective_workflow_sha IS NOT NULL AND length(selective_workflow_sha) = 40)",
+            name="ck_global_postgresql_backup_operation_selective_binding",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admin_user.id", ondelete="RESTRICT"))
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    idempotency_key: Mapped[UUID] = mapped_column(nullable=False)
+    previous_operation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("global_postgresql_backup_operation.id", ondelete="RESTRICT"), nullable=True,
+    )
+    backup_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("global_postgresql_backup_run.id", ondelete="RESTRICT"), nullable=True,
+    )
+    workflow_run_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    workflow_run_attempt: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    selective_tenant_id: Mapped[UUID | None] = mapped_column(nullable=True)
+    selective_snapshot_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    selective_workflow_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    restore_receipt_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    restore_receipt_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
