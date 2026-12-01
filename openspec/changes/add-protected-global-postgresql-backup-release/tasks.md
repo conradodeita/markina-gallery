@@ -74,4 +74,11 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 
 - [x] 10.1 Especificar vínculo entre proposta preparada, resolução independente e runtime revalidado, sem aprovação/instalação implícita. Contrato em design/spec validado antes do código.
 - [x] 10.2 Implementar conferência da saída resolvida e preservar literais privados contra interpolação, com fronteira de resolução explícita e erros sanitizados. Módulo com 49 testes aprovados, incluindo seis roundtrips Compose reais e recusas de drift/perda de configuração.
-- [ ] 10.3 Testar roundtrip com Compose real e fixtures sintéticas, negativas de drift/perda/escopo/imagem, revisar segredos/OpenSpec e registrar evidência; execução operacional permanece separada.
+- [x] 10.3 Testar roundtrip com Compose real e fixtures sintéticas, negativas de drift/perda/escopo/imagem, revisar segredos/OpenSpec e registrar evidência; execução operacional permanece separada. Evidência: compose-model-validation.md; 207 testes/191 subtestes e 21 testes de política locais; CI run 46750355208 aprovado no SHA a2f8a8db981557d305c8626e1c3d4c356fc8a979. PR #471 pronta para revisão; merge e aplicação no servidor não autorizados nesta etapa.
+
+## 11. Prova somente leitura dos modelos B1 no host
+
+- [x] 11.1 Revalidar host/identidades/imagens/saúde dos quatro consumers e vincular a fonte da prova ao SHA main aprovado, mantendo snapshots privados no host. Evidência: host-model-proof-20261201.md; primeira prova com blobs e7ff07f3, repetição com candidata explicitamente identificada após limitação MemorySwap reproduzida.
+- [x] 11.2 Preparar/resolver/conferir propostas dos quatro consumers somente em memória com Compose config, sem instalação/mutação e com revalidação do runtime após resolução. Evidência: host-model-proof-20261201.md; quatro propostas verified/review_required/not_performed, runtime estável.
+  - Primeira prova com main e7ff07f3 recusou MemorySwap; implementar/testar representação exata memswap_limit e repetir a prova sem alterações no host, distinguindo código local da main aprovada.
+- [ ] 11.3 Registrar somente resultados sanitizados, fingerprints e limites; manter bloqueios/instalação/drenagem de 6.4 separados e revisar OpenSpec/segredos.

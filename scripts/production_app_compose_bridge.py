@@ -60,7 +60,7 @@ MODEL_FIELDS = frozenset({
     "environment", "command", "entrypoint", "user", "working_dir", "healthcheck", "labels",
     "volumes", "networks", "expose", "ports", "restart", "stop_grace_period", "stop_signal",
     "read_only", "cap_drop", "cap_add", "security_opt", "privileged", "devices",
-    "mem_limit", "mem_reservation", "cpus", "pids_limit", "init", "tmpfs", "ulimits",
+    "mem_limit", "mem_reservation", "memswap_limit", "cpus", "pids_limit", "init", "tmpfs", "ulimits",
     "dns", "extra_hosts", "logging", "network_mode", "ipc", "pid", "runtime",
     "stdin_open", "tty", "hostname", "domainname", "shm_size", "cgroup",
 })
@@ -166,6 +166,16 @@ def prove_service_model(service: str, model: dict, document: dict, item: dict, i
     return _prove_service_model_fields(service, model, document, item, image)
 
 
+def memory_swap_limit(value, memory: int) -> int:
+    """Normalize total memory+swap per Compose, refusing ambiguous values."""
+    if type(value) not in (int, str):
+        raise BridgeError("semantic_memory_swap_invalid")
+    total = -1 if value == -1 or value == "-1" else byte_count(value)
+    if total > 0 and (memory <= 0 or total < memory):
+        raise BridgeError("semantic_memory_swap_invalid")
+    return total if total else 2 * memory
+
+
 def _prove_service_model_fields(service: str, model: dict, document: dict, item: dict, image: dict) -> str:
     """Comparação pura; cada caller deve impor sua própria guarda de escopo."""
     if not isinstance(model, dict) or set(model) - MODEL_FIELDS:
@@ -262,6 +272,12 @@ def _prove_service_model_fields(service: str, model: dict, document: dict, item:
         if field in {"mem_limit", "mem_reservation", "shm_size"}:
             expected = byte_count(expected)
         _equal(host.get(docker_field, default), expected, field)
+    memory = byte_count(model.get("mem_limit", 0))
+    expected_swap = memory_swap_limit(model.get("memswap_limit", 0), memory)
+    actual_swap = host.get("MemorySwap", 0)
+    if type(actual_swap) is not int or actual_swap < -1:
+        raise BridgeError("semantic_memory_swap_invalid")
+    _equal(actual_swap, expected_swap, "memswap_limit")
     _equal(host.get("NanoCpus", 0), int(decimal.Decimal(str(model.get("cpus", 0))) * 1000000000), "cpus")
     for field, docker_field in (("cap_drop", "CapDrop"), ("cap_add", "CapAdd"),
                                 ("security_opt", "SecurityOpt"), ("dns", "Dns"), ("extra_hosts", "ExtraHosts")):
@@ -314,7 +330,7 @@ def runtime_semantic_identity(item: dict) -> str:
     env.pop("APP_VERSION", None)
     config_fields = ("Cmd", "Entrypoint", "User", "WorkingDir", "Healthcheck", "ExposedPorts",
                      "StopSignal", "StopTimeout", "OpenStdin", "Tty", "Domainname")
-    host_fields = ("RestartPolicy", "Memory", "MemoryReservation", "NanoCpus", "PidsLimit", "Init",
+    host_fields = ("RestartPolicy", "Memory", "MemoryReservation", "MemorySwap", "NanoCpus", "PidsLimit", "Init",
                    "ReadonlyRootfs", "CapDrop", "CapAdd", "SecurityOpt", "Privileged", "Devices", "DeviceRequests",
                    "Runtime", "PidMode", "IpcMode", "NetworkMode", "PortBindings", "Dns", "ExtraHosts", "Ulimits", "Tmpfs", "LogConfig", "ShmSize", "CgroupnsMode")
     mounts = [{k: m.get(k) for k in ("Type", "Name", "Source", "Destination", "RW", "Propagation")}
@@ -349,14 +365,15 @@ def _adoption_document_fields(service: str, item: dict, image: dict, *, project:
         raise BridgeError("adoption_config_field_unsupported")
     scalar = {"Memory": "mem_limit", "MemoryReservation": "mem_reservation", "ReadonlyRootfs": "read_only",
               "Privileged": "privileged", "PidsLimit": "pids_limit", "Init": "init", "PidMode": "pid",
-              "Runtime": "runtime", "IpcMode": "ipc", "ShmSize": "shm_size", "CgroupnsMode": "cgroup"}
+              "Runtime": "runtime", "IpcMode": "ipc", "ShmSize": "shm_size", "CgroupnsMode": "cgroup",
+              "MemorySwap": "memswap_limit"}
     lists = {"CapDrop": "cap_drop", "CapAdd": "cap_add", "SecurityOpt": "security_opt", "Dns": "dns", "ExtraHosts": "extra_hosts"}
     supported = set(scalar) | set(lists) | {"NanoCpus", "RestartPolicy", "LogConfig", "Tmpfs", "Binds", "Mounts", "NetworkMode", "PortBindings"}
     empty_only = {"AutoRemove", "BlkioDeviceReadBps", "BlkioDeviceReadIOps", "BlkioDeviceWriteBps", "BlkioDeviceWriteIOps",
                   "BlkioWeight", "BlkioWeightDevice", "Cgroup", "CgroupParent", "ContainerIDFile", "CpuCount", "CpuPercent",
                   "CpuPeriod", "CpuQuota", "CpuRealtimePeriod", "CpuRealtimeRuntime", "CpuShares", "CpusetCpus", "CpusetMems",
                   "DeviceCgroupRules", "DeviceRequests", "Devices", "DnsOptions", "DnsSearch", "GroupAdd", "IOMaximumBandwidth",
-                  "IOMaximumIOps", "Isolation", "Links", "MemorySwap", "MemorySwappiness", "OomKillDisable", "OomScoreAdj",
+                  "IOMaximumIOps", "Isolation", "Links", "MemorySwappiness", "OomKillDisable", "OomScoreAdj",
                   "PublishAllPorts", "UTSMode", "Ulimits", "UsernsMode", "VolumeDriver", "VolumesFrom", "Sysctls"}
     if set(host) - supported - empty_only - {"ConsoleSize", "MaskedPaths", "ReadonlyPaths"}:
         raise BridgeError("adoption_host_field_unsupported")
