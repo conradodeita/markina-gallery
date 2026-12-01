@@ -33,6 +33,18 @@ Os testes novos foram incluídos no passo de contratos locais B1 existente em ci
 
 Sem alterações frontend, banco, dependências ou conteúdo de shell além dos pins; builds frontend e suites de dados não foram repetidos por não cobrirem a alteração. Revisão de diff/segredos e eventual CI devem usar o SHA candidato exato, sem presumir que a CI da base valida este diff.
 
+## Gate CI da candidata
+
+PR https://github.com/conradodeita/markina-gallery/pull/470, HEAD `d81d303e735ca3a4280b31dd8192daa77a0862fe`, run https://github.com/conradodeita/markina-gallery/actions/runs/46739331845: completed/success, conferido em 01/12/2026 após a retomada da interrupção e mais de 20 minutos do push. Os quatro shards backend, frontend, backend-quality, runtime-images AMD64/ARM64, ci-scope, OpenSpec, Gitleaks e demais checks aplicáveis passaram; operações de produção permaneceram skipped. A candidata foi retirada de draft para revisão. Este registro e a marcação de 9.3 são notas locais posteriores ao CI para não alterar o HEAD aprovado; incorporar no próximo passo autorizado. Merge #470 não foi autorizado nem realizado nesta etapa.
+
+## Integração autorizada da candidata
+
+Em 01/12/2026 o proprietário autorizou o merge da PR #470. Antes da operação, HEAD d81d303e735ca3a4280b31dd8192daa77a0862fe, base 64f58dd6d1f4644c6d44d6932a8b08ad22707f68, PR pronta/MERGEABLE/CLEAN, nenhum check pendente ou com falha. Merge realizado com match-head-commit e sem exclusão da branch: `541525d142675f88e8a3deec2fe08bbfcb5c5533`, mergedAt `2026-12-01T21:04:54Z`. Resultado MERGED e origin/main foram reconfirmados. As notas pós-CI foram preservadas na branch de fechamento, sem alterar a candidata revisada ou descartar arquivos.
+
+O CI pós-merge da main é um gate separado; primeira consulta somente após 20 minutos, seguida de intervalos de cinco minutos se necessário. Não houve aplicação de modelos, alterações de Env/TOTP, Docker/SSH no servidor, migration ou deploy. As tasks locais 9.1–9.3 estão concluídas; 6.4 continua aberta.
+
+Confirmação pós-merge: https://github.com/conradodeita/markina-gallery/actions/runs/46744876194 concluiu completed/success no SHA `541525d142675f88e8a3deec2fe08bbfcb5c5533`, sem jobs pendentes ou com falha. A primeira consulta após 20 minutos retornou queued; em 01/12 às 18:26 BRT o proprietário informou verde e a nova consulta antecipada confirmou o resultado. O intervalo de cinco minutos só foi antecipado por essa informação nova. A integração do preparador está concluída, sem promover qualquer gate de operação no servidor.
+
 ## Limites e continuidade
 
 O preparador não resolve Compose nem escreve modelos privados e não tem CLI operacional. O próximo estágio no host deverá resolver e reprovar o documento, conferir fingerprint atual, revisão humana, identidade/destino privados e autorização antes de qualquer gravação. Drenagem/quiescência, compatibilidade/schema, backup recuperável/custódia e gates B1 continuam abertos. Não usar review_required como aprovação de adoção ou mutação. A decisão do proprietário finite continua obrigatória e não é alterada por este trabalho.
