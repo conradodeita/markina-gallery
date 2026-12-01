@@ -1105,3 +1105,10 @@ Provas focadas: 49 testes de despacho/callback/recibo e 30 de bundle/host/isolad
 ### Preparação do recorte backend/infra para publicação
 
 Integração focal backend: 164 testes passaram, dois skips e duas falhas em fixtures antigas sem selective_tenant_id. Fixtures atualizadas para representar operações globais; módulo afetado passou 16 testes. Seletor de migrations backup: 4 passed, 1 skipped, 19 deselected. Ruff de backend/app e backend/tests passou. Workflow support e política de release passaram, com recusa esperada de publicação API/web para o pacote amplo. Gitleaks 8.24.3 examinou cópia dos paths selecionados: zero achados após excluir somente o manifesto local gerado de fingerprints. Escopo e limites em publication-scope-review.md.
+
+### Correção da CI do candidato 0e7d6961 — 30/11/2026
+
+- Run GitHub Actions `46557424311`: OpenSpec, gitleaks, qualidade backend, frontend e imagens AMD64/ARM64 passaram. Três dos quatro shards backend passaram; shard 2 teve 743 passed, 7 skipped e três falhas em test_tenant_photographer_migration.py. Os agregados falharam por dependência desse shard.
+- Causa: CURRENT_SCHEMA permaneceu 20261128_0129 após as migrations aditivas 0130–0132. Dois cenários migravam para head e esperavam 0129; outro usava ORM atual contra tabela 0129. A constante de catálogo corrente foi atualizada para 20261130_0132; revisões históricas explicitamente fixadas foram preservadas. Nenhuma alteração de comportamento do produto.
+- PostgreSQL local 17.11-alpine descartável, PGDATA tmpfs e fixture sintética própria: os três casos que falharam passaram (3 passed, 21 deselected); os outros dois cenários que usam CURRENT_SCHEMA também passaram (2 passed, 22 deselected). Ruff do módulo e git diff --check passaram. O banco ativo e recursos de terceiros não foram utilizados.
+- A evidência anterior não é declarada verde para o novo SHA. A publicação desta correção exige acompanhar sua própria CI. Task 3.7c permanece aberta, assim como os gates de integração, revisão e autorização operacional.
