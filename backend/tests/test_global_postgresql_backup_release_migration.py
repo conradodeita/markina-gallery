@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
+
 from app import global_postgresql_backup_release_migration as migration
 from app.global_postgresql_backup_release_migration import (
     EXPECTED_START,
