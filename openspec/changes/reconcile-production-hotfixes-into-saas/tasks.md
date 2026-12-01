@@ -3,7 +3,7 @@
 - [x] 1.2 Portar feedback/contagem de upload e regressões existentes. Evidência: validation.md, conjunto frontend com 85 testes aprovados.
 - [x] 2.1 Portar filtros financeiros de API/frontend e regressões, preservando contratos anteriores. Evidência: validation.md, 23 testes backend e conjunto frontend aprovados.
 - [x] 3.1 Validar contratos direcionados e concorrência PostgreSQL quando aplicável; registrar limites/evidência e refatoração proporcional. Evidência: validation.md, 137 testes distintos, build isolado com fontes idênticas e lints aprovados; limites operacionais documentados.
-- [ ] 3.2 Revisar diff/segredos/OpenSpec e publicar PR; conferir CI do SHA exato.
-- [ ] 3.3 Integrar após autorização humana e atualizar a fila de reconciliação; não declarar deploy nem arquivo/sync das changes originais.
+- [x] 3.2 Revisar diff/segredos/OpenSpec e publicar PR; conferir CI do SHA exato. PR #469 pronta para revisão, CI #1597/run 46720017969 aprovado no HEAD 932554253ebde4f196e822c6d2730f2e24f118d0; quatro shards backend, frontend, imagens AMD64/ARM64, lints/OpenSpec/segredos verdes. Registro posterior à CI preservado localmente, sem alterar o HEAD aprovado.
+- [x] 3.3 Integrar após autorização humana e atualizar a fila de reconciliação; não declarar deploy nem arquivo/sync das changes originais. Proprietário autorizou em 01/12/2026; PR #469 integrada em 64f58dd6d1f4644c6d44d6932a8b08ad22707f68. Continuidade de publicação registrada na fila release-reconciliation-queue.md de add-protected-global-postgresql-backup-release; carteira finita e gates operacionais continuam pendentes.
 
 - [x] 3.4 Provar compatibilidade do porte com proprietário em carteira finite, concessão própria e consumo, mantendo a integração use-finite-owner-credits como dependência explícita; não simular que a main já converteu a política. Evidência: validation.md, regressão final aprovada incluindo recusa sem saldo e autoridade global.

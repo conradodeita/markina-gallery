@@ -333,9 +333,14 @@ def adoption_document(service: str, item: dict, image: dict) -> dict:
     """
     if service not in SERVICES or not IMAGE_ID_RE.fullmatch(item.get("Image", "")):
         raise BridgeError("adoption_identity_invalid")
+    return _adoption_document_fields(service, item, image, project=PROJECT)
+
+
+def _adoption_document_fields(service: str, item: dict, image: dict, *, project: str) -> dict:
+    """Pure translation; callers must enforce their own scope/identity guards."""
     config, host = item["Config"], item["HostConfig"]
     labels = config.get("Labels") or {}
-    if labels.get("com.docker.compose.project") != PROJECT or labels.get("com.docker.compose.service") != service:
+    if labels.get("com.docker.compose.project") != project or labels.get("com.docker.compose.service") != service:
         raise BridgeError("adoption_service_invalid")
     known_config = {"AttachStderr", "AttachStdin", "AttachStdout", "Cmd", "Domainname", "Entrypoint", "Env",
                     "ExposedPorts", "Healthcheck", "Hostname", "Image", "Labels", "OpenStdin", "StdinOnce",
@@ -437,7 +442,7 @@ def adoption_document(service: str, item: dict, image: dict) -> dict:
     if host.get("Tmpfs"):
         model["tmpfs"] = [path + (":" + value if value else "") for path, value in sorted(host["Tmpfs"].items())]
     # Pure validation is necessary, but callers must ALSO resolve via Compose.
-    prove_service_model(service, model, document, item, image)
+    _prove_service_model_fields(service, model, document, item, image)
     return document
 
 

@@ -57,3 +57,15 @@
 - [x] 7.4 Revisar evidências, classificar divergências e registrar limites para o executor: imagem publicada, quiescência real, compatibilidade e autorização operacional continuam separados.
 
 Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por semantic_mismatch_environment. Coleta concluída não significa que todos os modelos foram aprovados. Bloqueio e resultados em writer-runtime-inventory-20261201.md; não fechar6.4/3.3a.
+
+## 8. Diagnóstico complementar dos modelos — somente leitura
+
+- [x] 8.1 Delimitar as diferenças de environment dos quatro consumidores por chave/categoria, sem emitir valores/segredos ou normalizar divergências como aprovação. Evidência: writer-model-reconciliation-20261201.md, chaves TOTP/APP_VERSION sem valores.
+- [x] 8.2 Conferir a origem e a forma de resolução dos modelos declarados, preservando runtime, arquivos privados, filas e serviços de terceiros. Evidência: quatro fontes protegidas exatas, validador existente e fingerprints estáveis; diferenças adicionais de labels/cgroup/hostname ainda impedem aprovação.
+- [x] 8.3 Registrar a evidência sanitizada, a continuidade dos hotfixes integrados e os bloqueios/decisões necessários para 6.4; não habilitar mutação nem tratar diagnóstico como prova de quiescência. Evidência: writer-model-reconciliation-20261201.md e release-reconciliation-queue.md; 6.4 continua aberta.
+
+## 9. Preparação local da adoção dos modelos B1
+
+- [x] 9.1 Definir contrato do preparador puro, pins de identidade/configuração, saída sanitizada e separação da futura adoção operacional. Contrato em design/delta spec validado com OpenSpec strict antes do código.
+- [x] 9.2 Reaproveitar a tradução semântica existente com entrada própria B1, preservando TOTP, versão, labels, hostname, cgroup e políticas sem ampliar as guardas públicas API/web. Evidência inicial: suite dirigida com 89 aprovações, incluindo guardas antigas; conclusão da revisão em 9.3.
+- [ ] 9.3 Validar preservação e recusas com fixtures sintéticas, revisar diff/segredos/pins/OpenSpec e registrar limites; manter 6.4 e instalação/resolução no host pendentes.

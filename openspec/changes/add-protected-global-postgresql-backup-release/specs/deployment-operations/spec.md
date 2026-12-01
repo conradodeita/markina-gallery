@@ -77,3 +77,14 @@ O executor SHALL conferir identidades e configuração efetiva dos seis escritor
 #### Scenario: Escritores ou sessão de banco ainda ativos
 - **WHEN** não existe prova de saída graciosa dos seis escritores e de ausência de sessões/transações de escrita incompatíveis com a migration
 - **THEN** o executor MUST NOT aplicar schema nem escalar automaticamente para kill, limpar leases ou declarar quiescência pela ausência de mensagens de erro
+
+### Requirement: Preparação B1 de modelos privados é pura e vinculada ao runtime
+O preparador local SHALL traduzir somente um writer explicitamente identificado por papel/projeto/IDs/fingerprint de configuração, saudável e em execução, preservando a configuração efetiva suportada. O resultado MUST permanecer review_required até resolução Compose, revalidação e autorização operacional próprias. A tradução MUST NOT ampliar as allowlists mutáveis ou as entradas públicas da adoção API/web.
+
+#### Scenario: Preparar worker com configuração histórica divergente
+- **WHEN** o chamador fornece inspect de worker e imagem com identidades e fingerprint esperados
+- **THEN** o modelo privado SHALL preservar TOTP, versão, labels, hostname, cgroup, mounts/redes e políticas traduzíveis do runtime, passar na prova semântica pura e fornecer somente um resumo sanitizado por padrão, sem executar I/O ou instalar modelos
+
+#### Scenario: Identidade, saúde ou configuração divergente
+- **WHEN** papel/projeto/ID/imagem/fingerprint diverge, o serviço não está saudável/em execução ou há campo não suportado
+- **THEN** o preparador SHALL recusar a proposta sem expor configuração privada, retornar sucesso parcial ou alterar os dados de entrada

@@ -69,6 +69,23 @@ Evidência complementar consolidada: 35 testes de acervo/encerramento, seis de m
 
 O novo caso de suspensão confirmada passou também em SQLite (um teste, cinco desmarcados). O PostgreSQL próprio foi encerrado por ID/imagem/label verificados e sua ausência/porta liberada conferidas após o cleanup assíncrono do --rm; nenhuma instância compartilhada foi parada. Resultados de build e testes não afetados foram reutilizados porque só testes e documentação mudaram desde a implementação funcional.
 
+## Gate final da PR — 01/12/2026, 16:19 BRT
+
+- HEAD aprovado: `932554253ebde4f196e822c6d2730f2e24f118d0`.
+- CI #1597, run https://github.com/conradodeita/markina-gallery/actions/runs/46720017969: completed/success. Primeira consulta após 20 minutos, segunda após cinco minutos; sem acompanhamento em tempo real.
+- Quatro shards backend aprovados; frontend, backend-quality, runtime-images AMD64/ARM64, ci-scope, OpenSpec e Gitleaks aprovados. Jobs de release/produção não aplicáveis foram skipped; nenhum deploy foi executado.
+- PR https://github.com/conradodeita/markina-gallery/pull/469 marcada pronta para revisão. Base main continua `39c32662c10211afc3692c1e718a1531a8ea44eb`; GitHub informa MERGEABLE/CLEAN.
+- Resta task 3.3: autorização de merge desta PR e atualização da fila após a integração. A autorização anterior do porte local não foi tratada como autorização de merge/deploy.
+- Este registro e a marcação de 3.2 são evidência documental posterior à CI, preservada localmente sem novo commit/push para manter o HEAD validado. Incorporar esse fechamento documental ao próximo passo autorizado. Nenhum outro arquivo local está alterado.
+
+## Integração autorizada — 01/12/2026
+
+O proprietário autorizou o merge. Imediatamente antes da operação, a PR permanecia OPEN/MERGEABLE/CLEAN, sem draft, HEAD exato `932554253ebde4f196e822c6d2730f2e24f118d0`, base `39c32662c10211afc3692c1e718a1531a8ea44eb` e checks aplicáveis aprovados. Merge via GitHub com match-head-commit, sem apagar branch: `64f58dd6d1f4644c6d44d6932a8b08ad22707f68`, mergedAt `2026-12-01T19:37:38Z`. O resultado MERGED foi consultado e origin/main atualizado por fetch, sem modificar outros checkouts.
+
+As sete tasks desta change estão concluídas. Evidência de encerramento e fila de publicação seguem na próxima branch de continuidade B1; este registro não autoriza deploy, conversão de carteira, execução operacional ou arquivo/sync das changes originais. O CI da main após merge é execução separada e será consultado somente após o intervalo combinado, sem tratá-lo como já aprovado.
+
+Revalidação pós-merge: run https://github.com/conradodeita/markina-gallery/actions/runs/46728460743 concluiu success no SHA main `64f58dd6d1f4644c6d44d6932a8b08ad22707f68`. Primeira consulta às 16:57 BRT, após 20 minutos do merge; segunda após cinco minutos, às 17:03 BRT, confirmou conclusão e nenhum job com falha. Esse CI valida a main integrada; não representa deploy ou autorização operacional B1. Fechamento documental preservado na branch de continuidade, sem reescrever o commit validado.
+
 ## Manutenção proporcional e limites
 
 Removido apenas o lock tardio de conta substituído pelo lock inicial e as mensagens ilimitadas redundantes; testes de upload parcial foram ampliados por cenários em vez de duplicados. Defaults de outros consumidores foram preservados. Sem oportunidade segura para limpeza geral ou refactor financeiro/mídia adicional.

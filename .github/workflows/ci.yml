@@ -271,6 +271,7 @@ jobs:
           scripts/test_selective_postgresql_handoff.py
           scripts/test_global_postgresql_backup_release.py
           scripts/test_global_postgresql_backup_runtime.py
+          scripts/test_global_postgresql_backup_adoption.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'
