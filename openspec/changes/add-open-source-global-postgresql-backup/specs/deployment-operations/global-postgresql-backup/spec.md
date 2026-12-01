@@ -254,6 +254,10 @@ O inventário SHALL registrar instante UTC, SHA e fingerprint; CPU/carga e memó
 - **WHEN** as fontes fixas de host, Docker e PostgreSQL retornam medições válidas
 - **THEN** o resumo lista estados de container, portas publicadas e TCP/UDP sem IP/processo, além de health e `SHOW server_version` do PostgreSQL
 
+#### Scenario: Docker agrupa portas publicadas em intervalos
+- **WHEN** a representação de portas publicada pelo Docker contém intervalos numéricos válidos e de mesma cardinalidade no host e container
+- **THEN** o inventário SHALL incluir cada porta do host uma única vez, sem endereços; limites fora de 1–65535, intervalos invertidos ou cardinalidades diferentes SHALL produzir erro sanitizado
+
 ### Requirement: Vinculação do inventário ao Docker local
 Antes de consultar recursos Docker, o inventário SHALL validar sem expor o endpoint que `default` aponta para `unix:///var/run/docker.sock`. Cada consulta ao daemon SHALL fixar esse socket com `--host`; endpoints remotos MUST ser recusados.
 

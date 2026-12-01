@@ -266,15 +266,17 @@ def _parse_capacity_ports(output: bytes) -> list[int]:
         if not entry or "->" not in entry:
             continue
         local, remote = entry.split("->", 1)
-        if not re.fullmatch(r"[0-9]{1,5}/(?:tcp|udp)", remote):
+        match = re.fullmatch(r"([0-9]{1,5})(?:-([0-9]{1,5}))?/(?:tcp|udp)", remote)
+        host = re.fullmatch(r"([0-9]{1,5})(?:-([0-9]{1,5}))?", local.rsplit(":", 1)[-1])
+        if match is None or host is None:
             raise SupportError("backup_capacity_port_inventory_invalid")
-        raw_port = local.rsplit(":", 1)[-1]
-        if not raw_port.isdigit():
+        host_first, host_last = int(host[1]), int(host[2] or host[1])
+        remote_first, remote_last = int(match[1]), int(match[2] or match[1])
+        if not (1 <= host_first <= host_last <= 65535 and 1 <= remote_first <= remote_last <= 65535):
             raise SupportError("backup_capacity_port_inventory_invalid")
-        port = int(raw_port)
-        if not 1 <= port <= 65535:
+        if host_last - host_first != remote_last - remote_first:
             raise SupportError("backup_capacity_port_inventory_invalid")
-        ports.add(port)
+        ports.update(range(host_first, host_last + 1))
     return sorted(ports)
 
 
