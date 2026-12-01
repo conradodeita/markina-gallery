@@ -55,3 +55,10 @@ Cada imagem SHALL comprovar Image ID SHA-256, plataforma linux/arm64, revision i
 #### Scenario: Imagem de outra revisão ou papel
 - **WHEN** imagem, plataforma ou labels divergem, estão ausentes ou são ambíguos
 - **THEN** a preparação SHALL falhar antes de salvar o bundle
+
+### Requirement: Importação não substitui a prova de identidade do bundle
+Antes de parar escritores ou aplicar schema, o executor SHALL verificar que cada imagem importada corresponde ao Image ID do bundle aprovado, plataforma linux/arm64 e labels do SHA e papel esperados. Um resultado textual de docker load ou tag não constitui essa prova. A verificação SHALL ocorrer sob o lock operacional do executor e usar o recibo verificado do bundle, não IDs livres enviados pelo usuário.
+
+#### Scenario: Imagem importada difere da imagem aprovada
+- **WHEN** qualquer um dos quatro targets está ausente, duplicado, tem Image ID diferente ou metadados incompatíveis
+- **THEN** a verificação SHALL recusar a sequência antes de parar escritores, aplicar migrations ou publicar serviços, sem remover imagens para compensar

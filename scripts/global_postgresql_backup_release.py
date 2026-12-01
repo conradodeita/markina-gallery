@@ -115,6 +115,38 @@ def verify_built_image(metadata: object, *, target_sha: str, target: str) -> str
     return image_id
 
 
+def verify_imported_bundle_images(
+    receipt: ReleaseBundleReceipt, inspections: object,
+) -> tuple[tuple[str, str], ...]:
+    """Gate puro; o adapter deve fornecer recibo verificado e inspect sob lock."""
+    if (not isinstance(receipt, ReleaseBundleReceipt)
+            or not isinstance(receipt.target_sha, str) or not SHA40.fullmatch(receipt.target_sha)
+            or type(receipt.run_id) is not int or receipt.run_id < 1
+            or any(not isinstance(value, str) or not HEX64.fullmatch(value) for value in (
+                receipt.source_manifest_sha256, receipt.archive_sha256, receipt.bundle_sha256,
+            ))
+            or type(receipt.archive_size) is not int or receipt.archive_size < 1
+            or not isinstance(receipt.image_ids, tuple)
+            or len(receipt.image_ids) != len(BUNDLE_TARGETS)
+            or not isinstance(inspections, dict) or set(inspections) != set(BUNDLE_TARGETS)):
+        raise ReleaseScopeError("release_imported_image_evidence_invalid")
+    images: dict[str, str] = {}
+    for item in receipt.image_ids:
+        if (not isinstance(item, tuple) or len(item) != 2
+                or not isinstance(item[0], str) or item[0] not in BUNDLE_TARGETS
+                or item[0] in images or not isinstance(item[1], str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", item[1])):
+            raise ReleaseScopeError("release_imported_image_evidence_invalid")
+        images[item[0]] = item[1]
+    if set(images) != set(BUNDLE_TARGETS) or len(set(images.values())) != len(BUNDLE_TARGETS):
+        raise ReleaseScopeError("release_imported_image_evidence_invalid")
+    for target in BUNDLE_TARGETS:
+        observed = verify_built_image(inspections[target], target_sha=receipt.target_sha, target=target)
+        if observed != images[target]:
+            raise ReleaseScopeError("release_imported_image_id_mismatch")
+    return tuple(sorted(images.items()))
+
+
 def _git(root: Path, *args: str) -> str:
     try:
         result = subprocess.run(
@@ -591,6 +623,13 @@ def main(argv: list[str] | None = None) -> int:
     verify_bundle_parser.add_argument("--target-sha", required=True)
     verify_bundle_parser.add_argument("--run-id", required=True, type=int)
     verify_bundle_parser.add_argument("--source-manifest-sha256", required=True)
+    imported_parser = subparsers.add_parser("verify-imported-images", allow_abbrev=False)
+    imported_parser.add_argument("--bundle", required=True, type=Path)
+    imported_parser.add_argument("--bundle-sha256", required=True)
+    imported_parser.add_argument("--target-sha", required=True)
+    imported_parser.add_argument("--run-id", required=True, type=int)
+    imported_parser.add_argument("--source-manifest-sha256", required=True)
+    imported_parser.add_argument("--inspections", required=True, type=Path)
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
     default_allowlist = root / "openspec/changes/add-protected-global-postgresql-backup-release/path-allowlists.md"
@@ -635,12 +674,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f"global_backup_bundle_sha256={digest}")
             print(f"global_backup_bundle_size={args.output.stat().st_size}")
             return 0
-        if args.operation == "verify-bundle":
+        if args.operation in {"verify-bundle", "verify-imported-images"}:
             receipt = verify_release_bundle(
                 args.bundle, expected_sha=args.target_sha, run_id=args.run_id,
                 source_manifest_sha256=args.source_manifest_sha256,
                 expected_bundle_sha256=args.bundle_sha256,
             )
+            if args.operation == "verify-imported-images":
+                with args.inspections.open("rb") as source:
+                    raw = source.read(1024 * 1024 + 1)
+                if len(raw) > 1024 * 1024:
+                    raise ReleaseScopeError("release_imported_image_evidence_invalid")
+                images = verify_imported_bundle_images(
+                    receipt, json.loads(raw, object_pairs_hook=_bundle_json),
+                )
+                print(f"release_imported_images_verified={len(images)}")
+                return 0
             print(f"global_backup_bundle_sha256={receipt.bundle_sha256}")
             print(f"global_backup_bundle_targets={len(receipt.image_ids)}")
             for target, image_id in receipt.image_ids:
@@ -674,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"release_manifest_sha256={digest}")
         return 0
-    except (OSError, json.JSONDecodeError, ReleaseGateError, ReleaseScopeError):
+    except (OSError, UnicodeError, json.JSONDecodeError, ReleaseGateError, ReleaseScopeError):
         print("global_postgresql_backup_release_evidence_invalid", file=sys.stderr)
         return 1
 
