@@ -2029,6 +2029,19 @@ def capacity_snapshot() -> dict:
 
 
 class BackupCapacityInventoryTests(unittest.TestCase):
+    def test_published_port_ranges_expand_without_exposing_addresses(self):
+        self.assertEqual(support._parse_capacity_ports(
+            b"0.0.0.0:20000-20002->10000-10002/tcp, :::20000-20002->10000-10002/tcp\n"
+            b"127.0.0.1:5353->53/udp, 8000-8005/tcp\n"),
+            [5353, 20000, 20001, 20002])
+        for value in (b"*:0-2->1-3/tcp", b"*:65534-65536->1-3/tcp",
+                      b"*:80-79->1-2/tcp", b"*:80-82->1-2/tcp",
+                      b"*:80->0/tcp", b"*:80->70000/tcp"):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                support.SupportError, "backup_capacity_port_inventory_invalid"
+            ):
+                support._parse_capacity_ports(value)
+
     def test_parsers_return_only_aggregated_measurements(self):
         self.assertEqual(support._parse_capacity_meminfo(
             b"MemTotal: 16384 kB\nMemAvailable: 8192 kB\n"),
