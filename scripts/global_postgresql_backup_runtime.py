@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
 from decimal import InvalidOperation
@@ -113,4 +115,62 @@ def prepare_writer_model_adoption(
         "container_id": expected_container_id, "image_id": expected_image_id,
         "runtime_sha256": runtime_hash, "model_sha256": bridge.digest(document),
         "semantic_sha256": semantic_hash, "compose_resolution": "pending", "installation": "not_performed",
+    })
+
+
+def resolve_writer_model_adoption(
+    prepared: PreparedWriterModel, item: dict, image: dict, *,
+    resolve_compose: Callable[[str], dict],
+) -> PreparedWriterModel:
+    """Verify an independent resolver result, never install or approve it."""
+    if not isinstance(prepared, PreparedWriterModel) or not callable(resolve_compose):
+        raise bridge.BridgeError("b1_writer_resolution_context_invalid")
+    summary = prepared.summary
+
+    def revalidate():
+        try:
+            current = prepare_writer_model_adoption(
+                summary["service"], item, image, expected_container_id=summary["container_id"],
+                expected_image_id=summary["image_id"], expected_project=summary["project"],
+                expected_runtime_sha256=summary["runtime_sha256"],
+            )
+            if (current.private_document != prepared.private_document
+                    or current.summary != summary):
+                raise bridge.BridgeError("b1_writer_resolution_proposal_changed")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise bridge.BridgeError("b1_writer_resolution_context_invalid") from None
+
+    revalidate()
+    try:
+        resolved = resolve_compose(json.dumps(bridge._escape_compose(prepared.private_document), sort_keys=True))
+    except Exception:  # noqa: BLE001 - external resolver errors may contain private stderr/configuration
+        raise bridge.BridgeError("b1_writer_compose_resolution_failed") from None
+    resolved = bridge._decode_compose_literals(resolved)
+    revalidate()
+    service = summary["service"]
+    if (not isinstance(resolved, dict) or set(resolved) - {"name", "services", "networks", "volumes"}
+            or not isinstance(resolved.get("services"), dict)
+            or set(resolved["services"]) != {service}
+            or not isinstance(resolved["services"][service], dict)
+            or resolved["services"][service].get("image") != summary["image_id"]):
+        raise bridge.BridgeError("b1_writer_resolved_scope_invalid")
+    source = prepared.private_document
+    networks = deepcopy(resolved.get("networks", {}))
+    if isinstance(networks, dict):
+        for network in networks.values():
+            if isinstance(network, dict) and network.get("ipam") == {}:
+                network.pop("ipam")  # Compose emits an empty allocation block for external networks.
+    if networks != source.get("networks", {}) or resolved.get("volumes", {}) != source.get("volumes", {}):
+        raise bridge.BridgeError("b1_writer_resolved_resources_changed")
+    try:
+        semantic = prove_writer_model(
+            service, resolved, item, image, expected_container_id=summary["container_id"],
+            expected_image_id=summary["image_id"], expected_project=summary["project"],
+        )
+        resolved_hash = bridge.digest(resolved)
+    except (KeyError, TypeError, ValueError, AttributeError, InvalidOperation):
+        raise bridge.BridgeError("b1_writer_resolved_model_invalid") from None
+    return PreparedWriterModel(deepcopy(resolved), {
+        **summary, "compose_resolution": "verified", "resolved_model_sha256": resolved_hash,
+        "semantic_sha256": semantic,
     })

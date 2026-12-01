@@ -1,5 +1,7 @@
 """Contratos sintéticos do preparador puro B1; nenhum host ou segredo real."""
 import json
+import os
+import subprocess
 from copy import deepcopy
 
 import pytest
@@ -9,6 +11,7 @@ from scripts.global_postgresql_backup_runtime import (
     WRITERS,
     prepare_writer_model_adoption,
     prove_writer_model,
+    resolve_writer_model_adoption,
 )
 from scripts.test_global_postgresql_backup_runtime import writer_fixture
 from scripts.test_production_app_compose_bridge import CONTAINER_ID, IMAGE_ID
@@ -159,3 +162,102 @@ def test_malformed_private_fields_are_refused_with_constant_error(mutation):
     with pytest.raises(bridge.BridgeError, match="b1_writer_adoption_runtime_unsupported") as error:
         prepare_writer_model_adoption("worker", item, image, **context)
     assert SECRET not in str(error.value)
+
+
+def prepared_fixture():
+    item, image, context = fixture()
+    prepared = prepare_writer_model_adoption("worker", item, image, **context)
+    return prepared, item, image
+
+
+def test_resolution_keeps_approval_separate_and_rejects_mutation_of_output_copy():
+    prepared, item, image = prepared_fixture()
+    result = resolve_writer_model_adoption(prepared, item, image, resolve_compose=json.loads)
+    assert result.summary["compose_resolution"] == "verified"
+    assert result.summary["status"] == "review_required"
+    assert result.summary["installation"] == "not_performed"
+    assert prepared.summary["compose_resolution"] == "pending"
+    assert SECRET not in repr(result) and SECRET not in json.dumps(result.summary)
+    doc = result.private_document
+    doc["services"]["worker"]["environment"].clear()
+    assert result.private_document["services"]["worker"]["environment"]["ADMIN_TOTP_KEYS"] == SECRET
+
+
+@pytest.mark.parametrize("boundary", ["before", "during"])
+def test_runtime_drift_is_refused_before_and_after_resolution(boundary):
+    prepared, item, image = prepared_fixture()
+    calls = []
+
+    def resolve(payload):
+        calls.append(True)
+        item["HostConfig"]["CgroupnsMode"] = "private"
+        return json.loads(payload)
+
+    if boundary == "before":
+        item["HostConfig"]["CgroupnsMode"] = "private"
+    with pytest.raises(bridge.BridgeError, match="b1_writer_adoption_runtime_changed"):
+        resolve_writer_model_adoption(prepared, item, image, resolve_compose=resolve)
+    assert bool(calls) == (boundary == "during")
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda doc: doc["services"].update(db={"image": IMAGE_ID}),
+    lambda doc: doc["services"]["worker"].update(image="synthetic-mutable-tag:latest"),
+    lambda doc: doc.update(include=[SECRET]),
+    lambda doc: doc["services"]["worker"]["environment"].pop("ADMIN_TOTP_KEYS"),
+    lambda doc: doc["services"]["worker"].update(cgroup="private"),
+    lambda doc: doc["services"]["worker"].update(hostname="unrelated-hostname"),
+    lambda doc: doc["services"]["worker"].update(volumes=[]),
+    lambda doc: doc.update(name="markina-gallery-other"),
+    lambda doc: doc["networks"].update(unrelated={"name": "other-project", "external": True}),
+    lambda doc: next(iter(doc["volumes"].values())).update(external=False),
+])
+def test_resolver_cannot_expand_scope_or_lose_private_configuration(mutation):
+    prepared, item, image = prepared_fixture()
+
+    def resolve(payload):
+        doc = json.loads(payload)
+        mutation(doc)
+        return doc
+
+    with pytest.raises(bridge.BridgeError) as error:
+        resolve_writer_model_adoption(prepared, item, image, resolve_compose=resolve)
+    assert SECRET not in str(error.value)
+
+
+def test_resolver_failure_never_exposes_its_stderr_or_payload():
+    prepared, item, image = prepared_fixture()
+
+    def resolve(_payload):
+        raise RuntimeError(SECRET)
+
+    with pytest.raises(bridge.BridgeError, match="b1_writer_compose_resolution_failed") as error:
+        resolve_writer_model_adoption(prepared, item, image, resolve_compose=resolve)
+    assert SECRET not in str(error.value) and error.value.__suppress_context__
+
+
+@pytest.mark.skipif(os.environ.get("PYP_RUN_B1_COMPOSE_CONFIG") != "1", reason="Compose config local explícito")
+@pytest.mark.parametrize("service", sorted(WRITERS))
+def test_real_compose_config_roundtrip_preserves_private_literals_without_resources(service, tmp_path):
+    item, image, context = fixture(service)
+    literal = "synthetic-$UNDEFINED_PYP_VALUE-${UNDEFINED_PYP_VALUE:-replacement}-$$"
+    item["Config"]["Env"].append("SYNTHETIC_LITERAL=" + literal)
+    item["Config"]["Labels"]["synthetic.literal"] = literal
+    context["expected_runtime_sha256"] = bridge.adoption_runtime_binding({service: item})[service]["configuration"]
+    prepared = prepare_writer_model_adoption(service, item, image, **context)
+
+    def resolve(payload):
+        process = subprocess.run([
+            "docker", "compose", "--env-file", os.devnull,
+            "--project-directory", str(tmp_path), "--project-name", context["expected_project"],
+            "--file", "-", "config", "--format", "json",
+        ], input=payload, text=True, encoding="utf-8", capture_output=True, timeout=30, check=False)
+        assert process.returncode == 0, "Compose rejeitou fixture sintética; sem emissão de payload/stderr"
+        return json.loads(process.stdout)
+
+    resolved = resolve_writer_model_adoption(prepared, item, image, resolve_compose=resolve)
+    model = resolved.private_document["services"][service]
+    assert model["environment"]["SYNTHETIC_LITERAL"] == literal
+    assert model["labels"]["synthetic.literal"] == literal
+    assert resolved.summary["compose_resolution"] == "verified"
+    assert resolved.summary["installation"] == "not_performed"
