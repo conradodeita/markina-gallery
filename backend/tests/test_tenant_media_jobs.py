@@ -4,7 +4,8 @@
 import pytest
 from fastapi import HTTPException
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from app import media, worker
@@ -114,7 +115,7 @@ def test_derivados_e_ajustes_mesma_sequencia_preservam_marca_paths_e_retry_B(cli
     assert service.adjusted_path(client_db, rows[1]["photo"].id, tenant_id=rows[0]["tenant"].id) is None
 
 
-def test_suspensao_durante_render_nao_publica_A_e_worker_avanca_B(client_db, jobs, monkeypatch):
+def test_suspensao_concorrente_serializa_com_render_e_worker_avanca_B(client_db, jobs, monkeypatch):
     if client_db.bind.dialect.name != "postgresql":
         pytest.skip("Corrida entre transações exige PostgreSQL; SQLite admite um único escritor.")
     rows, factory = jobs
@@ -127,15 +128,45 @@ def test_suspensao_durante_render_nao_publica_A_e_worker_avanca_B(client_db, job
         result = original(image, fp, *args, **kwargs)
         if not switched and str(fp).endswith(".tmp"):
             switched = True
-            suspend(factory, first["tenant"].id)
+            # A suspensão não pode confirmar dentro da transação já admitida.
+            # Limitar a espera torna regressão de concorrência diagnosticável.
+            with factory() as suspension, pytest.raises(OperationalError) as blocked:
+                suspension.execute(text("SET LOCAL lock_timeout='250ms'"))
+                suspension.get(Tenant, first["tenant"].id).status = "suspended"
+                suspension.commit()
+            assert blocked.value.orig.sqlstate == "55P03"
         return result
 
     monkeypatch.setattr(Image.Image, "save", saving)
-    with pytest.raises(HTTPException):
+    assert len(generate(client_db, first)) == 3
+    assert switched
+    suspend(factory, first["tenant"].id)
+    client_db.expire_all()
+    with pytest.raises(HTTPException) as denied:
         generate(client_db, first)
+    assert denied.value.status_code == 403
+    assert client_db.scalar(select(func.count()).select_from(MediaDerivative).where(
+        MediaDerivative.tenant_id == first["tenant"].id)) == 3
+    client_db.rollback()
+    assert worker.process_next_media_job()
+    client_db.refresh(second["job"])
+    assert second["job"].status == "completed"
+    client_db.refresh(first["job"])
+    assert first["job"].status == "completed"
+
+
+def test_suspensao_confirmada_antes_do_render_nao_publica_A_e_worker_avanca_B(client_db, jobs):
+    rows, factory = jobs
+    first, second = rows
+    suspend(factory, first["tenant"].id)
+    client_db.expire_all()
+    with pytest.raises(HTTPException) as denied:
+        generate(client_db, first)
+    assert denied.value.status_code == 403
     assert not list((media.derivatives_root() / "tenants" / str(first["tenant"].id)).rglob("*.jpg"))
     assert client_db.scalar(select(func.count()).select_from(MediaDerivative).where(
         MediaDerivative.tenant_id == first["tenant"].id)) == 0
+    client_db.rollback()
     assert worker.process_next_media_job()
     client_db.refresh(second["job"])
     assert second["job"].status == "completed"

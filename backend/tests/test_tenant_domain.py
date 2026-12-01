@@ -4,7 +4,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from app import main, media, notification_delivery, worker
@@ -99,7 +100,7 @@ def test_revalidacao_de_commit_nao_publica_mudanca(tenant_db):
     assert not photo.available
 
 
-def test_revogacao_durante_render_nao_publica_arquivo(tenant_db, monkeypatch, tmp_path):
+def test_suspensao_serializa_com_render_e_impede_nova_geracao(tenant_db, monkeypatch, tmp_path):
     if tenant_db.bind.dialect.name != "postgresql":
         pytest.skip("Suspensão concorrente ao render exige PostgreSQL")
     tenant, _, photo, job = assets(tenant_db)
@@ -110,20 +111,32 @@ def test_revogacao_durante_render_nao_publica_arquivo(tenant_db, monkeypatch, tm
     monkeypatch.setenv("MEDIA_DERIVATIVES_ROOT", str(output))
     factory = sessionmaker(bind=tenant_db.bind)
 
-    def revoked(image, _settings):
-        with factory() as peer:
+    def concurrent_suspension(image, _settings):
+        with factory() as peer, pytest.raises(OperationalError) as blocked:
+            peer.execute(text("SET LOCAL lock_timeout='250ms'"))
             peer.get(Tenant, tenant.id).status = "suspended"
             peer.commit()
+        assert blocked.value.orig.sqlstate == "55P03"
         return image
 
-    monkeypatch.setattr(media, "watermark", revoked)
+    monkeypatch.setattr(media, "watermark", concurrent_suspension)
+    assert len(media.generate_derivatives(
+        tenant_db, photo, job, variants={"client_preview"},
+    )) == 1
+    completed_files = {path.relative_to(output): path.read_bytes() for path in output.rglob("*.jpg")}
+    assert len(completed_files) == 1
+    with factory() as peer:
+        peer.get(Tenant, tenant.id).status = "suspended"
+        peer.commit()
+    tenant_db.expire_all()
     with pytest.raises(HTTPException) as exc:
         media.generate_derivatives(tenant_db, photo, job, variants={"client_preview"})
     assert exc.value.status_code == 403
     tenant_db.rollback()
     tenant_db.expire_all()
-    assert not photo.available and job.status == "queued" and job.attempts == 0
-    assert not list(output.rglob("*.jpg")) and not list(output.rglob("*.tmp"))
+    assert job.status == "completed"
+    assert {path.relative_to(output): path.read_bytes() for path in output.rglob("*.jpg")} == completed_files
+    assert not list(output.rglob("*.tmp"))
 
 
 def test_revogacao_apos_claim_preserva_lease(tenant_db):

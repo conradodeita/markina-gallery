@@ -4,6 +4,9 @@ O candidato SHALL preservar os contratos de upload e filtros financeiros descrit
 #### Scenario: Upload concorrente e resumo parcial
 - **WHEN** uploads concorrem com processamento e um arquivo ou fechamento falha
 - **THEN** o candidato SHALL manter autorização/isolamento, ordem de locks aprovada e contagem somente de envios confirmados, sem esconder pendências nem reenviar fotos automaticamente
+#### Scenario: Suspensão concorrente com geração
+- **WHEN** suspensão e geração disputam o lock da mesma conta
+- **THEN** as transações SHALL ser serializadas: suspensão já confirmada impede geração, enquanto a suspensão concorrente aguarda a transação de geração já admitida; novas gerações após suspensão confirmada SHALL ser recusadas e outra conta ativa SHALL continuar progredindo
 #### Scenario: Consulta de seleções e meios de pagamento
 - **WHEN** o operador filtra seleções abertas ou provedor/meio
 - **THEN** o candidato SHALL preservar segregação de Tenant, seleções sem pedidos, limpeza do meio na UI e filtros equivalentes na listagem/CSV, sem alterar estados financeiros

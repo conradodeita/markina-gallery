@@ -53,6 +53,22 @@ Reteste local do módulo afetado: três testes aprovados em 7,20 s. Nenhum arqui
 
 Após mais de 50 minutos de suíte, shards backend 0/1 continuavam em execução, enquanto 2/3 tinham passado; a base verde concluiu todos em aproximadamente 14–19 minutos. A API de logs retornou 404 para o job ativo, impedindo localizar o último teste por esse canal. O envio da correção já validada substitui a execução anterior pela regra de concorrência existente; examinar os logs encerrados dessa execução para delimitar a demora, sem presumir sucesso, cancelar recursos de produção ou alterar timeouts/gates.
 
+## Regressão PostgreSQL da suspensão durante render
+
+Os logs encerrados mostram shard 0 sem nova linha de progresso após 77% e shard 1 após 79%; isso delimita a investigação, mas não identifica sozinho o último teste executado. A lista de coleta do artifact do shard 2 e o mesmo perfil/algoritmo de partição foram usados para localizar os módulos candidatos, sem executar novamente a suíte inteira.
+
+No Docker Desktop local verificado (`desktop-linux`, Linux), PostgreSQL 17.11 foi criado exclusivamente para o ensaio, com imagem fixada, label própria, PGDATA tmpfs, senha sintética e porta loopback 15470 previamente conferida livre. A primeira instância própria com porta aleatória foi encerrada por ID/imagem/label verificados, pois a fixture existente exige 15470 e nome de banco sintético exato. Nenhum recurso de terceiro foi alterado. Somente esse PostgreSQL recebeu limites de statement 8 s/lock 1,5 s para diagnosticar espera; esses parâmetros não foram aplicados a runtime ou CI.
+
+A regressão antiga `test_suspensao_durante_render_nao_publica_A_e_worker_avanca_B` falhou de forma controlada em 6,89 s com SQLSTATE 55P03: o callback síncrono de Image.save tentava confirmar uma segunda transação de suspensão enquanto generate_derivatives já mantinha o lock da conta. O teste aguardava a transação que ele próprio impedia de progredir. O conjunto acervo/mídia/encerramento teve 39 aprovações e somente essa falha, em 115,10 s.
+
+Sem remover o lock ou mudar código de produto, a prova foi alinhada à serialização explicitada no design: conflito concorrente real com espera limitada e SQLSTATE conferido, suspensão após término e recusa de nova geração; caso separado garante suspensão confirmada antes da geração, ausência de derivados de A e progresso de B. Os dois cenários passaram em PostgreSQL; o módulo completo atualizado passou em seis testes, 26,53 s. Ruff, OpenSpec strict e diff-check passaram. Os demais módulos suspeitos continuam sob investigação dirigida; não presumir que esse achado explique sozinho ambos os shards.
+
+O segundo bloqueio foi reproduzido em `test_tenant_domain.py::test_revogacao_durante_render_nao_publica_arquivo`, no callback de watermark, com o mesmo UPDATE concorrente síncrono e SQLSTATE 55P03. O conjunto de seis módulos suspeitos teve 47 aprovações e somente essa falha em 144,95 s. A prova foi ajustada para verificar o conflito durante watermark, término da transação admitida, suspensão confirmada e recusa posterior sem criar/substituir arquivos. O módulo completo atualizado passou em sete testes PostgreSQL em 19,71 s. A regressão de revalidação de commit e a de revogação após claim facial permanecem inalteradas e passaram.
+
+Evidência complementar consolidada: 35 testes de acervo/encerramento, seis de mídia e 48 dos outros módulos suspeitos (incluindo os sete finais de domínio) aprovados, sem contar tentativas falhas nem repetições. Somados aos 140 anteriores, são 229 testes distintos com aprovação local aplicável ao código atual. As duas esperas foram delimitadas e reproduzidas em PostgreSQL; não foram resolvidas com skips, aumento de limites ou retirada de locks. A nova execução de CI deve confirmar o conjunto integrado.
+
+O novo caso de suspensão confirmada passou também em SQLite (um teste, cinco desmarcados). O PostgreSQL próprio foi encerrado por ID/imagem/label verificados e sua ausência/porta liberada conferidas após o cleanup assíncrono do --rm; nenhuma instância compartilhada foi parada. Resultados de build e testes não afetados foram reutilizados porque só testes e documentação mudaram desde a implementação funcional.
+
 ## Manutenção proporcional e limites
 
 Removido apenas o lock tardio de conta substituído pelo lock inicial e as mensagens ilimitadas redundantes; testes de upload parcial foram ampliados por cenários em vez de duplicados. Defaults de outros consumidores foram preservados. Sem oportunidade segura para limpeza geral ou refactor financeiro/mídia adicional.
