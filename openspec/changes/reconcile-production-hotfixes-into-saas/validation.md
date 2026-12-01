@@ -1,0 +1,52 @@
+# Validação do porte — 01/12/2026
+
+## Escopo e proveniência
+
+- Worktree isolada `D:/pyp-hotfix-reconciliation-20261201`, branch `codex/reconcile-production-hotfixes-20261201`, base `39c32662c10211afc3692c1e718a1531a8ea44eb`.
+- A base passou no CI #1593, run `46699930917`. Esse resultado não valida o diff desta candidata.
+- Upload: fontes preservadas em `C:/codex-data/worktrees/hotfix-upload-owner-20261130`, commits funcionais `0813dd4e`, `6722d311`, `6a98eb74`, `e93c1bb4`. Os patchers antigos foram lidos como evidência: os quatro gates de admissão e a ordem galeria→pasta não estavam integralmente nos arquivos normais da API da fonte. Foram portados semanticamente, sem executar patchers nem usar imagens antigas.
+- Financeiro: delta funcional de `e93c1bb4..6a4907a1` da worktree `C:/codex-data/worktrees/hotfix-sales-financial-filters-20261201`, somente API, interface e regressões financeiras. Não incorporar a branch inteira, cuja base é antiga.
+- As duas changes originais foram copiadas como documentação histórica, preservando seus gates reais e pendências. Não são recibos de publicação desta candidata. Nenhum operador, Dockerfile de hotfix, snapshot de imagem ou patcher operacional foi incluído.
+
+## Contratos revisados
+
+- Admissão mantém proteção de Tenant/encerramento; NO KEY UPDATE é opt-in, default financeiro continua FOR UPDATE. Processamento bloqueia conta antes de galeria/pasta. Cadastro e segunda transação do source bloqueiam galeria antes de pasta e revalidam vínculo; arquivo/recuperação e galeria ativa continuam barrando escrita.
+- Feedback conta somente uploadJpeg resolvido, continua após erro individual e distingue envio sem confirmação de fechamento pendente. Não reenvia nem recupera fotos históricas.
+- Seleções abertas excluem pedidos; provedor/meio excluem seleções. Listagem e CSV compartilham filtros e isolamento; interface limpa/desabilita meio ao escolher seleções.
+- Proprietário finite: teste reaproveitado da frente `D:/pyp-owner-finite-credits`, ampliado para comprovar recusa com saldo zero. Concessão própria idempotente, reserva, débito e autoridade global preservados. O filtro visual unmetered não muda modo da carteira nem cria isenção por papel.
+- A main base ainda contém política legada unmetered. A change `use-finite-owner-credits` continua dependência obrigatória do candidato comercial, sem conversão da carteira real nesta etapa. Trechos históricos de isenção no roadmap não substituem a decisão posterior do proprietário registrada no design desta change.
+- Compose altera somente restart do worker para unless-stopped; preserva target backup-worker e shutdown de ajuste integrado. Nenhuma recriação de serviço executada.
+
+## Evidência local na candidata
+
+Ambiente Python: `C:/codex-data/venvs/pickyourpic-saas-74f613/Scripts/python.exe`. Cada processo de testes de banco usou URL SQLite sintética exclusiva em memória compartilhada, sem dados de clientes. Execuções iniciais que colidiram na fixture SQLite padrão foram interrompidas apenas nos processos próprios e substituídas por estas execuções isoladas; não contam como aprovação.
+
+| Verificação | Resultado |
+| --- | --- |
+| `pytest -q backend/tests/test_upload_media_transaction.py` | 6 passaram; rollback preserva erro original, conta suspensa recusada, admissão e defaults de lock |
+| `pytest -q backend/tests/test_photographer_credits.py -k 'cross_tenant_source or new_photo_registration or retained_source or interrupted_source'` | 2 passaram, 49 desmarcados; isolamento source e cadastro |
+| `pytest -q backend/tests/test_photographer_credits.py -k finite_owner_uses_own_credits_without_losing_global_grant_authority` | 1 passou, 51 desmarcados; execução final inclui recusa por saldo zero |
+| `pytest -q backend/tests/test_photographer_credits.py -k 'upload_route or upload_rechecks_archive_state or cover_upload or unmetered_content_upload'` | 6 passaram, 46 desmarcados em 96,77 s; revalidação após corpo, falha/rename/replay, identidade de conteúdo e capa |
+| `pytest -q backend/tests/test_payment_filter_methods.py backend/tests/test_payment_status_visual_groups.py backend/tests/test_tenant_commerce.py` | 23 passaram em 234,49 s |
+| `PYP_RUN_UPLOAD_LOCK_REGRESSION=1 pytest -q scripts/test_upload_lock_postgres.py` | 14 passaram em 20,46 s; PostgreSQL real sintético, sem rede/portas/volumes persistentes |
+| `npm test -- --run app/admin/credits/credit-upload-status.test.tsx app/admin/galleries/gallery-editor.test.tsx app/admin/payments/redesign.test.tsx` | 85 passaram em três módulos; aviso jsdom de navegação sem falha |
+| `npx tsc --noEmit --incremental false` | Sem erros |
+| ESLint dos sete arquivos frontend afetados | Zero erros; 11 warnings existentes de parâmetros de teste e img |
+| Ruff backend/app e backend/tests | Passou também após ampliação final do teste finite |
+| OpenSpec strict das três changes | Passou após inclusão do cenário finite |
+| Gitleaks 8.24.3 sobre diff staged, com redact | Sem segredos encontrados em aproximadamente 111,6 KB |
+| `git diff --cached --check` | Passou após normalizar apenas linhas finais das duas tasks históricas recém-copiadas |
+
+O ensaio PostgreSQL usa a imagem local fixada `sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f`, container de nome aleatório próprio, network none e PGDATA tmpfs. A limpeza fica restrita ao container criado pelo teste, verificando a imagem. Os cenários SQL comprovam compatibilidade dos locks/FKs, ciclos anteriores, encerramento e replay; não equivalem a um lote de fotos real passando pela API inteira.
+
+## Build e gates pendentes
+
+O node_modules da worktree é uma junction para outra worktree com package-lock idêntico. O build Turbopack recusou resolver dependências fora da raiz; a tentativa Webpack também falhou na resolução das fontes CSS nesse arranjo. Não se alterou configuração do produto para contornar o ambiente. Build em cópia isolada dos arquivos frontend versionados atuais em `D:/pyp-hotfix-build-20261201-r1`, com `npm ci --no-audit --no-fund` do mesmo lockfile e `npm run build`: passou, TypeScript sem erros e 27 páginas estáticas geradas. Todos os arquivos frontend versionados foram comparados por SHA-256 entre fonte e cópia, sem divergências.
+
+Total dos conjuntos locais distintos: 137 testes aprovados (6 mídia + 2 cadastro/isolamento + 1 proprietário finite + 6 source + 23 financeiro + 14 PostgreSQL + 85 frontend). Publicação da PR e CI do SHA exato ainda pendentes. Merge exige autorização própria. Não houve deploy, migration, operação financeira, conversão de carteira ou escrita em produção.
+
+## Manutenção proporcional e limites
+
+Removido apenas o lock tardio de conta substituído pelo lock inicial e as mensagens ilimitadas redundantes; testes de upload parcial foram ampliados por cenários em vez de duplicados. Defaults de outros consumidores foram preservados. Sem oportunidade segura para limpeza geral ou refactor financeiro/mídia adicional.
+
+Não declarar erradicação de deadlocks ou lotes históricos integralmente concluídos. Gates de estabilidade/aceite das changes originais permanecem. A foto histórica receiving e diferença de contagens de lotes não foram alteradas nem investigadas novamente aqui. Validação visual autenticada em produção e conversão finita real não fazem parte deste porte local.

@@ -95,6 +95,32 @@ def payments(db, row):
         created_from=None, created_to=None, cursor=None, limit=20, db=db)
 
 
+def test_filtros_de_selecao_e_meio_preservam_escopo_da_conta(client_db, commerce):
+    for row in commerce:
+        selected(client_db, row)
+    client_db.commit()
+    for index, row in enumerate(commerce):
+        own = main._payment_dashboard_data(
+            client_db, tenant_id=row["tenant"].id, financial_status="open_selections",
+        )
+        assert own["groups"] == []
+        assert [selection["client"]["id"] for selection in own["selections_without_order"]] == [str(row["client"].id)]
+        foreign = main._payment_dashboard_data(
+            client_db, tenant_id=row["tenant"].id, financial_status="open_selections",
+            client_id=commerce[1 - index]["client"].id,
+        )
+        assert foreign["selections_without_order"] == []
+    for row in commerce:
+        reported(client_db, row)
+    for row in commerce:
+        own = main._payment_dashboard_data(
+            client_db, tenant_id=row["tenant"].id, financial_status="reported",
+            payment_provider="pix", payment_method="pix",
+        )
+        assert [group["client"]["id"] for group in own["groups"]] == [str(row["client"].id)]
+        assert own["selections_without_order"] == []
+
+
 def test_mesmo_telefone_compras_pix_destinatarios_e_historico_independentes(client_db, commerce):
     first, second = commerce
     assert first["client"].phone_e164 == second["client"].phone_e164

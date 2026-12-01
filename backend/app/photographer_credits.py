@@ -617,7 +617,7 @@ def reserve_photo_credit(
 ) -> PhotoCreditOperation | None:
     from app.tenant_closure import require_new_work
 
-    require_new_work(db, tenant_id)
+    require_new_work(db, tenant_id, no_key_update=True)
     wallet = _lock_wallet(db, tenant_id)
     if wallet.mode == "unmetered":
         return None

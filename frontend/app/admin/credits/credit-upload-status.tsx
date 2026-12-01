@@ -188,14 +188,15 @@ export function CreditUploadFeedback({ wallet, walletState, items, visible = fal
 }) {
   if (!visible && !items.length) return null;
   const hasPending = items.some((item) => pendingStatuses.includes(item.status));
+  const visibleItems = items.filter((item) => item.status !== "unmetered");
   return <section className="folder-upload-wallet" aria-label="Saldo de créditos durante o envio" aria-live="polite">
     <strong>{wallet?.mode === "unmetered" ? "Carteira ilimitada" : "Carteira de créditos"}</strong>
-    {walletState !== "ready" || !wallet ? <span>{walletState === "failed" ? "Não foi possível consultar o saldo. Cada envio continua sendo autorizado pelo servidor." : "Consultando saldo e reservas…"}</span> : wallet.mode === "unmetered" ? <span>Envios ilimitados na conta do proprietário; nenhum débito finito é aplicado.</span> : <dl>
+    {walletState !== "ready" || !wallet ? <span>{walletState === "failed" ? "Não foi possível consultar o saldo. Cada envio continua sendo autorizado pelo servidor." : "Consultando saldo e reservas…"}</span> : wallet.mode === "unmetered" ? null : <dl>
       <div><dt>Disponíveis</dt><dd>{wallet.available_credits ?? "Indisponível"}</dd></div>
       <div><dt>Reservados</dt><dd>{wallet.reserved_credits}</dd></div>
       <div><dt>Operações pendentes</dt><dd>{wallet.pending_operations}</dd></div>
     </dl>}
-    {items.length ? <ul className="upload-credit-statuses" aria-label="Estado de créditos por arquivo">{items.map((item) => <li key={item.photoId}><span>{item.filename}</span><small>{statusLabel(item.status)}</small></li>)}</ul> : null}
+    {visibleItems.length ? <ul className="upload-credit-statuses" aria-label="Estado de créditos por arquivo">{visibleItems.map((item) => <li key={item.photoId}><span>{item.filename}</span><small>{statusLabel(item.status)}</small></li>)}</ul> : null}
     {hasPending ? <button type="button" className="link-button" onClick={onVerifyPending}>Verificar estado dos créditos</button> : null}
   </section>;
 }

@@ -1961,3 +1961,37 @@ def test_sensitive_payload_schemas_enforce_bounds_and_forbid_extras():
             access_duration_days=7,
             unexpected="must be rejected",
         )
+
+
+def test_finite_owner_uses_own_credits_without_losing_global_grant_authority(client_db):
+    owner_tenant, tenant, owner, _photographer = create_accounts(client_db)
+    client_db.get(TenantCreditWallet, owner_tenant.id).mode = "finite"
+    client_db.flush()
+    own_grant = credits.grant_credits(client_db, owner.id, owner_tenant.id, 1,
+                                      "owner-self-grant", "synthetic")
+    assert credits.grant_credits(client_db, owner.id, owner_tenant.id, 1,
+                                  "owner-self-grant", "synthetic").id == own_grant.id
+    photo = create_photo(client_db, owner_tenant.id)
+    fingerprint = "a" * 64
+    operation = credits.reserve_photo_credit(
+        client_db, owner_tenant.id, photo.id, photo.storage_key, fingerprint,
+    )
+    assert operation is not None and operation.status == "reserved"
+    assert credits.consume_photo_credit(
+        client_db, owner_tenant.id, photo.id, fingerprint,
+    ).delta == -1
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["available_credits"] == 0
+
+    blocked_photo = create_photo(client_db, owner_tenant.id)
+    with pytest.raises(HTTPException) as insufficient:
+        credits.reserve_photo_credit(
+            client_db, owner_tenant.id, blocked_photo.id, blocked_photo.storage_key, "b" * 64,
+        )
+    assert insufficient.value.status_code == 409
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["can_upload_content"] is False
+
+    other_grant = credits.grant_credits(client_db, owner.id, tenant.id, 2,
+                                        "other-tenant-grant", "synthetic")
+    assert other_grant.tenant_id == tenant.id
+    assert credits.wallet_snapshot(client_db, tenant.id)["available_credits"] == 2
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["available_credits"] == 0

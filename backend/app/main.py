@@ -6146,10 +6146,22 @@ def register_folder_photo_asset(
 
     tenant_id = directory_tenant_id(db, request)
     from app.tenant_closure import require_new_work
-    require_new_work(db, tenant_id)
+    require_new_work(db, tenant_id, no_key_update=True)
     admin_session = require_admin(request)
     actor_admin_id = getattr(admin_session, "subject_id", None)
-    folder = db.scalar(select(PhotoFolder).where(PhotoFolder.tenant_id == tenant_id).where(PhotoFolder.id == folder_id).with_for_update())
+    # Mesma ordem do processamento: galeria antes da pasta.
+    parent_id = db.scalar(select(PhotoFolder.parent_gallery_id).where(
+        PhotoFolder.tenant_id == tenant_id, PhotoFolder.id == folder_id,
+    ))
+    if parent_id is None:
+        raise HTTPException(status_code=404, detail="Pasta não encontrada.")
+    db.scalar(select(ParentGallery).where(
+        ParentGallery.tenant_id == tenant_id, ParentGallery.id == parent_id,
+    ).with_for_update(key_share=True))
+    folder = db.scalar(select(PhotoFolder).where(
+        PhotoFolder.tenant_id == tenant_id, PhotoFolder.id == folder_id,
+        PhotoFolder.parent_gallery_id == parent_id,
+    ).with_for_update().execution_options(populate_existing=True))
     if not folder or folder.purpose != "content":
         raise HTTPException(status_code=404, detail="Pasta não encontrada.")
     if not folder_media_writes_allowed(db, folder):
@@ -8189,7 +8201,7 @@ async def import_photo_source(
     """Recebe somente JPEG para processamento local, nunca para entrega web direta."""
     tenant_id = directory_tenant_id(db, request)
     from app.tenant_closure import require_new_work
-    require_new_work(db, tenant_id)
+    require_new_work(db, tenant_id, no_key_update=True)
     admin_session = require_admin(request)
     actor_admin_id = getattr(admin_session, "subject_id", None)
     photo = owned_record(db, PhotoAsset, photo_id, tenant_id=tenant_id)
@@ -8466,8 +8478,15 @@ async def import_photo_source(
 
     try:
         directory_tenant_id(db, request)
+        parent = db.scalar(select(ParentGallery).where(
+            ParentGallery.id == photo.parent_gallery_id,
+            ParentGallery.tenant_id == tenant_id,
+        ).with_for_update(key_share=True).execution_options(populate_existing=True))
+        if not parent or not parent.active or parent.lifecycle_status != "active":
+            raise HTTPException(status_code=409, detail="A galeria da foto não está disponível.")
         folder = db.scalar(select(PhotoFolder).where(
             PhotoFolder.id == photo.folder_id, PhotoFolder.tenant_id == tenant_id,
+            PhotoFolder.parent_gallery_id == parent.id,
         ).with_for_update())
         if not folder or not folder_media_writes_allowed(db, folder):
             raise HTTPException(
@@ -14192,7 +14211,7 @@ def admin_removed_photo_movements(
 
 
 PaymentFinancialFilter = Literal[
-    "priority", "reported", "confirmed", "confirmed_undelivered",
+    "priority", "open_selections", "reported", "confirmed", "confirmed_undelivered",
     "awaiting_payment", "selection_finalized", "not_found", "verifying", "exception", "hold", "reopened",
     "processing", "rejected", "canceled", "expired", "refunded", "partially_refunded",
     "charged_back", "duplicate_review",
@@ -14253,6 +14272,7 @@ def export_payment_orders(
     parent_gallery_id: UUID | None = None,
     financial_status: PaymentFinancialFilter | None = None,
     payment_provider: Literal["pix", "mercadopago", "infinitepay"] | None = None,
+    payment_method: Literal["pix", "credit_card"] | None = None,
     include_financial_details: bool = False,
     created_from: datetime | None = None,
     created_to: datetime | None = None,
@@ -14266,6 +14286,7 @@ def export_payment_orders(
         db, tenant_id=tenant_id, query=query, client_id=client_id, parent_gallery_id=parent_gallery_id,
         financial_status=financial_status, created_from=created_from, created_to=created_to,
         export_all=True, include_selections=False, payment_provider=payment_provider,
+        payment_method=payment_method,
     )
     if not data["groups"]:
         return Response(status_code=204)
@@ -14285,6 +14306,7 @@ def list_payment_communications(
     parent_gallery_id: UUID | None = Query(default=None),
     financial_status: PaymentFinancialFilter | None = Query(default=None),
     payment_provider: Literal["pix", "mercadopago", "infinitepay"] | None = None,
+    payment_method: Literal["pix", "credit_card"] | None = None,
     delivery_status: Literal["none", "queued", "processing", "sent", "failed"]
     | None = Query(default=None),
     created_from: datetime | None = Query(default=None),
@@ -14299,6 +14321,7 @@ def list_payment_communications(
         db, tenant_id=tenant_id, query=query, client_id=client_id, parent_gallery_id=parent_gallery_id,
         financial_status=financial_status, delivery_status=delivery_status,
         payment_provider=payment_provider,
+        payment_method=payment_method,
         created_from=created_from, created_to=created_to, cursor=cursor, limit=limit,
     )
 
@@ -14307,8 +14330,9 @@ def _payment_dashboard_data(
     db: Session, *, tenant_id: UUID, query=None, client_id=None, parent_gallery_id=None,
     financial_status=None, delivery_status=None, created_from=None, created_to=None,
     cursor=None, limit=20, export_all=False, include_selections=True, payment_provider=None,
+    payment_method=None,
 ) -> dict[str, object]:
-    if payment_provider:
+    if payment_provider or payment_method:
         include_selections = False
     if created_from and created_to and created_from > created_to:
         raise HTTPException(
@@ -14484,7 +14508,8 @@ def _payment_dashboard_data(
     if created_to:
         selection_query = selection_query.where(PhotoSelection.created_at <= created_to)
     include_open_selections = (
-        include_selections and financial_status is None and delivery_status is None
+        include_selections and financial_status in {None, "open_selections"}
+        and delivery_status is None
     )
     selection_rows = list(db.execute(selection_query)) if include_open_selections else []
     selection_groups: dict[tuple[UUID, UUID], dict[str, object]] = {}
@@ -14567,7 +14592,14 @@ def _payment_dashboard_data(
         historical_only = bool(recovery.get("historical_only"))
         financial_state = _payment_financial_status(
             order, latest_communication, gallery, provider_payment, mp_payment)
-        if payment_provider and mercadopago_fields(order, mp_payments)["payment_provider"] != payment_provider:
+        projected_payment = mercadopago_fields(order, mp_payments)
+        if payment_provider and projected_payment["payment_provider"] != payment_provider:
+            continue
+        effective_method = projected_payment.get("payment_method") or (
+            (provider_payment.capture_method or "credit_card") if provider_payment else
+            "pix" if projected_payment["payment_provider"] == "pix" else None
+        )
+        if payment_method and effective_method != payment_method:
             continue
         if financial_status == "reopened":
             if not historical_only:

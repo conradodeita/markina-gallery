@@ -206,7 +206,7 @@ def require_upload_ready(
 ) -> None:
     from app.tenant_closure import require_new_work
 
-    require_new_work(db, tenant_id)
+    require_new_work(db, tenant_id, no_key_update=True)
     signup = _signup_identity(db, tenant_id, admin_id)
     if not signup:
         return

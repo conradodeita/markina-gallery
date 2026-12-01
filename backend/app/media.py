@@ -322,6 +322,10 @@ def generate_derivatives(
 ) -> list[MediaDerivative]:
     """Gera variantes JPEG sem EXIF; segura para reexecução da mesma foto."""
     from app.facial.lifecycle import analysis_for, cleanup_source, media_can_proceed
+    from app.payment_availability import lock_payment_account
+
+    # Mesma ordem da admissão: conta antes da galeria/pasta e das FKs dos derivados.
+    lock_payment_account(db, photo.tenant_id, no_key_update=True)
     photo = require_media_photo(db, photo)
     owner = photo.tenant_id
     if job is not None:
@@ -406,9 +410,7 @@ def generate_derivatives(
         job.updated_at = now()
         folder = owned_record(db, PhotoFolder, photo.folder_id, tenant_id=owner)
         if folder and folder.purpose == "content":
-            from app.payment_availability import can_publish_gallery, lock_payment_account
-
-            lock_payment_account(db, owner)
+            from app.payment_availability import can_publish_gallery
             parent = owned_record(db, ParentGallery, folder.parent_gallery_id, tenant_id=owner)
             if parent and can_publish_gallery(db, parent):
                 photo.available = True
@@ -450,6 +452,10 @@ def generate_derivatives(
         db.rollback()
         raise
     except Exception:
+        # Uma falha no flush invalida a transação; não ocultar o erro original
+        # com PendingRollbackError ao registrar a falha do job durável.
+        if not db.is_active:
+            db.rollback()
         job.status = "failed"
         job.last_error = "Falha ao gerar derivados."
         job.updated_at = now()
