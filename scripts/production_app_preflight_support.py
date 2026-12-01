@@ -469,7 +469,8 @@ def _valid_global_postgresql_restore_timestamp(value: object) -> bool:
     ):
         return False
     try:
-        instant = datetime.fromisoformat(value[:-1] + "+00:00")
+        # Formato UTC explícito, compatível também com Python 3.10 no host.
+        instant = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
     except ValueError:
         return False
     return instant.utcoffset() == UTC.utcoffset(instant)
