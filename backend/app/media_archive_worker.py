@@ -6,12 +6,13 @@ injeta o transporte permitido pela etapa que executa o job.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from secrets import token_hex
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -20,6 +21,8 @@ from app.auth import (
     MediaArchiveEvent,
     MediaArchiveObject,
     MediaArchiveOperation,
+    MediaArchiveProviderBinding,
+    MediaArchiveProviderCredentialRef,
     MediaArchiveRecoveryCreditReservation,
     MediaArchiveRecoveryRequest,
     PhotoFolder,
@@ -34,6 +37,9 @@ from app.auth import (
 from app.media_archive_billing import recovery_is_exempt
 from app.media_archive_guards import archive_blocker, lock_archive_scope
 from app.media_archive_staging import release_restore_space
+
+_MEDIA_ARCHIVE_LOG = logging.getLogger("app.media_archive_worker")
+_MEDIA_ARCHIVE_PROVIDER_LEASE_UNAVAILABLE = "media_archive_provider_lease_unavailable"
 
 
 class MediaArchiveLeaseConflict(RuntimeError):
@@ -421,11 +427,96 @@ def _new_claim(
     return MediaArchiveClaim(operation.id, operation.tenant_id, token, expires)
 
 
+def _provider_binding_is_claimable(
+    db: Session,
+    operation: MediaArchiveOperation,
+    *,
+    eligible_provider_ids: set[UUID],
+) -> bool:
+    cycle = db.scalar(select(MediaArchiveCycle).where(
+        MediaArchiveCycle.id == operation.cycle_id,
+        MediaArchiveCycle.tenant_id == operation.tenant_id,
+    ).with_for_update())
+    if cycle is None or cycle.provider_id is None or cycle.provider_id not in eligible_provider_ids:
+        return False
+    binding = db.scalar(select(MediaArchiveProviderBinding).where(
+        MediaArchiveProviderBinding.id == cycle.provider_id,
+        MediaArchiveProviderBinding.tenant_id == operation.tenant_id,
+    ).with_for_update())
+    if binding is None:
+        return False
+    if operation.operation_type == "archive":
+        if binding.status != "active" and not (
+            binding.status == "retired" and operation.attempts > 0
+        ):
+            return False
+        if cycle.manifest_sha256 is not None and cycle.manifest_version != 2:
+            return False
+        credential_states = ("current",) if operation.attempts == 0 else ("current", "retained")
+    elif operation.operation_type in {"restore", "delete_remote"}:
+        if binding.status not in {"active", "retired"} or (
+            cycle.manifest_version != 2 or cycle.manifest_sha256 is None
+        ):
+            return False
+        credential_states = ("current", "retained")
+    else:
+        return False
+    credential = db.scalar(select(MediaArchiveProviderCredentialRef).where(
+        MediaArchiveProviderCredentialRef.tenant_id == operation.tenant_id,
+        MediaArchiveProviderCredentialRef.provider_id == binding.id,
+        MediaArchiveProviderCredentialRef.status.in_(credential_states),
+    ).order_by(MediaArchiveProviderCredentialRef.credential_version.desc()).limit(1))
+    return credential is not None and bool(credential.secret_ref.strip())
+
+
+def _provider_eligible_operation_condition():
+    """SQL predicate keeps FIFO/priority among candidates with usable bindings."""
+    credential_ref_is_nonblank = func.length(func.trim(
+        MediaArchiveProviderCredentialRef.secret_ref,
+    )) > 0
+    current_credential_count = select(func.count(MediaArchiveProviderCredentialRef.id)).where(
+        MediaArchiveProviderCredentialRef.tenant_id == MediaArchiveOperation.tenant_id,
+        MediaArchiveProviderCredentialRef.provider_id == MediaArchiveCycle.provider_id,
+        MediaArchiveProviderCredentialRef.status == "current",
+        credential_ref_is_nonblank,
+    ).correlate(MediaArchiveOperation, MediaArchiveCycle).scalar_subquery()
+    retry_credential_count = select(func.count(MediaArchiveProviderCredentialRef.id)).where(
+        MediaArchiveProviderCredentialRef.tenant_id == MediaArchiveOperation.tenant_id,
+        MediaArchiveProviderCredentialRef.provider_id == MediaArchiveCycle.provider_id,
+        MediaArchiveProviderCredentialRef.status.in_(("current", "retained")),
+        credential_ref_is_nonblank,
+    ).correlate(MediaArchiveOperation, MediaArchiveCycle).scalar_subquery()
+    archive_credential_ready = or_(
+        and_(MediaArchiveOperation.attempts == 0, current_credential_count == 1),
+        and_(MediaArchiveOperation.attempts > 0, retry_credential_count >= 1),
+    )
+    existing_object_credential_ready = retry_credential_count >= 1
+    archive_valid = and_(
+        MediaArchiveOperation.operation_type == "archive",
+        MediaArchiveCycle.manifest_version.in_((1, 2)),
+        or_(MediaArchiveCycle.manifest_sha256.is_(None), MediaArchiveCycle.manifest_version == 2),
+        or_(
+            MediaArchiveProviderBinding.status == "active",
+            and_(MediaArchiveOperation.attempts > 0, MediaArchiveProviderBinding.status == "retired"),
+        ),
+        archive_credential_ready,
+    )
+    existing_object_valid = and_(
+        MediaArchiveOperation.operation_type.in_(("restore", "delete_remote")),
+        MediaArchiveCycle.manifest_version == 2,
+        MediaArchiveCycle.manifest_sha256.is_not(None),
+        MediaArchiveProviderBinding.status.in_(("active", "retired")),
+        existing_object_credential_ready,
+    )
+    return or_(archive_valid, existing_object_valid)
+
+
 def claim_next_operation(
     db: Session,
     *,
     lease_seconds: int = 120,
     at: datetime | None = None,
+    eligible_provider_ids: set[UUID] | None = None,
 ) -> MediaArchiveClaim | None:
     """Claim atômico, global e FIFO; a sessão do worker deve estar limpa.
 
@@ -473,6 +564,12 @@ def claim_next_operation(
             if active_tenant is None:
                 db.rollback()
                 return None
+            if eligible_provider_ids is not None and not _provider_binding_is_claimable(
+                db, active, eligible_provider_ids=eligible_provider_ids,
+            ):
+                _MEDIA_ARCHIVE_LOG.warning(_MEDIA_ARCHIVE_PROVIDER_LEASE_UNAVAILABLE)
+                db.rollback()
+                return None
             claim = _new_claim(
                 db,
                 coordinator=coordinator,
@@ -502,7 +599,7 @@ def claim_next_operation(
         db.rollback()
         raise MediaArchiveLeaseConflict("Operação em processamento sem lease global; exige reconciliação.")
 
-    operation = db.scalar(
+    operation_query = (
         select(MediaArchiveOperation)
         .join(Tenant, Tenant.id == MediaArchiveOperation.tenant_id)
         .where(
@@ -510,6 +607,26 @@ def claim_next_operation(
             MediaArchiveOperation.status == "queued",
             MediaArchiveOperation.operation_type.in_(("restore", "delete_remote", "archive")),
         )
+    )
+    if eligible_provider_ids is not None:
+        operation_query = operation_query.join(
+            MediaArchiveCycle,
+            and_(
+                MediaArchiveCycle.id == MediaArchiveOperation.cycle_id,
+                MediaArchiveCycle.tenant_id == MediaArchiveOperation.tenant_id,
+            ),
+        ).join(
+            MediaArchiveProviderBinding,
+            and_(
+                MediaArchiveProviderBinding.id == MediaArchiveCycle.provider_id,
+                MediaArchiveProviderBinding.tenant_id == MediaArchiveOperation.tenant_id,
+            ),
+        ).where(
+            MediaArchiveCycle.provider_id.in_(eligible_provider_ids),
+            _provider_eligible_operation_condition(),
+        )
+    operation = db.scalar(
+        operation_query
         .order_by(
             case(
                 (MediaArchiveOperation.operation_type == "restore", 0),

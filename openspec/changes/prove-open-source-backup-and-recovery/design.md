@@ -10,4 +10,10 @@
 
 ## Decisão do proprietário em 27/11/2026
 
+Na candidata com bindings, a substituição seletiva no alvo isolado SHALL ordenar as remoções filho→pai para FKs `RESTRICT`, que PostgreSQL não adia mesmo quando a constraint é declarada diferível. Demais ciclos continuam usando o adiamento transacional existente. Ciclo de dependências restritivas sem ordem segura falha fechado; não remover constraints nem mudar `RESTRICT` para contornar a recuperação.
+
+O alvo isolado contém também triggers de histórico imutável restaurados pelo dump. Somente dentro da transação de substituição, após verificar envelope isolado, inventários iguais e locks exclusivos, a engine pode suspender os triggers de DELETE de histórico explicitamente enumerados em tabelas tenant-scoped. SHALL comparar definições/funções/modos com a origem, recusar trigger de DELETE não revisado, preservar triggers globais e internos/FKs, restaurar exatamente os modos e verificar o inventário antes do commit. Rollback reverte também as alterações transacionais dos triggers. Esta regra não autoriza desabilitar auditoria no banco ativo; a aplicação e o host continuam fora deste ensaio.
+
+Precedência posterior em 01/12/2026: a carteira do proprietário SHALL ser finita e consumir como qualquer Tenant, com concessão própria auditada. A isenção mencionada no item 6 é histórica e não rege novos pedidos finite; pedidos antigos conservam seu snapshot. Continuidade agrupada nos três marcos de local-integration-plan.md, sem operação em produção nesta etapa.
+
 Manter a cópia PostgreSQL portátil entre ambientes compatíveis e validar a restauração em alvo isolado, inclusive no PC de desenvolvimento. A cópia externa, a chave e a configuração de acesso precisam ser recuperáveis independentemente do Oracle. O ensaio de reconstrução completa do SaaS em um servidor substituto fica para depois do lançamento comercial. A operação do novo backup segue em `add-open-source-global-postgresql-backup`.

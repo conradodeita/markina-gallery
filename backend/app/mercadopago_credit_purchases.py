@@ -126,7 +126,7 @@ def _lock_finite_wallet(db: Session, tenant_id: UUID) -> TenantCreditWallet:
     return wallet
 
 
-def _resolve_owner_account(db: Session) -> tuple[UUID, UUID, MercadoPagoAccount]:
+def _resolve_owner_identity(db: Session) -> tuple[UUID, UUID]:
     owner = db.get(PlatformOwner, 1)
     if owner is None:
         raise CheckoutError("A conta recebedora do proprietário não está configurada.")
@@ -145,6 +145,11 @@ def _resolve_owner_account(db: Session) -> tuple[UUID, UUID, MercadoPagoAccount]
         raise CheckoutError("A conta recebedora do proprietário não pôde ser resolvida com segurança.")
     receiver_tenant_id = memberships[0]
     require_active_owner(db, receiver_tenant_id)
+    return owner.admin_user_id, receiver_tenant_id
+
+
+def _resolve_owner_account(db: Session) -> tuple[UUID, UUID, MercadoPagoAccount]:
+    owner_admin_id, receiver_tenant_id = _resolve_owner_identity(db)
     preferences = db.scalar(select(PaymentPreferences).where(
         PaymentPreferences.tenant_id == receiver_tenant_id,
     ))
@@ -157,7 +162,14 @@ def _resolve_owner_account(db: Session) -> tuple[UUID, UUID, MercadoPagoAccount]
         IntegrationCipher()
     except IntegrationSecretError:
         raise CheckoutError("Cofre de credenciais do Mercado Pago indisponível.") from None
-    return owner.admin_user_id, receiver_tenant_id, account
+    return owner_admin_id, receiver_tenant_id, account
+
+
+def _require_external_credit_buyer(db: Session, tenant_id: UUID) -> None:
+    """A carteira própria do recebedor recebe apenas concessões manuais."""
+    _owner_admin_id, receiver_tenant_id = _resolve_owner_identity(db)
+    if receiver_tenant_id == tenant_id:
+        raise CheckoutError("A conta do proprietário recebe créditos somente por concessão manual.")
 
 
 def _record_event(
@@ -202,10 +214,12 @@ def prepare_credit_purchase(
         if existing.package_id != package_id:
             raise CheckoutError("Esta chave de solicitação pertence a outro pacote.")
         if existing.state == "prepared":
+            _require_external_credit_buyer(db, tenant_id)
             from app.photographer_onboarding import require_credit_purchase_ready
             require_credit_purchase_ready(db, tenant_id=tenant_id, admin_id=existing.buyer_admin_id)
         return existing
 
+    _require_external_credit_buyer(db, tenant_id)
     from app.photographer_onboarding import require_credit_purchase_ready
     require_credit_purchase_ready(db, tenant_id=tenant_id, admin_id=buyer_admin_id)
 
@@ -358,6 +372,7 @@ def submit_credit_purchase(
     purchase = owned_credit_purchase(db, tenant_id, purchase_id, lock=True)
     if purchase.state != "prepared":
         return purchase
+    _require_external_credit_buyer(db, tenant_id)
     from app.photographer_onboarding import require_credit_purchase_ready
     require_credit_purchase_ready(db, tenant_id=tenant_id, admin_id=purchase.buyer_admin_id)
     _lock_finite_wallet(db, tenant_id)

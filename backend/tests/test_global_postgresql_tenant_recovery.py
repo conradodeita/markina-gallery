@@ -26,9 +26,39 @@ from app.global_postgresql_tenant_recovery import (
     _plan_from_metadata,
     _preserved_digests,
     _recover_tenant_on_isolated_target,
+    _recovery_delete_triggers,
     _selected_digests,
+    _tenant_delete_order,
     _validate_selected_row_closure,
 )
+
+
+def test_restrict_children_are_deleted_before_parents_and_cycles_fail_closed():
+    from types import SimpleNamespace
+
+    metadata = MetaData()
+    parent = Table("a_parent", metadata, Column("id", Integer, primary_key=True))
+    child = Table("z_child", metadata, Column("id", Integer, primary_key=True),
+                  Column("parent_id", ForeignKey("a_parent.id", ondelete="RESTRICT")))
+    plan = SimpleNamespace(tenant_tables=(parent, child))
+    assert [table.name for table in _tenant_delete_order(plan)] == ["z_child", "a_parent"]
+    parent.append_column(Column("child_id", ForeignKey("z_child.id", ondelete="RESTRICT")))
+    with pytest.raises(TenantRecoveryError, match="restrict_foreign_key_cycle"):
+        _tenant_delete_order(plan)
+
+
+def test_isolated_restore_only_suspends_reviewed_tenant_history_triggers():
+    from types import SimpleNamespace
+
+    metadata = MetaData()
+    history = Table("media_archive_event", metadata, Column("id", Integer, primary_key=True))
+    plan = SimpleNamespace(tenant_tables=(history,))
+    reviewed = ("media_archive_event", "media_archive_event_immutable", "O", True, "fixture-digest")
+    global_trigger = ("photographer_terms_version", "photographer_terms_version_immutable", "O", True, "global-digest")
+    assert _recovery_delete_triggers(plan, (reviewed, global_trigger)) == (reviewed,)
+    unknown = ("media_archive_event", "unreviewed_history_guard", "O", True, "unknown-digest")
+    with pytest.raises(TenantRecoveryError, match="unreviewed_delete_trigger"):
+        _recovery_delete_triggers(plan, (unknown,))
 
 
 def _tenant_cycle_metadata() -> MetaData:

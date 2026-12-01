@@ -256,8 +256,8 @@ it("apresenta a insuficiência informada pelo snapshot do servidor sem substitui
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain("Saldo insuficiente para novos uploads");
   expect(alert.textContent).not.toMatch(/carteira consultada|API|reserva por foto/i);
-  expect(screen.getByRole("link", { name: "Adquira um pacote →" }).getAttribute("href"))
-    .toBe("/admin/credits#credit-packages");
+  expect(screen.getByRole("link", { name: "Ver opções de crédito →" }).getAttribute("href"))
+    .toBe("/admin/credits");
   expect(screen.getByText("Galerias públicas")).toBeTruthy();
   expect(screen.getByText("0", { selector: "strong" })).toBeTruthy();
 });

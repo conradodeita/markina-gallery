@@ -1,6 +1,7 @@
 """Synthetic task 3.7 proof. Run inside the isolated backup-worker container."""
 
 import base64
+import json
 import os
 import secrets
 import subprocess
@@ -27,12 +28,14 @@ from prove_global_postgresql_backup import (
 from sqlalchemy import URL, create_engine, select, text, update
 
 
-def main() -> None:
+def main(*, prepare_fixture=None) -> None:
     interfaces = {path.name for path in Path("/sys/class/net").iterdir()}
     if interfaces != {"lo"} or not Path("/.dockerenv").is_file():
         raise RuntimeError("isolated_docker_namespace_required")
     root = Path("/tmp/proof")
     root.mkdir()
+    # Restic's cache belongs to the disposable writable proof root.
+    os.environ["HOME"] = str(root)
     password, rclone = root / "password", root / "rclone.conf"
     password.write_text("fixture-only")
     rclone.write_text("[local]\ntype = local\n")
@@ -92,6 +95,10 @@ def main() -> None:
     _upgrade_to(url, "20261031_0094", key, redactions)
     b = _seed_second_tenant(current, run.hex)
     _upgrade_to(url, "head", key, redactions)
+    if prepare_fixture is not None:
+        os.environ.update(ADMIN_TOTP_SECRET_ENV="development", ADMIN_TOTP_ACTIVE_KEY_ID="proof-only",
+                          ADMIN_TOTP_KEYS=json.dumps({"proof-only": key}))
+    verify_integrated_fixture = prepare_fixture(current, a, b, root) if prepare_fixture is not None else None
     with current.connect() as conn:
         print(
             "Schema da prova:",
@@ -174,11 +181,13 @@ def main() -> None:
     ):
         assert snapshot.snapshot_id == receipt.snapshot_id
         assert names(target) == {a: "a-before", b: "b-after"}
-        assert result.validated_foreign_keys == 492
+        assert result.validated_foreign_keys == 498
+        if verify_integrated_fixture is not None:
+            verify_integrated_fixture(target)
     assert names(current) == {a: "a-after", b: "b-after"}
     check_cleanup(admin)
     print(
-        "PASS: snapshot, tenants A/B, 492 physical FKs + supplemental checks, current DB unchanged, temporary DBs removed"
+        "PASS: snapshot, tenants A/B, 498 physical FKs + supplemental checks, current DB unchanged, temporary DBs removed"
     )
 
     # Introduce a relationship the migrated database accepts but the ORM disallows.

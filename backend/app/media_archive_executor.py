@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -31,6 +32,7 @@ from app.media_archive_manifest import (
     MediaArchiveManifestError,
     MediaArchiveSourceError,
     build_archive_manifest,
+    build_archive_manifest_v2,
     resolve_archive_source_ref,
     resolve_archive_target_path,
     snapshot_archive_objects,
@@ -194,6 +196,33 @@ def _object_rows(
         )
         .order_by(MediaArchiveObject.id)
     ))
+
+
+def _storage_for_object(
+    db: Session,
+    *,
+    storage: MediaArchiveStorage | None,
+    storage_resolver: Callable[..., MediaArchiveStorage] | None,
+    tenant_id: UUID,
+    cycle_id: UUID,
+    object_id: UUID,
+    action: str,
+) -> MediaArchiveStorage:
+    selected = (
+        storage_resolver(
+            db,
+            tenant_id=tenant_id,
+            cycle_id=cycle_id,
+            object_id=object_id,
+            action=action,
+        )
+        if storage_resolver is not None else storage
+    )
+    if selected is None or any(not callable(getattr(selected, method, None)) for method in (
+        "upload_object", "read_object", "download_object", "delete_object",
+    )):
+        raise MediaArchiveExecutorError("Adapter de storage indisponível para o objeto.")
+    return selected
 
 
 def _object_key(
@@ -783,15 +812,23 @@ def execute_archive_operation(
     db: Session,
     claim: MediaArchiveClaim,
     *,
-    storage: MediaArchiveStorage,
+    storage: MediaArchiveStorage | None = None,
+    storage_resolver: Callable[..., MediaArchiveStorage] | None = None,
 ) -> MediaArchiveExecutionResult:
-    """Executa um ciclo sem descobrir credenciais ou escolher provider concreto."""
+    """Executa um ciclo; provider-bound objects use the injected object resolver."""
     remote_write_started = False
     cleanup_started = False
     error_code = "archive_failed"
     renew = _lease_refresher(db, claim)
     try:
         operation, cycle = _load_operation_scope(db, claim)
+        if cycle.provider_id is not None and storage_resolver is None:
+            raise MediaArchivePreflightError("provider_resolver_required")
+        if storage_resolver is not None and (
+            cycle.provider_id is None
+            or (operation.details or {}).get("provider_id") != str(cycle.provider_id)
+        ):
+            raise MediaArchivePreflightError("provider_binding_unavailable")
         stages = (
             "snapshot", "uploading", "reading_back", "manifest_upload",
             "manifest_readback", "local_cleanup",
@@ -849,8 +886,13 @@ def execute_archive_operation(
                     renew_operation_lease(
                         db, operation_id=claim.operation_id, lease_token=claim.lease_token,
                     )
+                    object_storage = _storage_for_object(
+                        db, storage=storage, storage_resolver=storage_resolver,
+                        tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                        object_id=row.id, action="archive",
+                    )
                     remote_write_started = True
-                    receipt = storage.upload_object(
+                    receipt = object_storage.upload_object(
                         object_key=_object_key(
                             tenant_id=claim.tenant_id,
                             parent_gallery_id=cycle.parent_gallery_id,
@@ -883,8 +925,13 @@ def execute_archive_operation(
                 if not row.remote_object_id:
                     raise MediaArchiveExecutorError("Objeto sem identidade remota no catálogo.")
                 renew()
+                object_storage = _storage_for_object(
+                    db, storage=storage, storage_resolver=storage_resolver,
+                    tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                    object_id=row.id, action="archive",
+                )
                 _verify_remote_object(
-                    storage,
+                    object_storage,
                     remote_id=row.remote_object_id,
                     size_bytes=row.size_bytes,
                     mime_type=row.mime_type,
@@ -921,7 +968,8 @@ def execute_archive_operation(
                     cycle.object_count,
                     cycle.total_bytes,
                 )
-            manifest, manifest_bytes, manifest_hash = build_archive_manifest(
+            manifest_builder = build_archive_manifest_v2 if storage_resolver is not None else build_archive_manifest
+            manifest, manifest_bytes, manifest_hash = manifest_builder(
                 cycle=cycle, operation=operation, objects=media_rows,
                 manifest_operation_id=manifest_operation_id,
                 created_at=manifest_created_at,
@@ -948,6 +996,7 @@ def execute_archive_operation(
             if manifest_row is None:
                 manifest_row = MediaArchiveObject(
                     id=uuid4(), tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                    provider_id=cycle.provider_id,
                     source_ref=_MANIFEST_SOURCE_REF, object_type="manifest",
                     mime_type="application/json", size_bytes=len(manifest_bytes),
                     sha256=manifest_hash,
@@ -955,19 +1004,27 @@ def execute_archive_operation(
                 db.add(manifest_row)
             elif (
                 manifest_row.object_type != "manifest"
+                or (cycle.provider_id is not None and manifest_row.provider_id not in {None, cycle.provider_id})
                 or manifest_row.mime_type != "application/json"
                 or manifest_row.size_bytes != len(manifest_bytes)
                 or manifest_row.sha256 != manifest_hash
             ):
                 raise MediaArchiveManifestError("Manifesto diverge do objeto persistido.")
+            elif cycle.provider_id is not None:
+                manifest_row.provider_id = cycle.provider_id
             db.commit()
 
             if not manifest_row.remote_object_id:
                 renew_operation_lease(
                     db, operation_id=claim.operation_id, lease_token=claim.lease_token,
                 )
+                manifest_storage = _storage_for_object(
+                    db, storage=storage, storage_resolver=storage_resolver,
+                    tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                    object_id=manifest_row.id, action="archive",
+                )
                 remote_write_started = True
-                receipt = storage.upload_object(
+                receipt = manifest_storage.upload_object(
                     object_key=_object_key(
                         tenant_id=claim.tenant_id,
                         parent_gallery_id=cycle.parent_gallery_id,
@@ -990,8 +1047,13 @@ def execute_archive_operation(
             if not manifest_row.remote_object_id:
                 raise MediaArchiveExecutorError("Manifesto sem identidade remota no catálogo.")
             renew()
+            manifest_storage = _storage_for_object(
+                db, storage=storage, storage_resolver=storage_resolver,
+                tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                object_id=manifest_row.id, action="archive",
+            )
             _verify_remote_object(
-                storage,
+                manifest_storage,
                 remote_id=manifest_row.remote_object_id,
                 size_bytes=manifest_row.size_bytes,
                 mime_type=manifest_row.mime_type,
@@ -1188,7 +1250,8 @@ def execute_restore_operation(
     db: Session,
     claim: MediaArchiveClaim,
     *,
-    storage: MediaArchiveStorage,
+    storage: MediaArchiveStorage | None = None,
+    storage_resolver: Callable[..., MediaArchiveStorage] | None = None,
     staging_root: Path | str | None = None,
     capacity_provider=None,
 ) -> MediaArchiveExecutionResult:
@@ -1288,7 +1351,13 @@ def execute_restore_operation(
                 rows, targets=targets, renew=renew, require_all=True,
             )
         else:
-            _verify_restore_manifest(storage, cycle=cycle, rows=rows, renew=renew)
+            manifest_row = next(row for row in rows if row.object_type == "manifest")
+            manifest_storage = _storage_for_object(
+                db, storage=storage, storage_resolver=storage_resolver,
+                tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                object_id=manifest_row.id, action="restore",
+            )
+            _verify_restore_manifest(manifest_storage, cycle=cycle, rows=rows, renew=renew)
             checkpoint("downloading")
             for verified_count, row in enumerate(media_rows):
                 destination = staging_object_path(
@@ -1298,8 +1367,13 @@ def execute_restore_operation(
                     db, operation_id=claim.operation_id, lease_token=claim.lease_token,
                     verified_restore_objects=verified_count if current_stage == "downloading" else None,
                 )
+                object_storage = _storage_for_object(
+                    db, storage=storage, storage_resolver=storage_resolver,
+                    tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                    object_id=row.id, action="restore",
+                )
                 _download_verified_object(
-                    storage, row=row, destination=destination, renew=renew,
+                    object_storage, row=row, destination=destination, renew=renew,
                 )
 
             checkpoint("verifying", {
@@ -1425,7 +1499,8 @@ def execute_delete_operation(
     db: Session,
     claim: MediaArchiveClaim,
     *,
-    storage: MediaArchiveStorage,
+    storage: MediaArchiveStorage | None = None,
+    storage_resolver: Callable[..., MediaArchiveStorage] | None = None,
 ) -> MediaArchiveExecutionResult:
     """Remove mídia somente após conferir manifesto e conteúdo; storage é injetado."""
     from app.tenant_media_deletion import validate_cycle_catalog_for_deletion
@@ -1493,8 +1568,13 @@ def execute_delete_operation(
                 error_code = "remote_identity_unavailable"
                 raise MediaArchiveExecutorError("Objeto sem identidade remota validada.")
 
+            object_storage = _storage_for_object(
+                db, storage=storage, storage_resolver=storage_resolver,
+                tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                object_id=row.id, action="delete_remote",
+            )
             remote_state_uncertain = True
-            metadata = storage.read_object(remote_id=row.remote_object_id)
+            metadata = object_storage.read_object(remote_id=row.remote_object_id)
             remote_state_uncertain = False
             if row.remote_deleted_at is not None:
                 if metadata is not None:
@@ -1517,7 +1597,7 @@ def execute_delete_operation(
             )
             try:
                 _verify_remote_object(
-                    storage,
+                    object_storage,
                     remote_id=row.remote_object_id,
                     size_bytes=row.size_bytes,
                     mime_type=row.mime_type,
@@ -1529,9 +1609,9 @@ def execute_delete_operation(
                 raise
 
             delete_call_inflight = True
-            storage.delete_object(remote_id=row.remote_object_id)
+            object_storage.delete_object(remote_id=row.remote_object_id)
             remote_state_uncertain = True
-            readback = storage.read_object(remote_id=row.remote_object_id)
+            readback = object_storage.read_object(remote_id=row.remote_object_id)
             remote_state_uncertain = False
             if readback is not None:
                 delete_call_inflight = False
@@ -1550,7 +1630,12 @@ def execute_delete_operation(
                 error_code = "deletion_checkpoint_incomplete"
                 raise MediaArchiveExecutorError("Falta checkpoint remoto para um objeto.")
             remote_state_uncertain = True
-            readback = storage.read_object(remote_id=row.remote_object_id or "")
+            object_storage = _storage_for_object(
+                db, storage=storage, storage_resolver=storage_resolver,
+                tenant_id=claim.tenant_id, cycle_id=cycle.id,
+                object_id=row.id, action="delete_remote",
+            )
+            readback = object_storage.read_object(remote_id=row.remote_object_id or "")
             remote_state_uncertain = False
             if readback is not None:
                 error_code = "remote_object_reappeared"

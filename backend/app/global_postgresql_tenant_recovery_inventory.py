@@ -13,14 +13,14 @@ from sqlalchemy import MetaData, Table
 from sqlalchemy.sql.elements import ColumnElement
 
 TENANT_ROOT_TABLE = "tenant"
-EXPECTED_TENANT_SCOPED_TABLES = 114
-EXPECTED_MODEL_TABLES = 138
+EXPECTED_TENANT_SCOPED_TABLES = 116
+EXPECTED_MODEL_TABLES = 140
 EXPECTED_MODEL_TABLES_SHA256 = (
-    "07aa495bd84970c43eff9a4fbde8bfff5968185da76b9d8dfa1372d27fe7df70"
+    "57e69fa44dbe9b36d28d70e808958af80620bf396cb25edeb7c9de8a331f8d89"
 )
-EXPECTED_FOREIGN_KEYS = 495
+EXPECTED_FOREIGN_KEYS = 501
 EXPECTED_FOREIGN_KEYS_SHA256 = (
-    "ebd49ab721af5cde77db1d5491488fa1b0ba32086e898ac1bc52df960a37fb66"
+    "7cf7d9d2d8a0aa16edb75f203f9e9debb770614e9e4f409b3b5c83719681eb0d"
 )
 
 # These are FK targets used by tenant-scoped models, not an approval to copy

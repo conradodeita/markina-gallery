@@ -253,7 +253,7 @@ jobs:
               "$TARGET_SHA" "$RUN_ID" "$CI_RUN_ID" "$CI_RUN_ATTEMPT" \
               "$MANIFEST_SHA256" "$CAPACITY_FINGERPRINT" "$BUNDLE_SHA256"
             printf '%s\n' "$bundle_result"
-            echo 'Schema esperado: 20261113_0126 → 20261127_0127 → 20261128_0128 → 20261128_0129 → 20261130_0130 → 20261130_0131 → 20261130_0132.'
+            echo 'Schema esperado: 20261113_0126 → 20261127_0127 → 20261128_0128 → 20261128_0129 → 20261130_0130 → 20261130_0131 → 20261130_0132 → 20261201_0133.'
             echo 'Se houver falha, interromper a publicação e preservar schema e dados. Retomada de código requer compatibilidade e aprovação.'
             echo 'escopo=preparação e revisão do bundle; nenhuma migration ou publicação foi executada'
           } >> "$GITHUB_STEP_SUMMARY"

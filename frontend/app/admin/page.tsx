@@ -238,7 +238,7 @@ export default function AdminPage() {
               />
             </div>
             {wallet.mode === "finite" && !wallet.can_upload_content ? (
-              <CreditShortfallNotice />
+              <CreditShortfallNotice generic />
             ) : null}
             <SurfaceCard>
               <div className="section-heading">

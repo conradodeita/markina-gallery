@@ -30,6 +30,8 @@ from app.auth import (
     MediaArchiveEvent,
     MediaArchiveObject,
     MediaArchiveOperation,
+    MediaArchiveProviderBinding,
+    MediaArchiveProviderCredentialRef,
     MediaArchiveRecoveryCreditReservation,
     MediaArchiveRecoveryPricing,
     MediaJob,
@@ -57,6 +59,7 @@ from app.media_archive_executor import (
     execute_archive_operation,
     execute_restore_operation,
 )
+from app.media_archive_provider_bindings import ProviderStorageRouter
 from app.media_archive_storage import (
     ArchiveDownloadReceipt,
     ArchiveRemoteObject,
@@ -240,7 +243,51 @@ def _google_drive_media_storage(transport, tenant_id):
     )
 
 
-def _archive_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 1):
+def _seed_provider_binding(db: Session, tenant_id: UUID) -> MediaArchiveProviderBinding:
+    provider = MediaArchiveProviderBinding(
+        tenant_id=tenant_id,
+        provider_kind="rclone_crypt",
+        provider_identity_fingerprint="f" * 64,
+        fingerprint_key_version=1,
+        destination_identity="synthetic-local-root:executor",
+        status="active",
+    )
+    db.add(provider)
+    db.flush()
+    db.add(MediaArchiveProviderCredentialRef(
+        tenant_id=tenant_id,
+        provider_id=provider.id,
+        credential_version=1,
+        secret_ref="synthetic-secret-ref://executor/v1",
+        status="current",
+    ))
+    db.flush()
+    return provider
+
+
+def _provider_router(engine, cycle_id: UUID, storage):
+    with Session(engine) as db:
+        provider_id = db.scalar(sa.select(MediaArchiveCycle.provider_id).where(
+            MediaArchiveCycle.id == cycle_id,
+        ))
+    assert provider_id is not None
+    return ProviderStorageRouter({provider_id: storage})
+
+
+def _recording_provider_resolver(engine, cycle_id: UUID, storage):
+    router = _provider_router(engine, cycle_id, storage)
+    resolutions = []
+
+    def resolve(db, **kwargs):
+        resolutions.append((kwargs["tenant_id"], kwargs["cycle_id"], kwargs["object_id"], kwargs["action"]))
+        return router.resolve(db, **kwargs)
+
+    return resolve, resolutions
+
+
+def _archive_fixture(
+    tmp_path: Path, monkeypatch, *, photo_count: int = 1, provider_routed: bool = False,
+):
     engine = sa.create_engine("sqlite+pysqlite:///:memory:")
 
     @event.listens_for(engine, "connect")
@@ -299,6 +346,7 @@ def _archive_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 1):
             source_path.write_bytes(f"synthetic-jpeg-{index + 1}".encode())
             source_paths.append(source_path)
 
+        provider = _seed_provider_binding(db, tenant_id) if provider_routed else None
         db.add(MediaArchiveCycle(
             id=cycle_id,
             tenant_id=tenant_id,
@@ -306,6 +354,7 @@ def _archive_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 1):
             folder_id=folder_id,
             cycle_number=1,
             state="local",
+            provider_id=provider.id if provider is not None else None,
         ))
         db.flush()
         db.add_all([
@@ -318,6 +367,7 @@ def _archive_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 1):
                 idempotency_key=f"executor-test-{operation_id}",
                 actor_type="system",
                 created_at=instant,
+                details={"provider_id": str(provider.id)} if provider is not None else None,
             ),
             MediaArchiveCoordinator(id=1),
         ])
@@ -332,7 +382,9 @@ def _claim(db: Session) -> MediaArchiveClaim:
     return claim
 
 
-def _restore_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 2):
+def _restore_fixture(
+    tmp_path: Path, monkeypatch, *, photo_count: int = 2, provider_routed: bool = False, storage_factory=None,
+):
     engine = sa.create_engine("sqlite+pysqlite:///:memory:")
 
     @event.listens_for(engine, "connect")
@@ -348,7 +400,6 @@ def _restore_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 2):
     monkeypatch.setenv("MEDIA_DERIVATIVES_ROOT", str(derivatives_root))
     monkeypatch.setenv("MEDIA_HISTORY_ROOT", str(history_root))
 
-    storage = InMemoryArchiveStorage()
     payload_by_photo: dict[UUID, bytes] = {}
     tenant_id = cycle_id = restore_operation_id = None
     with Session(engine, expire_on_commit=False) as db:
@@ -403,6 +454,8 @@ def _restore_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 2):
 
         cycle_id = uuid4()
         archive_operation_id = uuid4()
+        provider = _seed_provider_binding(db, tenant.id) if provider_routed else None
+        storage = storage_factory(tenant.id, provider.id) if storage_factory is not None else InMemoryArchiveStorage()
         db.add(MediaArchiveCycle(
             id=cycle_id,
             tenant_id=tenant.id,
@@ -410,6 +463,7 @@ def _restore_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 2):
             folder_id=folder.id,
             cycle_number=1,
             state="local",
+            provider_id=provider.id if provider is not None else None,
         ))
         db.add_all([
             MediaArchiveOperation(
@@ -421,6 +475,7 @@ def _restore_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 2):
                 idempotency_key=f"restore-fixture-archive-{uuid4()}",
                 actor_type="system",
                 created_at=instant,
+                details={"provider_id": str(provider.id)} if provider is not None else None,
             ),
             MediaArchiveCoordinator(id=1),
             MediaArchiveRecoveryPricing(
@@ -434,7 +489,13 @@ def _restore_fixture(tmp_path: Path, monkeypatch, *, photo_count: int = 2):
 
         archive_claim = claim_next_operation(db)
         assert archive_claim is not None
-        archive_result = execute_archive_operation(db, archive_claim, storage=storage)
+        router = ProviderStorageRouter({provider.id: storage}) if provider is not None else None
+        archive_result = execute_archive_operation(
+            db,
+            archive_claim,
+            storage=storage if router is None else None,
+            storage_resolver=router.resolve if router is not None else None,
+        )
         assert archive_result.status == "completed"
         assert all(not source_root.joinpath(*photo.storage_key.split("/")).exists() for photo in photos)
 
@@ -980,6 +1041,50 @@ def test_readback_rejects_metadata_for_a_different_remote_object(monkeypatch):
         )
 
 
+@pytest.mark.parametrize("remote_mime", [None, "application/octet-stream"])
+def test_readback_rejects_missing_or_divergent_mime_from_catalog_before_download(
+    monkeypatch, remote_mime: str | None,
+):
+    from app.media_archive_executor import MediaArchiveExecutorError, _verify_remote_object
+
+    payload = b"synthetic"
+    storage = InMemoryArchiveStorage()
+    storage.objects["remote_1"] = (payload, "image/jpeg")
+    monkeypatch.setattr(
+        storage,
+        "read_object",
+        lambda *, remote_id: ArchiveRemoteObject(
+            remote_id, len(payload), remote_mime,
+        ),
+    )
+    downloads: list[str] = []
+    original_download = storage.download_object
+
+    def record_download(*, remote_id: str, destination) -> ArchiveDownloadReceipt:
+        downloads.append(remote_id)
+        return original_download(remote_id=remote_id, destination=destination)
+
+    monkeypatch.setattr(storage, "download_object", record_download)
+    renewals: list[None] = []
+
+    def record_renewal() -> None:
+        renewals.append(None)
+
+    with pytest.raises(MediaArchiveExecutorError) as exc_info:
+        _verify_remote_object(
+            storage,
+            remote_id="remote_1",
+            size_bytes=len(payload),
+            mime_type="image/jpeg",
+            sha256_hex=sha256(payload).hexdigest(),
+            renew=record_renewal,
+        )
+
+    assert str(exc_info.value) == "Metadados remotos divergentes."
+    assert downloads == []
+    assert renewals == []
+
+
 def test_restore_pulls_verifies_promotes_and_charges_once_without_recreating_records(
     tmp_path, monkeypatch,
 ):
@@ -991,7 +1096,10 @@ def test_restore_pulls_verifies_promotes_and_charges_once_without_recreating_rec
         engine, tenant_id, _gallery_id, folder_id, cycle_id, _archive_operation_id,
         restore_operation_id, selection_ids, photo_ids, payload_by_photo,
         source_root, staging_root, storage, claim,
-    ) = _restore_fixture(tmp_path, monkeypatch)
+    ) = _restore_fixture(tmp_path, monkeypatch, provider_routed=True)
+    storage_resolver, provider_resolutions = _recording_provider_resolver(
+        engine, cycle_id, storage,
+    )
 
     def ample_capacity(_path):
         return VolumeCapacity("a" * 64, 100 * 1024**3, 90 * 1024**3)
@@ -1033,7 +1141,7 @@ def test_restore_pulls_verifies_promotes_and_charges_once_without_recreating_rec
             before_history_count = db.scalar(sa.select(sa.func.count()).select_from(CommercialHistoryMedia))
             before_operation_count = db.scalar(sa.select(sa.func.count()).select_from(MediaArchiveOperation))
             result = execute_restore_operation(
-                db, claim, storage=storage, staging_root=staging_root,
+                db, claim, storage_resolver=storage_resolver, staging_root=staging_root,
                 capacity_provider=ample_capacity,
             )
             assert result == MediaArchiveExecutionResult(restore_operation_id, "completed")
@@ -1042,6 +1150,7 @@ def test_restore_pulls_verifies_promotes_and_charges_once_without_recreating_rec
             folder = db.get(PhotoFolder, folder_id)
             operation = db.get(MediaArchiveOperation, restore_operation_id)
             assert cycle.state == "local"
+            assert cycle.manifest_version == 2 and cycle.provider_id is not None
             assert operation.status == "completed"
             assert observed_counts == list(range(cycle.object_count))
             assert observed_finalization == [cycle.object_count] * cycle.object_count
@@ -1057,6 +1166,19 @@ def test_restore_pulls_verifies_promotes_and_charges_once_without_recreating_rec
             assert set(db.scalars(sa.select(MediaArchiveObject.id))) == before_object_ids
             assert db.scalar(sa.select(sa.func.count()).select_from(CommercialHistoryMedia)) == before_history_count
             assert db.scalar(sa.select(sa.func.count()).select_from(MediaArchiveOperation)) == before_operation_count
+            archived_rows = list(db.scalars(sa.select(MediaArchiveObject).where(
+                MediaArchiveObject.tenant_id == tenant_id,
+                MediaArchiveObject.cycle_id == cycle_id,
+            )))
+            assert archived_rows and all(row.provider_id == cycle.provider_id for row in archived_rows)
+            assert len(provider_resolutions) == len(archived_rows)
+            assert {entry[2] for entry in provider_resolutions} == {row.id for row in archived_rows}
+            assert all(
+                entry[0] == tenant_id and entry[1] == cycle_id and entry[3] == "restore"
+                for entry in provider_resolutions
+            )
+            coordinator = db.get(MediaArchiveCoordinator, 1)
+            assert coordinator.active_operation_id is None and coordinator.lease_token is None
             ledger = list(db.scalars(sa.select(PhotographerCreditEntry).where(
                 PhotographerCreditEntry.tenant_id == tenant_id,
                 PhotographerCreditEntry.entry_type == "archive_recovery",
@@ -1100,7 +1222,10 @@ def test_restore_resumes_after_interrupted_partial_promotion_without_double_char
         engine, tenant_id, _gallery_id, folder_id, cycle_id, _archive_operation_id,
         restore_operation_id, selection_ids, photo_ids, payload_by_photo,
         source_root, staging_root, storage, first_claim,
-    ) = _restore_fixture(tmp_path, monkeypatch)
+    ) = _restore_fixture(tmp_path, monkeypatch, provider_routed=True)
+    storage_resolver, provider_resolutions = _recording_provider_resolver(
+        engine, cycle_id, storage,
+    )
 
     def ample_capacity(_path):
         return VolumeCapacity("b" * 64, 100 * 1024**3, 90 * 1024**3)
@@ -1120,7 +1245,7 @@ def test_restore_resumes_after_interrupted_partial_promotion_without_double_char
         with Session(engine, expire_on_commit=False) as db:
             with pytest.raises(SimulatedWorkerTermination):
                 execute_restore_operation(
-                    db, first_claim, storage=storage, staging_root=staging_root,
+                    db, first_claim, storage_resolver=storage_resolver, staging_root=staging_root,
                     capacity_provider=ample_capacity,
                 )
             db.rollback()
@@ -1146,7 +1271,7 @@ def test_restore_resumes_after_interrupted_partial_promotion_without_double_char
             assert retry_claim is not None and retry_claim.operation_id == restore_operation_id
             monkeypatch.setattr(executor, "_promote_verified_object", original_promote)
             retry_result = execute_restore_operation(
-                db, retry_claim, storage=storage, staging_root=staging_root,
+                db, retry_claim, storage_resolver=storage_resolver, staging_root=staging_root,
                 capacity_provider=ample_capacity,
             )
             assert retry_result == MediaArchiveExecutionResult(restore_operation_id, "completed")
@@ -1161,6 +1286,16 @@ def test_restore_resumes_after_interrupted_partial_promotion_without_double_char
                 PhotographerCreditEntry.entry_type == "archive_recovery",
             )))
             assert len(ledger) == 1 and ledger[0].delta == -2
+            archived_rows = list(db.scalars(sa.select(MediaArchiveObject).where(
+                MediaArchiveObject.tenant_id == tenant_id,
+                MediaArchiveObject.cycle_id == cycle_id,
+            )))
+            assert len(provider_resolutions) == 2 * len(archived_rows)
+            assert {entry[2] for entry in provider_resolutions} == {row.id for row in archived_rows}
+            assert all(
+                entry[0] == tenant_id and entry[1] == cycle_id and entry[3] == "restore"
+                for entry in provider_resolutions
+            )
 
         with Session(engine) as db:
             for photo in db.scalars(sa.select(PhotoAsset).where(PhotoAsset.id.in_(photo_ids))):

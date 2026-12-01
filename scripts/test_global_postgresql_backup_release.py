@@ -350,7 +350,7 @@ def test_b1_workflow_is_manual_scoped_and_has_no_mutating_executor() -> None:
     assert re.search(r"(?m)^    needs: review-ready$", approval_job)
     assert re.search(r"(?m)^    environment: global-backup-release$", approval_job)
     assert '"$bundle_result"' in review_job.group("job")
-    assert "20261113_0126 → 20261127_0127 → 20261128_0128 → 20261128_0129 → 20261130_0130 → 20261130_0131 → 20261130_0132" in review_job.group("job")
+    assert "20261113_0126 → 20261127_0127 → 20261128_0128 → 20261128_0129 → 20261130_0130 → 20261130_0131 → 20261130_0132 → 20261201_0133" in review_job.group("job")
     assert '["run_id"]' in text and '["run_attempt"]' in text
     assert '[[ "$ci_run_id" =~ ^[1-9][0-9]*$ && "$ci_run_attempt" =~ ^[1-9][0-9]*$ ]]' in text
     assert "--ci-run-id" in text and "--ci-run-attempt" in text

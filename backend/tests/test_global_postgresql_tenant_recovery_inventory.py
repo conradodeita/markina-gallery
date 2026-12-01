@@ -18,7 +18,10 @@ from app.global_postgresql_tenant_recovery_inventory import (
 def test_current_model_graph_is_fully_classified_but_shared_policy_stays_open() -> None:
     inventory = inspect_tenant_recovery_model(Base.metadata)
 
-    assert len(inventory.tenant_scoped_tables) == 114
+    assert len(inventory.tenant_scoped_tables) == 116
+    assert {"media_archive_provider_binding", "media_archive_provider_credential_ref"} <= set(
+        inventory.tenant_scoped_tables
+    )
     assert inventory.tenant_root_table == "tenant"
     assert set(inventory.shared_fk_targets) == {
         "admin_user",

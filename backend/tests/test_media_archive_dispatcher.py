@@ -15,6 +15,8 @@ from app.auth import (
     MediaArchiveCoordinator,
     MediaArchiveCycle,
     MediaArchiveOperation,
+    MediaArchiveProviderBinding,
+    MediaArchiveProviderCredentialRef,
     ParentGallery,
     PhotoAsset,
     PhotoFolder,
@@ -56,8 +58,8 @@ def test_worker_discovers_claims_and_completes_archive_with_injected_adapter(
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
     monkeypatch.setattr(worker, "_last_media_archive_discovery", 0.0)
+    monkeypatch.setattr(worker, "_MEDIA_ARCHIVE_PROVIDER_ROUTER", None)
     adapter = InMemoryArchiveStorage()
-    monkeypatch.setattr(worker, "_MEDIA_ARCHIVE_RUNTIME_STORAGE", adapter)
 
     with factory() as db:
         tenant = Tenant()
@@ -110,36 +112,89 @@ def test_worker_discovers_claims_and_completes_archive_with_injected_adapter(
             db.flush()
             db.add(PhotoSelection(tenant_id=tenant.id, parent_gallery_id=gallery.id,
                                   client_id=client.id, photo_asset_id=photo.id))
+            provider_id = uuid4()
+            provider = MediaArchiveProviderBinding(
+                id=provider_id,
+                tenant_id=tenant.id,
+                provider_kind="rclone_crypt",
+                provider_identity_fingerprint="a" * 64,
+                fingerprint_key_version=1,
+                destination_identity="synthetic-local-root:dispatch-test",
+                status="active",
+            )
+            db.add(provider)
+            db.flush()
+            db.add(MediaArchiveProviderCredentialRef(
+                tenant_id=tenant.id,
+                provider_id=provider.id,
+                credential_version=1,
+                secret_ref="synthetic-secret-ref://dispatch/v1",
+                status="current",
+            ))
+            cycle = MediaArchiveCycle(
+                tenant_id=tenant.id,
+                parent_gallery_id=gallery.id,
+                folder_id=folder.id,
+                cycle_number=1,
+                state="local",
+                provider_id=provider.id,
+            )
+            db.add(cycle)
+            db.flush()
+            db.add(MediaArchiveOperation(
+                tenant_id=tenant.id,
+                cycle_id=cycle.id,
+                operation_type="archive",
+                status="queued",
+                idempotency_key=f"dispatch:{cycle.id}",
+                actor_type="system",
+                details={"provider_id": str(provider.id)},
+            ))
+            db.flush()
+            provider_id = provider.id
+        else:
+            provider_id = uuid4()
         db.commit()
         source_file = source_root.joinpath(*storage_key.split("/"))
         source_file.parent.mkdir(parents=True, exist_ok=True)
         source_file.write_bytes(b"synthetic-jpeg-for-dispatch")
         tenant_id, folder_id = tenant.id, folder.id
 
-    assert worker.process_next_media_archive_operation() is True
+    if not closing_unreleased and not isolated_cover:
+        worker.configure_media_archive_provider_storages({provider_id: adapter})
+        processed = worker.process_next_media_archive_operation()
+    else:
+        processed = worker.process_next_media_archive_operation(
+            provider_storages={provider_id: adapter},
+        )
+    assert processed is (not closing_unreleased and not isolated_cover)
 
     with factory() as db:
         cycle = db.scalar(select(MediaArchiveCycle).where(
             MediaArchiveCycle.tenant_id == tenant_id,
             MediaArchiveCycle.folder_id == folder_id,
         ))
-        assert cycle is not None
-        assert cycle.state == "archived"
         operation = db.scalar(select(MediaArchiveOperation).where(
             MediaArchiveOperation.tenant_id == tenant_id,
-            MediaArchiveOperation.cycle_id == cycle.id,
+            MediaArchiveOperation.operation_type == "archive",
         ))
-        assert operation is not None
-        assert operation.status == "completed"
-        from app.tenant_closure_obligations import evaluate_closure
-        db.get(Tenant, tenant_id).lifecycle = "closing"
-        db.commit()
-        assert evaluate_closure(db, tenant_id)["blockers"] == []
+        if not closing_unreleased and not isolated_cover:
+            assert cycle is not None
+            assert cycle.state == "archived"
+            assert operation is not None
+            assert operation.status == "completed"
+            from app.tenant_closure_obligations import evaluate_closure
+            db.get(Tenant, tenant_id).lifecycle = "closing"
+            db.commit()
+            assert evaluate_closure(db, tenant_id)["blockers"] == []
+        else:
+            assert cycle is None or cycle.state == "local"
+            assert operation is None
         assert db.scalar(select(func.count()).select_from(MediaArchiveCoordinator).where(
             MediaArchiveCoordinator.active_operation_id.is_not(None),
         )) == 0
-    assert len(adapter.objects) == 2  # foto e manifesto verificados
-    assert not source_file.exists()
+    assert len(adapter.objects) == (2 if not closing_unreleased and not isolated_cover else 0)
+    assert source_file.exists() is (closing_unreleased or isolated_cover)
     engine.dispose()
 
 
@@ -149,8 +204,11 @@ def test_closed_gate_or_missing_adapter_does_not_discover_or_change_cycle(monkey
 
     monkeypatch.setattr(worker, "SessionLocal", forbidden_session)
     monkeypatch.setattr(worker, "_MEDIA_ARCHIVE_RUNTIME_STORAGE", None)
+    monkeypatch.setattr(worker, "_MEDIA_ARCHIVE_PROVIDER_ROUTER", None)
     monkeypatch.setattr(worker, "_last_media_archive_discovery", 0.0)
     assert worker.process_next_media_archive_operation(enabled=False) is False
+    assert worker.process_next_media_archive_operation(enabled=True) is False
+    worker.configure_media_archive_storage(InMemoryArchiveStorage())
     assert worker.process_next_media_archive_operation(enabled=True) is False
 
 
@@ -170,13 +228,13 @@ def test_invalid_staging_prevents_discovery_and_claims(
     monkeypatch.setattr(worker, "_last_media_archive_discovery", 0.0)
 
     assert worker.process_next_media_archive_operation(
-        enabled=True, storage=InMemoryArchiveStorage(),
+        enabled=True, provider_storages={uuid4(): InMemoryArchiveStorage()},
     ) is False
     assert worker._last_media_archive_discovery == 0.0
     assert not served_root.exists()
 
 
-def test_dispatcher_completes_restore_before_new_archive(tmp_path, monkeypatch):
+def test_dispatcher_fails_closed_on_legacy_restore_and_unbound_archive(tmp_path, monkeypatch):
     (
         engine, tenant_id, gallery_id, _folder_id, restore_cycle_id,
         _archive_operation_id, restore_operation_id, _selection_ids, _photo_ids,
@@ -187,7 +245,6 @@ def test_dispatcher_completes_restore_before_new_archive(tmp_path, monkeypatch):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
     monkeypatch.setattr(worker, "_last_media_archive_discovery", 0.0)
-    monkeypatch.setattr(worker, "_MEDIA_ARCHIVE_RUNTIME_STORAGE", adapter)
 
     with factory() as db:
         restore_operation = db.get(MediaArchiveOperation, restore_operation_id)
@@ -215,18 +272,19 @@ def test_dispatcher_completes_restore_before_new_archive(tmp_path, monkeypatch):
         return VolumeCapacity("c" * 64, 100 * 1024**3, 90 * 1024**3)
 
     assert worker.process_next_media_archive_operation(
+        provider_storages={uuid4(): adapter},
         capacity_provider=ample_capacity,
-    ) is True
+    ) is False
 
     with factory() as db:
         restore_operation = db.get(MediaArchiveOperation, restore_operation_id)
-        assert restore_operation.status == "completed"
-        assert db.get(MediaArchiveCycle, restore_cycle_id).state == "local"
+        assert restore_operation.status == "queued"
+        assert db.get(MediaArchiveCycle, restore_cycle_id).state == "archived"
         queued_archives = list(db.scalars(select(MediaArchiveOperation).where(
             MediaArchiveOperation.operation_type == "archive",
             MediaArchiveOperation.status == "queued",
         )))
-        assert len(queued_archives) == 1
+        assert queued_archives == []
         coordinator = db.get(MediaArchiveCoordinator, 1)
         assert coordinator.active_operation_id is None
     engine.dispose()
