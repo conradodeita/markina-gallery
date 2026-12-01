@@ -48,3 +48,12 @@
 - [x] 6.2 Provar recusa de imagem ausente, extra, duplicada ou divergente e de recibo incompleto antes de qualquer adapter mutável.
 - [x] 6.3 Validar diff/OpenSpec/lint e revisão do recorte; registrar que nenhum transporte/aplicação no host foi implementado por esse gate.
 - [ ] 6.4 Concluir adapter mutável somente com inventário revisado de escritores/modelos efetivos, drenagem/quiescência, backup recuperável e plano de recuperação compatível; sem isso, não usar o bridge API/web como executor B1 nem invocar Compose genérico. Gate pendente e registrado em design.md.
+
+## 7. Modelos efetivos e drenagem B1
+
+- [x] 7.1 Reutilizar a prova semântica por entrada B1 com identidade de container/image/project exatas, preservando guardas e comandos mutáveis API/web.
+- [x] 7.2 Coletar digests/categorias dos modelos declarados no host por leitura, sem imprimir Env ou corrigir divergências automaticamente.
+- [x] 7.3 Implementar e validar saída graciosa do preview-adjustment-worker após o ciclo atual por SIGTERM/SIGINT, sem iniciar ciclo seguinte nem mudar fila/retries.
+- [x] 7.4 Revisar evidências, classificar divergências e registrar limites para o executor: imagem publicada, quiescência real, compatibilidade e autorização operacional continuam separados.
+
+Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por semantic_mismatch_environment. Coleta concluída não significa que todos os modelos foram aprovados. Bloqueio e resultados em writer-runtime-inventory-20261201.md; não fechar6.4/3.3a.

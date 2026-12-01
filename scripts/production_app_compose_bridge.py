@@ -161,7 +161,14 @@ def prove_service_model(service: str, model: dict, document: dict, item: dict, i
     Values remain in root memory. Only stable category codes and a digest leave.
     This digest is a semantic identity, never a fabricated Compose config-hash.
     """
-    if service not in SERVICES or not isinstance(model, dict) or set(model) - MODEL_FIELDS:
+    if service not in SERVICES:
+        raise BridgeError("semantic_service_field_unsupported")
+    return _prove_service_model_fields(service, model, document, item, image)
+
+
+def _prove_service_model_fields(service: str, model: dict, document: dict, item: dict, image: dict) -> str:
+    """Comparação pura; cada caller deve impor sua própria guarda de escopo."""
+    if not isinstance(model, dict) or set(model) - MODEL_FIELDS:
         raise BridgeError("semantic_service_field_unsupported")
     config, host = item.get("Config", {}), item.get("HostConfig", {})
     defaults = image.get("Config", {})

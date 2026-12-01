@@ -276,6 +276,16 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `scripts/test_selective_postgresql_host.py`
 - `scripts/test_selective_postgresql_isolator.py`
 
+- `scripts/global_postgresql_backup_runtime.py`
+- `scripts/test_global_postgresql_backup_runtime.py`
+- `scripts/production_app_compose_bridge.py`
+- `scripts/deploy-prod-app-services.sh`
+- `backend/app/preview_adjustment/worker.py`
+- `backend/tests/test_preview_adjustment_worker_shutdown.py`
+- `openspec/changes/add-protected-global-postgresql-backup-release/writer-runtime-inventory-20261201.md`
+
+- `scripts/production-preflight-ssh-wrapper.sh`
+
 ## Paths compartilhados resolvidos
 
 - `frontend/app/admin/platform/page.tsx` — somente B1; excluído de W1.

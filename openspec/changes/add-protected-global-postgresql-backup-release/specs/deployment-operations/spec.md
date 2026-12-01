@@ -62,3 +62,18 @@ Antes de parar escritores ou aplicar schema, o executor SHALL verificar que cada
 #### Scenario: Imagem importada difere da imagem aprovada
 - **WHEN** qualquer um dos quatro targets está ausente, duplicado, tem Image ID diferente ou metadados incompatíveis
 - **THEN** a verificação SHALL recusar a sequência antes de parar escritores, aplicar migrations ou publicar serviços, sem remover imagens para compensar
+
+### Requirement: Conferência de modelos e drenagem dos escritores B1
+O executor SHALL conferir identidades e configuração efetiva dos seis escritores api, worker, preview-adjustment-worker, face-search-worker, face-index-worker e face-maintenance-worker. A prova semântica SHALL reutilizar o contrato de comparação Docker/Compose sem ampliar a allowlist mutável API/web. Dados sensíveis de configuração MUST permanecer em memória no host; somente identidade, digest e códigos de categoria podem sair.
+
+#### Scenario: Configuração divergente
+- **WHEN** ambiente, mounts, rede, política de restart, comando ou outro campo protegido diverge do modelo aprovado
+- **THEN** a prova SHALL recusar o plano sem expor valores nem corrigir o runtime automaticamente
+
+#### Scenario: Parada do worker de ajuste
+- **WHEN** preview-adjustment-worker recebe SIGTERM ou SIGINT
+- **THEN** SHALL concluir o process_one em curso antes de sair, não iniciar outro ciclo e interromper a espera ociosa sem alterar filas, créditos ou retries
+
+#### Scenario: Escritores ou sessão de banco ainda ativos
+- **WHEN** não existe prova de saída graciosa dos seis escritores e de ausência de sessões/transações de escrita incompatíveis com a migration
+- **THEN** o executor MUST NOT aplicar schema nem escalar automaticamente para kill, limpar leases ou declarar quiescência pela ausência de mensagens de erro
