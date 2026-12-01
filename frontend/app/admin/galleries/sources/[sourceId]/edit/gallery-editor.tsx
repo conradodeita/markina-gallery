@@ -699,6 +699,7 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
     updateUpload({ phase: "uploading", current: 0, progress: 0, total: files.length });
     let batchId: string | null = null;
     let firstFailure: { error: unknown; file: File; index: number } | null = null;
+    let confirmedUploads = 0;
     let closeFailure: unknown = null;
     let uploadFiles = files;
     let skippedDuplicates = 0;
@@ -747,6 +748,7 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
             creditUpload.startPhoto(registeredPhotoId, file.name);
             await uploadJpeg(`/api/admin/photo-assets/${registeredPhotoId}/source`, file, () => updateUpload({ phase: "uploading", current: index + 1, progress: index, total: uploadFiles.length, filename: file.name, waiting: true }),
               (loaded, total) => updateUpload({ phase: "uploading", current: index + 1, progress: index + loaded / Math.max(total, 1), total: uploadFiles.length, filename: file.name }));
+            confirmedUploads += 1;
             await creditUpload.refreshPhoto(registeredPhotoId, file.name);
           } catch (error) {
             if (photoId) {
@@ -773,12 +775,12 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
     }
     if (closeFailure) {
       const error = closeFailure instanceof Error ? closeFailure.message : "Não foi possível encerrar o lote de upload.";
-      updateUpload({ phase: "error", current: uploadFiles.length, total: uploadFiles.length, filename: firstFailure?.file.name ?? uploadFiles.at(-1)?.name });
+      updateUpload({ phase: "error", current: confirmedUploads, total: uploadFiles.length, filename: firstFailure?.file.name ?? uploadFiles.at(-1)?.name });
       setMessage(firstFailure ? `${firstFailure.error instanceof Error ? firstFailure.error.message : `Falha ao enviar ${firstFailure.file.name}.`} ${error}` : error);
       return;
     }
     if (firstFailure) {
-      updateUpload({ phase: "error", current: firstFailure.index, total: uploadFiles.length, filename: firstFailure.file.name });
+      updateUpload({ phase: "error", current: confirmedUploads, total: uploadFiles.length, filename: firstFailure.file.name });
       setMessage(firstFailure.error instanceof Error ? firstFailure.error.message : `Falha ao enviar ${firstFailure.file.name}.`);
     } else {
       updateUpload({ phase: "success", current: uploadFiles.length, total: uploadFiles.length });

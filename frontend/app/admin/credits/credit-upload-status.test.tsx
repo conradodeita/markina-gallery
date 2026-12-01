@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useCreditUploadStatus } from "./credit-upload-status";
+import { CreditUploadFeedback, useCreditUploadStatus } from "./credit-upload-status";
 
 afterEach(() => {
   cleanup();
@@ -34,6 +34,41 @@ function jsonResponse(body: unknown) {
 }
 
 describe("estado de créditos por foto", () => {
+  it("mostra a carteira ilimitada uma vez sem repetir mensagens por arquivo", () => {
+    render(<CreditUploadFeedback visible walletState="ready"
+      wallet={{ mode: "unmetered", available_credits: null, reserved_credits: 0, pending_operations: 0 }}
+      items={Array.from({ length: 100 }, (_, index) => ({
+        photoId: `photo-${index}`, filename: `photo-${index}.jpg`, status: "unmetered" as const,
+      }))} onVerifyPending={() => {}} />);
+    expect(screen.getAllByText("Carteira ilimitada")).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Estado de créditos por arquivo" })).toBeNull();
+    expect(screen.queryByText(/Envios ilimitados na conta/)).toBeNull();
+    expect(screen.queryByText(/A conta do proprietário é ilimitada/)).toBeNull();
+  });
+
+  it("preserva pendências financeiras e sua verificação junto à carteira ilimitada", () => {
+    render(<CreditUploadFeedback visible walletState="failed"
+      wallet={{ mode: "unmetered", available_credits: null, reserved_credits: 0, pending_operations: 0 }}
+      items={[
+        { photoId: "confirmed", filename: "confirmed.jpg", status: "unmetered" },
+        { photoId: "pending", filename: "pending.jpg", status: "confirmation_pending" },
+      ]} onVerifyPending={() => {}} />);
+    expect(screen.queryByText("confirmed.jpg")).toBeNull();
+    expect(screen.getByText("pending.jpg")).toBeTruthy();
+    expect(screen.getByText(/Não foi possível consultar o saldo/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verificar estado dos créditos" })).toBeTruthy();
+  });
+
+  it("preserva saldo finito e operações por arquivo", () => {
+    render(<CreditUploadFeedback visible walletState="ready"
+      wallet={{ mode: "finite", available_credits: 7, reserved_credits: 1, pending_operations: 1 }}
+      items={[{ photoId: "reserved", filename: "reserved.jpg", status: "reserved" }]}
+      onVerifyPending={() => {}} />);
+    expect(screen.getByText("7")).toBeTruthy();
+    expect(screen.getByText("reserved.jpg")).toBeTruthy();
+    expect(screen.getByText("1 crédito reservado enquanto o arquivo é recebido.")).toBeTruthy();
+  });
+
   it("ignora a resposta da consulta anterior quando uma nova tentativa já começou", async () => {
     let resolveRead: ((response: Response) => void) | undefined;
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => {

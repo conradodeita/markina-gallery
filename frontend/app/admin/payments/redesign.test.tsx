@@ -20,6 +20,47 @@ function mockFetch() {
 }
 const queries = (mock: ReturnType<typeof mockFetch>) => mock.mock.calls.map(([path]) => path).filter((path) => path.includes("payment-communications?"));
 
+it.each([
+  ["mercadopago:pix", "mercadopago", "pix"],
+  ["mercadopago:credit_card", "mercadopago", "credit_card"],
+  ["pix", "pix", null],
+])("aplica e exporta origem/meio %s sem misturar critérios", async (value, provider, method) => {
+  const mock = mockFetch(); render(<AdminPaymentsPage />);
+  await screen.findByLabelText("Cliente / telefone");
+  fireEvent.change(screen.getByLabelText("Situação financeira"), { target: { value: "awaiting_payment" } });
+  fireEvent.change(screen.getByLabelText("Provedor e meio de pagamento"), { target: { value: "mercadopago:credit_card" } });
+  fireEvent.change(screen.getByLabelText("Provedor e meio de pagamento"), { target: { value } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(queries(mock)).toHaveLength(2));
+  const params = new URL(queries(mock)[1], "http://localhost").searchParams;
+  expect(params.get("payment_provider")).toBe(provider);
+  expect(params.get("payment_method")).toBe(method);
+  expect(params.get("financial_status")).toBe("awaiting_payment");
+  mock.mockResolvedValue(new Response(null, { status: 204 }));
+  fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+  await screen.findByText("Nenhum pedido nos filtros aplicados para exportar.");
+  const exported = new URL(mock.mock.calls.at(-1)![0], "http://localhost").searchParams;
+  expect(exported.get("payment_provider")).toBe(provider);
+  expect(exported.get("payment_method")).toBe(method);
+});
+
+it("oferece seleções em aberto e remove origem financeira incompatível", async () => {
+  const mock = mockFetch(); render(<AdminPaymentsPage />);
+  await screen.findByLabelText("Cliente / telefone");
+  const origin = screen.getByLabelText("Provedor e meio de pagamento");
+  fireEvent.change(origin, { target: { value: "mercadopago:pix" } });
+  fireEvent.change(screen.getByLabelText("Situação financeira"), { target: { value: "open_selections" } });
+  expect(origin).toHaveProperty("disabled", true);
+  expect(origin).toHaveProperty("value", "");
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(queries(mock)).toHaveLength(2));
+  const params = new URL(queries(mock)[1], "http://localhost").searchParams;
+  expect(params.get("financial_status")).toBe("open_selections");
+  expect(params.has("payment_provider") || params.has("payment_method")).toBe(false);
+  fireEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
+  expect(origin).toHaveProperty("disabled", false);
+});
+
 it("inicia com pendências, diferencia Todos e restaura priority ao limpar", async () => {
   const mock = mockFetch(); render(<AdminPaymentsPage />);
   await screen.findByText("Nenhuma pendência prioritária");

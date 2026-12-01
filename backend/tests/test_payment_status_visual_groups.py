@@ -143,7 +143,7 @@ def test_financial_status_groups_use_priority_fifo_and_delivery_field(admin_brow
     assert obsolete_filter.status_code == 422
 
 
-def test_open_selection_is_only_returned_when_financial_filter_is_all(admin_browser):
+def test_open_selection_has_explicit_filter_without_becoming_a_sale(admin_browser):
     with SessionLocal() as db:
         parent = ParentGallery(tenant_id=FIXTURE_TENANT_ID, name="Evento Carrinho", fixed_unit_price_cents=700)
         client = Client(tenant_id=FIXTURE_TENANT_ID, full_name="No carrinho", phone_e164="+5511999876543")
@@ -184,6 +184,11 @@ def test_open_selection_is_only_returned_when_financial_filter_is_all(admin_brow
             photo_asset_id=photo.id,
             client_id=client.id,
         ))
+        db.add(SaleOrder(
+            tenant_id=FIXTURE_TENANT_ID, derived_gallery_id=gallery.id,
+            client_id=client.id, total_cents=1400, payment_status="pending",
+        ))
+        client_id, parent_id = str(client.id), str(parent.id)
         db.commit()
 
     all_statuses = admin_browser.get("/admin/payment-communications")
@@ -196,3 +201,20 @@ def test_open_selection_is_only_returned_when_financial_filter_is_all(admin_brow
     )
     assert awaiting_only.status_code == 200, awaiting_only.text
     assert awaiting_only.json()["selections_without_order"] == []
+
+    params = {"financial_status": "open_selections", "client_id": client_id,
+              "parent_gallery_id": parent_id}
+    opened = admin_browser.get("/admin/payment-communications", params=params)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["groups"] == []
+    assert opened.json()["summary"]["orders"] == 0
+    assert opened.json()["summary"]["selected_carts"] == 1
+    assert opened.json()["selections_without_order"][0]["selected_count"] == 1
+    assert admin_browser.get("/admin/payment-communications/export.csv", params=params).status_code == 204
+    for extra in ({"client_id": str(uuid4())}, {"parent_gallery_id": str(uuid4())},
+                  {"created_from": (now() + timedelta(days=1)).isoformat()},
+                  {"payment_provider": "pix"}, {"payment_method": "pix"}):
+        empty = admin_browser.get("/admin/payment-communications", params={**params, **extra})
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["groups"] == []
+        assert empty.json()["selections_without_order"] == []

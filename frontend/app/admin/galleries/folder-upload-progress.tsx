@@ -20,7 +20,8 @@ export function FolderUploadProgress({ uploads, wallet, walletState, creditItems
   return <div className="folder-upload-progress" aria-label="Progresso dos uploads">
     {batches.map((upload) => <div key={upload.folderId} className={`upload-status upload-status--${upload.phase}`} role="status">
       <small>Pasta {upload.folderName}</small>
-      <strong>{upload.phase === "uploading" ? `Enviando foto ${upload.current} de ${upload.total}` : upload.phase === "success" ? `Upload concluído · ${upload.current} de ${upload.total} fotos` : `Upload interrompido · ${upload.current} de ${upload.total} fotos enviadas`}</strong>
+      <strong>{upload.phase === "uploading" ? `Enviando foto ${upload.current} de ${upload.total}` : upload.phase === "success" ? `Upload concluído · ${upload.current} de ${upload.total} fotos` : upload.current === upload.total ? `Envio confirmado · ${upload.current} de ${upload.total} fotos. Fechamento do lote pendente.` : `Envio encerrado com pendências · ${upload.current} de ${upload.total} fotos com envio confirmado`}</strong>
+      {upload.phase === "error" && upload.current < upload.total ? <small>{upload.total - upload.current} foto(s) sem confirmação de envio.</small> : null}
       {upload.phase === "uploading" ? <progress aria-label={`Progresso do upload em ${upload.folderName}`} value={upload.progress ?? upload.current} max={upload.total} /> : null}
       {upload.filename ? <span>{upload.filename}</span> : null}
       {upload.waiting && upload.phase === "uploading" ? <small>Aguardando o processamento liberar espaço para continuar o envio.</small> : null}

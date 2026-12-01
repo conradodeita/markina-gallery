@@ -1587,10 +1587,10 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     expect(await screen.findByText("1 crédito consumido, confirmado pelo servidor.")).toBeTruthy();
   });
 
-  it("fecha o lote de uma pasta privada enviada pela etapa Imagens mesmo com falha parcial", async () => {
+  it.each(["source", "registration", "close"])("conta envios confirmados e fecha o lote com falha em %s", async (failure) => {
     vi.spyOn(sourceUpload, "jpegStorageKey").mockImplementation(async (_sourceId, _folderId, file) => `private/${file.name}`);
     vi.spyOn(sourceUpload, "uploadJpeg").mockImplementation(async (_path, file) => {
-      if (file.name === "falha.jpg") throw new Error("Transferência interrompida");
+      if (failure === "source" && file.name === "falha.jpg") throw new Error("Transferência interrompida");
     });
     const batchCalls: Array<{ path: string; init?: RequestInit }> = [];
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
@@ -1601,9 +1601,12 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
         status: "released", position: 0, photo_count: 0, preview_url: null,
       }] });
       if (path.endsWith("/upload-batches") && init?.method === "POST") return response({ id: "batch-private" }, 201);
-      if (path.endsWith("/upload-batches/batch-private/close")) return response({ status: "closed" });
+      if (path.endsWith("/upload-batches/batch-private/close")) return failure === "close"
+        ? response({ detail: "Fechamento pendente" }, 503) : response({ status: "closed" });
       if (path.endsWith("/photos") && init?.method === "POST") {
-        return response({ id: JSON.parse(String(init.body)).filename === "falha.jpg" ? "photo-fail" : "photo-ok" }, 201);
+        const name = JSON.parse(String(init.body)).filename;
+        if (failure === "registration" && name === "falha.jpg") return response({ detail: "Cadastro indisponível" }, 503);
+        return response({ id: `photo-${name}` }, 201);
       }
       if (path.endsWith("/photos")) return response({ photos: [] });
       if (path.endsWith("/processing")) return response({
@@ -1625,19 +1628,29 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     const form = input.closest("form")!;
     vi.spyOn(form, "requestSubmit").mockImplementation(() => { fireEvent.submit(form); });
     fireEvent.change(input, { target: { files: [
-      new File(["jpeg"], "falha.jpg", { type: "image/jpeg" }),
-      new File(["jpeg"], "ok.jpg", { type: "image/jpeg" }),
+      new File(["before"], "antes.jpg", { type: "image/jpeg" }),
+      new File(["failed"], "falha.jpg", { type: "image/jpeg" }),
+      new File(["after"], "depois.jpg", { type: "image/jpeg" }),
     ] } });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/photo-folders/private-folder/upload-batches/batch-private/close",
       expect.objectContaining({ method: "POST" }),
     ));
     const registrations = batchCalls.filter(({ path, init }) => path.endsWith("/photos") && init?.method === "POST");
-    expect(registrations).toHaveLength(2);
+    expect(registrations).toHaveLength(3);
     expect(registrations.map(({ init }) => JSON.parse(String(init?.body)).upload_batch_id)).toEqual([
-      "batch-private", "batch-private",
+      "batch-private", "batch-private", "batch-private",
     ]);
-    expect(await screen.findByText("Transferência interrompida")).toBeTruthy();
+    if (failure === "close") {
+      expect(await screen.findByText("Envio confirmado · 3 de 3 fotos. Fechamento do lote pendente.")).toBeTruthy();
+      expect(screen.getByText("Fechamento pendente")).toBeTruthy();
+    } else {
+      expect(await screen.findByText("Envio encerrado com pendências · 2 de 3 fotos com envio confirmado")).toBeTruthy();
+      expect(screen.getByText("1 foto(s) sem confirmação de envio.")).toBeTruthy();
+      expect(sourceUpload.uploadJpeg).toHaveBeenCalledWith(
+        "/api/admin/photo-assets/photo-depois.jpg/source", expect.any(File), expect.any(Function), expect.any(Function),
+      );
+    }
   });
 
   it("não cria lote de notificação para upload de pasta pública na etapa Imagens", async () => {

@@ -334,6 +334,7 @@ services:
       - internal
 
   worker:
+    restart: unless-stopped
     build:
       context: ../backend
       target: backup-worker

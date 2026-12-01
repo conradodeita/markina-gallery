@@ -109,6 +109,7 @@ type Filters = {
   parent_gallery_id?: string;
   financial_status?: string;
   payment_provider?: string;
+  payment_method?: string;
   created_from?: string;
   created_to?: string;
 };
@@ -356,12 +357,14 @@ function PaymentsDashboard() {
     event.preventDefault();
     deepLinkTarget.current = null;
     const data = new FormData(event.currentTarget);
+    const [paymentProvider, paymentMethod] = String(data.get("payment_provider") ?? "").split(":");
     const nextFilters: Filters = {
       query: clientQuery.trim() || undefined,
       client_id: selectedClientId || undefined,
       parent_gallery_id: String(data.get("parent_gallery_id") ?? "") || undefined,
       financial_status: String(data.get("financial_status") ?? "") || undefined,
-      payment_provider: String(data.get("payment_provider") ?? "") || undefined,
+      payment_provider: paymentProvider || undefined,
+      payment_method: paymentMethod || undefined,
       created_from: dateBoundary(data.get("created_from"), false),
       created_to: dateBoundary(data.get("created_to"), true),
     };
@@ -436,11 +439,28 @@ function PaymentsDashboard() {
         <div>
         <div className="filter-grid">
           <label>Galeria pública<select name="parent_gallery_id" value={draftFilters.parent_gallery_id ?? ""} onChange={(event) => setDraftFilters({ ...draftFilters, parent_gallery_id: event.target.value })}><option value="">Todas</option>{dashboard.facets.parent_galleries.map((gallery) => <option key={gallery.id} value={gallery.id}>{gallery.name} ({gallery.count})</option>)}</select></label>
-          <label>Situação financeira<select name="financial_status" value={draftFilters.financial_status ?? ""} onChange={(event) => setDraftFilters({ ...draftFilters, financial_status: event.target.value })}><option value="priority">Pendências prioritárias</option><option value="">Todos</option>{Object.entries(financialPresentation).map(([value, presentation]) => <option key={value} value={value} style={{ color: financialColor[value as FinancialStatus] }}>{presentation.label}</option>)}</select></label>
-          <label>Provedor<select name="payment_provider" value={draftFilters.payment_provider ?? ""}
-            onChange={(event) => setDraftFilters({ ...draftFilters, payment_provider: event.target.value })}>
-            <option value="">Todos</option><option value="pix">PIX do sistema</option>
-            <option value="mercadopago">Mercado Pago</option><option value="infinitepay">InfinitePay (histórico)</option>
+          <label>Situação financeira<select name="financial_status" value={draftFilters.financial_status ?? ""}
+            onChange={(event) => setDraftFilters({ ...draftFilters, financial_status: event.target.value,
+              ...(event.target.value === "open_selections" ? { payment_provider: undefined, payment_method: undefined } : {}) })}>
+            <option value="priority">Pendências prioritárias</option><option value="">Todos</option>
+            <optgroup label="Seleções"><option value="open_selections">Seleções em aberto</option></optgroup>
+            <optgroup label="Pedidos e pagamentos">{Object.entries(financialPresentation).map(([value, presentation]) => <option key={value} value={value} style={{ color: financialColor[value as FinancialStatus] }}>{presentation.label}</option>)}</optgroup>
+          </select></label>
+          <label>Provedor e meio de pagamento<select name="payment_provider"
+            disabled={draftFilters.financial_status === "open_selections"}
+            value={[draftFilters.payment_provider, draftFilters.payment_method].filter(Boolean).join(":")}
+            onChange={(event) => {
+              const [provider, method] = event.target.value.split(":");
+              setDraftFilters({ ...draftFilters, payment_provider: provider || undefined, payment_method: method || undefined });
+            }}>
+            <option value="">Todos</option>
+            <optgroup label="PIX do sistema"><option value="pix">PIX do sistema</option></optgroup>
+            <optgroup label="Mercado Pago">
+              <option value="mercadopago">Mercado Pago — todos os meios</option>
+              <option value="mercadopago:pix">Mercado Pago — PIX</option>
+              <option value="mercadopago:credit_card">Mercado Pago — cartão de crédito</option>
+            </optgroup>
+            <optgroup label="Histórico"><option value="infinitepay">InfinitePay (histórico)</option></optgroup>
           </select></label>
           <label>De<input type="date" name="created_from" value={draftFilters.created_from?.slice(0, 10) ?? ""} onChange={(event) => setDraftFilters({ ...draftFilters, created_from: event.target.value })} /></label>
           <label>Até<input type="date" name="created_to" value={draftFilters.created_to?.slice(0, 10) ?? ""} onChange={(event) => setDraftFilters({ ...draftFilters, created_to: event.target.value })} /></label>
@@ -473,7 +493,7 @@ function PaymentsDashboard() {
     })}</div></section> : null}
 
     {failed ? <p className="form-message form-message--error" role="alert">Não foi possível atualizar. Os dados carregados continuam visíveis.</p> : null}
-    {!dashboard.groups.length && !dashboard.selections_without_order?.length ? <SystemState title={filters.financial_status === "priority" && !hasFilters ? "Nenhuma pendência prioritária" : hasFilters ? "Nenhum pagamento neste filtro" : "Nenhum pedido ainda"} detail="Ajuste os filtros ou selecione Todos para consultar outras situações." /> : null}
+    {!dashboard.groups.length && !dashboard.selections_without_order?.length ? <SystemState title={filters.financial_status === "open_selections" ? "Nenhuma seleção em aberto neste filtro" : filters.financial_status === "priority" && !hasFilters ? "Nenhuma pendência prioritária" : hasFilters ? "Nenhum pagamento neste filtro" : "Nenhum pedido ainda"} detail="Ajuste os filtros ou selecione Todos para consultar outras situações." /> : null}
     {!dashboard.groups.length && !dashboard.selections_without_order?.length && hasFilters ? <MarkinaButton variant="secondary" onClick={clearFilters}>Limpar filtros</MarkinaButton> : null}
 
     <div className="payment-client-groups">
