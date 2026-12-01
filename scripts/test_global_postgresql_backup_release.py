@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import global_postgresql_backup_release as release
 from scripts.global_postgresql_backup_release import (
     BUNDLE_TARGETS,
     CONTROL_PATHS,
@@ -427,6 +428,25 @@ def test_release_manifest_binds_exact_paths_blobs_sha_and_run(tmp_path: Path) ->
             ci_run_id=70, ci_run_attempt=2,
             allowed_paths=frozenset({"allowed.txt"}),
         )
+
+
+def test_manifest_cli_digest_matches_artifact_bytes_and_next_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, base, target = repository(tmp_path)
+    monkeypatch.setattr(release, "__file__", str(root / "scripts/release.py"))
+    allowlist = tmp_path / "allowlist.md"
+    allowlist.write_text(
+        "## B1 — backup global\n- `allowed.txt`\n## Paths compartilhados resolvidos\n", encoding="utf-8",
+    )
+    artifact = tmp_path / "release-manifest.json"
+    context = ["--target-sha", target, "--run-id", "7", "--ci-run-id", "70",
+               "--ci-run-attempt", "2", "--allowlist", str(allowlist)]
+    assert main(["create-manifest", "--base-sha", base, "--output", str(artifact), *context]) == 0
+    created = capsys.readouterr().out.splitlines()[0]
+    assert created == "release_manifest_sha256=" + hashlib.sha256(artifact.read_bytes()).hexdigest()
+    assert main(["verify-manifest", "--manifest", str(artifact), *context]) == 0
+    assert capsys.readouterr().out.strip() == created
 
 
 def test_review_manifest_summary_lists_only_verified_paths_and_blobs(tmp_path: Path) -> None:

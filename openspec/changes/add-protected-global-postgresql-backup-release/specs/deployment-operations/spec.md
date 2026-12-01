@@ -16,6 +16,10 @@ O fluxo específico SHALL exigir SHA completo alcançável em `main`, CI verde p
 - **WHEN** qualquer evidência, path, bundle ou inventário pertence a outro SHA/run ou excede a allowlist
 - **THEN** o fluxo falha fechado antes de alterar o schema ou iniciar serviços
 
+#### Scenario: Manifesto transportado entre jobs
+- **WHEN** o criador grava o manifesto e o job seguinte verifica o artifact
+- **THEN** o SHA-256 dos bytes canônicos gravados SHALL ser idêntico ao digest verificado, sem newline/BOM acrescentado pelo criador
+
 ### Requirement: Migrations do backup são explícitas e ordenadas
 O fluxo SHALL aplicar somente a cadeia aprovada `20261127_0127` → `20261128_0128` → `20261128_0129` → `20261130_0130` → `20261130_0131` → `20261130_0132`, com a imagem `migrate` do mesmo SHA, e confirmar a revisão `20261130_0132` antes de iniciar os binários compatíveis de `api`, `web` e `worker`.
 

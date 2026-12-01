@@ -654,10 +654,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_id=args.run_id, ci_run_id=args.ci_run_id,
                 ci_run_attempt=args.ci_run_attempt, allowed_paths=allowed,
             )
-            args.output.write_text(
-                json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n",
-                encoding="utf-8",
-            )
+            args.output.write_bytes(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8"))
             digest = hashlib.sha256(args.output.read_bytes()).hexdigest()
             print(f"release_manifest_sha256={digest}")
             print(f"release_manifest_paths={len(manifest['paths'])}")

@@ -201,3 +201,13 @@ Revisão independente somente leitura não identificou bloqueador de commit/push
 ### Ajuste do lint do candidato 518ed8c5
 
 A CI46634852076 aprovou imagens AMD64/ARM64 (incluindo o smoke migrate acrescentado), frontend, OpenSpec e gitleaks. Backend-quality falhou em I001 no teste de migration; shards ficaram dependentes desse gate e não constituem evidência verde do candidato. O comando local com --config backend/pyproject.toml havia fixado uma raiz de projeto diferente da autodetecção usada pela CI, alterando a classificação do import app. Foi restaurada a separação exigida pelo comando exato da CI, ruff check backend/app backend/tests, que passou com Ruff0.17.6. Nenhum comportamento mudou; os 72 testes locais permanecem evidência no mesmo código funcional. Nova CI do novo SHA é obrigatória.
+
+## Primeira execução real de preparação B1 — 01/12/2026
+
+Main7fad2868 e CI46647186683 verdes. O inventário protegido46651326020 foi concluído com sucesso após aprovação do proprietário: collected_at2026-12-01T13:00:03Z, complete/review_required, fingerprint416197807bfb57961d6e7076e78e4332669bef847bda0d1f470a773c2dc0610a; recibo mínimo aceito pelo parser B1. A coleta não autoriza ensaio ou publicação.
+
+Foi disparado B1 run46652228409 nesse mesmo SHA e com esse recibo. validate-source passou; build-bundle falhou na revalidação do digest do manifesto antes dos builds. review-inventory/review-ready/release-approval foram skipped. Não houve acesso ao host por B1, criação de imagem, migration ou publicação operacional.
+
+Causa reproduzida pela CLI em repositório sintético: create-manifest gravava JSON canônico seguido de newline e retornava SHA256 dos bytes do arquivo; verify-manifest calculava SHA256 da representação canônica sem newline. A nova regressão create→arquivo→verify falhou antes da correção. O criador agora grava exatamente os bytes UTF8 canônicos sem newline/BOM, mantendo hash dos bytes do artifact igual ao verificado. Não foram relaxados SHA, CI, allowlist, digest ou gates de aprovação.
+
+Validação após correção:57 testes scripts/test_global_postgresql_backup_release.py passaram; Ruff0.17.6, OpenSpec estrito e diff-check passaram. Revisão independente somente leitura não identificou bloqueador. Não foram repetidos builds/testes de migration inalterados. Nova CI e integração são obrigatórias; a repetição B1 exige inventário vinculado ao novo SHA, sem reaproveitar o recibo7fad2868 como se pertencesse a outro commit. Os gates/executor operacional continuam pendentes.
