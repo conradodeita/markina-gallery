@@ -243,6 +243,7 @@ def test_real_compose_config_roundtrip_preserves_private_literals_without_resour
     literal = "synthetic-$UNDEFINED_PYP_VALUE-${UNDEFINED_PYP_VALUE:-replacement}-$$"
     item["Config"]["Env"].append("SYNTHETIC_LITERAL=" + literal)
     item["Config"]["Labels"]["synthetic.literal"] = literal
+    item["HostConfig"].update(Memory=268435456, MemorySwap=536870912)
     context["expected_runtime_sha256"] = bridge.adoption_runtime_binding({service: item})[service]["configuration"]
     prepared = prepare_writer_model_adoption(service, item, image, **context)
 
@@ -259,5 +260,50 @@ def test_real_compose_config_roundtrip_preserves_private_literals_without_resour
     model = resolved.private_document["services"][service]
     assert model["environment"]["SYNTHETIC_LITERAL"] == literal
     assert model["labels"]["synthetic.literal"] == literal
+    assert bridge.byte_count(model["memswap_limit"]) == 536870912
     assert resolved.summary["compose_resolution"] == "verified"
     assert resolved.summary["installation"] == "not_performed"
+
+
+@pytest.mark.parametrize("total", [268435456, 536870912, -1])
+def test_memory_swap_total_is_preserved_and_drift_is_refused(total):
+    item, image, context = fixture()
+    item["HostConfig"].update(Memory=268435456, MemorySwap=total)
+    context["expected_runtime_sha256"] = bridge.adoption_runtime_binding({"worker": item})["worker"]["configuration"]
+    prepared = prepare_writer_model_adoption("worker", item, image, **context)
+    document = prepared.private_document
+    assert document["services"]["worker"]["memswap_limit"] == total
+    different = deepcopy(item)
+    different["HostConfig"]["MemorySwap"] = 805306368
+    assert bridge.runtime_semantic_identity(item) != bridge.runtime_semantic_identity(different)
+    document["services"]["worker"]["memswap_limit"] = total + 1 if total >= 0 else 536870912
+    with pytest.raises(bridge.BridgeError):
+        prove_writer_model("worker", document, item, image,
+                           **{key: value for key, value in context.items() if key != "expected_runtime_sha256"})
+
+
+@pytest.mark.parametrize("value", [True, False, -2, -1.0, "1.1", "-2", "128m"])
+def test_invalid_or_insufficient_memory_swap_never_passes(value):
+    item, image, context = fixture()
+    item["HostConfig"].update(Memory=268435456, MemorySwap=536870912)
+    context["expected_runtime_sha256"] = bridge.adoption_runtime_binding({"worker": item})["worker"]["configuration"]
+    prepared = prepare_writer_model_adoption("worker", item, image, **context)
+    document = prepared.private_document
+    document["services"]["worker"]["memswap_limit"] = value
+    with pytest.raises(bridge.BridgeError):
+        prove_writer_model("worker", document, item, image,
+                           **{key: value for key, value in context.items() if key != "expected_runtime_sha256"})
+
+
+@pytest.mark.parametrize("value", [None, 0, "0", "512m"])
+def test_compose_memory_swap_default_matches_doubled_memory(value):
+    item, image, context = fixture()
+    item["HostConfig"].update(Memory=268435456, MemorySwap=536870912)
+    context["expected_runtime_sha256"] = bridge.adoption_runtime_binding({"worker": item})["worker"]["configuration"]
+    document = prepare_writer_model_adoption("worker", item, image, **context).private_document
+    if value is None:
+        document["services"]["worker"].pop("memswap_limit")
+    else:
+        document["services"]["worker"]["memswap_limit"] = value
+    assert prove_writer_model("worker", document, item, image,
+                              **{key: value for key, value in context.items() if key != "expected_runtime_sha256"})

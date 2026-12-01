@@ -99,3 +99,7 @@ O validador SHALL vincular o modelo preparado ao runtime revalidado e exigir res
 #### Scenario: Deriva ou resolução incompatível
 - **WHEN** configuração/saúde/identidade diverge da proposta, resolução falha ou inclui serviço/imagem/campo não autorizado
 - **THEN** o validador SHALL recusar com erro sanitizado e não instalar ou alterar o modelo/runtime
+
+#### Scenario: Limite de memória e swap existente
+- **WHEN** o runtime possui limite total MemorySwap suportado
+- **THEN** a tradução SHALL preservar esse valor em memswap_limit e a prova SHALL recusar divergência, quantidade inválida ou limite total positivo menor que a memória, sem alterar o host ou ignorar o campo
