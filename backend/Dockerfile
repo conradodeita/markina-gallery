@@ -117,6 +117,14 @@ COPY licenses/backup-tools/rclone-COPYING /usr/share/licenses/rclone/COPYING
 
 CMD ["python", "-m", "app.worker"]
 
+# Target exclusivo do canal B1. Sem comando explícito de aplicação, apenas
+# confere a revisão; não inicia serviços nem ativa o scheduler.
+FROM backend-runtime-base AS migrate
+
+LABEL com.markina-gallery.build-target="migrate"
+
+CMD ["python", "-m", "app.global_postgresql_backup_release_migration", "check"]
+
 # Mantido como último estágio para que os builds existentes da API/migrate
 # continuem sem Restic/Rclone e sem exigir TARGETARCH.
 FROM backend-runtime-base AS api-runtime
