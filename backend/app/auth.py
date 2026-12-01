@@ -31,6 +31,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -5509,6 +5510,8 @@ class GlobalPostgreSQLBackupOperation(Base):
             "error_code IS NULL OR error_code IN ("
             "'backup_disabled', 'daily_backup_already_completed', 'daily_backup_already_uncertain', "
             "'daily_backup_unavailable', 'isolated_target_unavailable', 'snapshot_unavailable', "
+            "'github_app_unavailable', 'github_app_auth_failed', 'github_dispatch_rejected', "
+            "'github_dispatch_unknown', "
             "'configuration_invalid', 'tool_unavailable', 'tool_version_unverified', "
             "'tool_version_mismatch', 'database_configuration_invalid', "
             "'database_credentials_permissions_unverified', 'database_configuration_cleanup_failed', "
@@ -5516,7 +5519,10 @@ class GlobalPostgreSQLBackupOperation(Base):
             "'snapshot_readback_failed', 'backup_receipt_invalid', 'retention_receipt_invalid', "
             "'retention_forget_unverified', 'retention_inventory_failed', 'retention_inventory_invalid', "
             "'retention_result_unverified', 'retention_scope_ambiguous', 'retention_target_invalid', "
-            "'retention_target_not_latest', 'retention_target_unverified', 'operation_failed', "
+            "'retention_target_not_latest', 'retention_target_unverified', "
+            "'restore_callback_conflict', 'restore_callback_receipt_invalid', "
+            "'restore_cleanup_unverified', 'restore_execution_failed', 'restore_result_unknown', "
+            "'restore_snapshot_not_latest', 'operation_failed', "
             "'operation_interrupted')",
             name="ck_global_postgresql_backup_operation_error_code",
         ),
@@ -5528,9 +5534,34 @@ class GlobalPostgreSQLBackupOperation(Base):
             "(status IN ('failed', 'unknown', 'unavailable') AND finished_at IS NOT NULL AND error_code IS NOT NULL)",
             name="ck_global_postgresql_backup_operation_state_shape",
         ),
+        CheckConstraint(
+            "(workflow_run_id IS NULL AND workflow_run_attempt IS NULL) OR "
+            "(action = 'prepare_restore' AND workflow_run_id > 0 AND workflow_run_attempt = 1)",
+            name="ck_global_postgresql_backup_operation_workflow_link",
+        ),
         Index(
             "ix_global_postgresql_backup_operation_status_created",
             "status", "created_at",
+        ),
+        Index(
+            "uq_global_postgresql_backup_operation_workflow_run",
+            "workflow_run_id",
+            unique=True,
+        ),
+        CheckConstraint(
+            "(restore_receipt_json IS NULL AND restore_receipt_sha256 IS NULL) OR "
+            "(action = 'prepare_restore' AND restore_receipt_json IS NOT NULL "
+            "AND restore_receipt_sha256 IS NOT NULL AND length(restore_receipt_sha256) = 64 "
+            "AND lower(restore_receipt_sha256) = restore_receipt_sha256)",
+            name="ck_global_postgresql_backup_operation_restore_receipt_pair",
+        ),
+        CheckConstraint(
+            "(selective_tenant_id IS NULL AND selective_snapshot_id IS NULL "
+            "AND selective_workflow_sha IS NULL) OR "
+            "(action = 'prepare_restore' AND selective_tenant_id IS NOT NULL "
+            "AND selective_snapshot_id IS NOT NULL AND length(selective_snapshot_id) = 64 "
+            "AND selective_workflow_sha IS NOT NULL AND length(selective_workflow_sha) = 40)",
+            name="ck_global_postgresql_backup_operation_selective_binding",
         ),
     )
 
@@ -5544,6 +5575,13 @@ class GlobalPostgreSQLBackupOperation(Base):
     backup_run_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("global_postgresql_backup_run.id", ondelete="RESTRICT"), nullable=True,
     )
+    workflow_run_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    workflow_run_attempt: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    selective_tenant_id: Mapped[UUID | None] = mapped_column(nullable=True)
+    selective_snapshot_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    selective_workflow_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    restore_receipt_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    restore_receipt_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)

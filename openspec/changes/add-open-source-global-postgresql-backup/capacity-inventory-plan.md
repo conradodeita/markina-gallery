@@ -2,7 +2,7 @@
 
 ## Estado e limite
 
-A task 4.4 prepara uma operação de inventário localmente revisável; nenhum host foi acessado, workflow foi despachado ou recurso operacional alterado. A capacidade atual do servidor continua desconhecida. O resultado futuro mede fatos para revisão humana; não aprova automaticamente um ensaio nem substitui a autorização operacional específica da task 4.5.
+A task 4.4 prepara uma operação de inventário localmente revisável. Nenhum workflow foi despachado ou recurso operacional alterado. Em 30/11/2026, uma consulta direta de leitura via SSH observou parte da capacidade atual; o resumo sanitizado está em `validation-results.md`. Essa consulta ficou fora do canal protegido e não fecha a task 4.4. O resultado mede fatos para revisão humana; não aprova automaticamente um ensaio nem substitui a autorização operacional específica da task 4.5.
 
 ## Canal escolhido
 
@@ -36,4 +36,8 @@ Testes sintéticos cobrem parsing e validação do contrato, endpoint local fixo
 
 ## Relação com o bootstrap 1.4
 
-O canal de inventário apenas prepara dados. Não restaura PostgreSQL e não é o workflow dedicado de bootstrap da task 1.4. Um bootstrap ainda depende da configuração/credencial Restic-Rclone recuperável fora do host, identidade e acesso autorizados, alvo isolado fixo com capacidade/limites, contrato verificável de limpeza e recibos sanitizados. Esses pré-requisitos não existem comprovados nesta worktree; não criar inputs secretos, caminho de alvo, mount ou workflow que aparente ser executável antes de resolvê-los.
+O canal de inventário apenas prepara dados. Não restaura PostgreSQL e não é o workflow dedicado de bootstrap da task 1.4. A aprovação do proprietário em 28/11/2026 autorizou implementação e testes sintéticos locais, sem execução no host. A decisão superveniente registrada em `handoff-bootstrap-review.md` escolheu como fonte operacional arquivos fixos sob `/etc/pyp-global-postgresql-backup/` (`repository`, `restic-password`, `rclone.conf`), com diretório `root:root 0700` e arquivos regulares `root:root 0600`, sem links simbólicos/hard links. Essa escolha não equivale a provisionamento ou verificação: nenhum arquivo foi criado, lido ou validado no host.
+
+O helper exige `GLOBAL_POSTGRESQL_BACKUP_REPOSITORY`, `GLOBAL_POSTGRESQL_BACKUP_RESTIC_PASSWORD_FILE`, `GLOBAL_POSTGRESQL_BACKUP_RCLONE_CONFIG_FILE` e `GLOBAL_POSTGRESQL_BACKUP_CODE_ROOT`. A ponte não transporta os arquivos: a operação allowlisted no host deve lê-los somente dos caminhos fixos escolhidos, e falhar fechado se ausentes ou inseguros. As duas localidades escolhidas pelo proprietário para cópias de custódia são o PC e uma subpasta privada no Drive; elas não são fonte de runtime automaticamente disponível ao runner. A decisão vigente não exige uma terceira cópia offline. A análise e o estado da decisão estão em `handoff-bootstrap-review.md`.
+
+Portanto, código local pode avançar com configuração sintética e sem declarar prontidão operacional. A fonte foi escolhida por decisão do proprietário, mas provisionamento, ownership/modes, presença, consistência com o destino aprovado e leitura pelo helper continuam gates futuros. Não adicionar segredo/path como input manual, montar arquivo não verificado ou alegar que o canal SSH existente já transporta a configuração. Inventário/capacidade, fingerprint e autorização operacional continuam gates separados.

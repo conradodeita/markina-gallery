@@ -60,6 +60,9 @@ def downgrade() -> None:
     connection = op.get_bind()
     if connection.dialect.name != "postgresql":
         raise RuntimeError("Rollback do estado de backup global requer PostgreSQL.")
+    connection.exec_driver_sql(
+        "LOCK TABLE global_postgresql_backup_run IN ACCESS EXCLUSIVE MODE NOWAIT"
+    )
     has_history = connection.scalar(
         sa.text("SELECT EXISTS (SELECT 1 FROM global_postgresql_backup_run)")
     )

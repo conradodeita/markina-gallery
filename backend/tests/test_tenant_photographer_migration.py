@@ -643,6 +643,110 @@ def revision_module():
     return module
 
 
+def global_backup_run_revision_module():
+    path = BACKEND / "migrations/versions/20261127_0127_global_postgresql_backup_runs.py"
+    spec = importlib.util.spec_from_file_location("global_backup_run_0127_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def global_backup_retention_revision_module():
+    path = BACKEND / "migrations/versions/20261128_0128_global_postgresql_backup_retention_state.py"
+    spec = importlib.util.spec_from_file_location("global_backup_retention_0128_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_global_backup_run_downgrade_locks_before_refusing_existing_history(monkeypatch):
+    module = global_backup_run_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    events = []
+    connection.exec_driver_sql.side_effect = lambda sql: events.append(("lock", sql))
+    connection.scalar.side_effect = lambda sql: (events.append(("history", str(sql))) or True)
+    drop_index = Mock()
+    drop_table = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_index", drop_index)
+    monkeypatch.setattr(module.op, "drop_table", drop_table)
+
+    with pytest.raises(RuntimeError, match="Preserve histórico do backup global"):
+        module.downgrade()
+
+    assert events == [
+        ("lock", "LOCK TABLE global_postgresql_backup_run IN ACCESS EXCLUSIVE MODE NOWAIT"),
+        ("history", "SELECT EXISTS (SELECT 1 FROM global_postgresql_backup_run)"),
+    ]
+    drop_index.assert_not_called()
+    drop_table.assert_not_called()
+
+
+def test_global_backup_run_downgrade_lock_failure_aborts_before_history_check(monkeypatch):
+    module = global_backup_run_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    connection.exec_driver_sql.side_effect = RuntimeError("lock unavailable")
+    drop_index = Mock()
+    drop_table = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_index", drop_index)
+    monkeypatch.setattr(module.op, "drop_table", drop_table)
+
+    with pytest.raises(RuntimeError, match="lock unavailable"):
+        module.downgrade()
+
+    connection.scalar.assert_not_called()
+    drop_index.assert_not_called()
+    drop_table.assert_not_called()
+
+
+def test_global_backup_retention_downgrade_locks_before_refusing_retention_history(monkeypatch):
+    module = global_backup_retention_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    events = []
+    connection.exec_driver_sql.side_effect = lambda sql: events.append(("lock", sql))
+    connection.scalar.side_effect = lambda sql: (events.append(("history", str(sql))) or True)
+    drop_constraint = Mock()
+    drop_column = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_constraint", drop_constraint)
+    monkeypatch.setattr(module.op, "drop_column", drop_column)
+
+    with pytest.raises(RuntimeError, match="Preserve estados de retenção do backup global"):
+        module.downgrade()
+
+    assert events[0] == (
+        "lock",
+        "LOCK TABLE global_postgresql_backup_run IN ACCESS EXCLUSIVE MODE NOWAIT",
+    )
+    assert events[1][0] == "history"
+    assert "retention_status != 'unknown'" in events[1][1]
+    drop_constraint.assert_not_called()
+    drop_column.assert_not_called()
+
+
+def test_global_backup_retention_downgrade_lock_failure_aborts_before_history_check(monkeypatch):
+    module = global_backup_retention_revision_module()
+    connection = Mock()
+    connection.dialect.name = "postgresql"
+    connection.exec_driver_sql.side_effect = RuntimeError("lock unavailable")
+    drop_constraint = Mock()
+    drop_column = Mock()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    monkeypatch.setattr(module.op, "drop_constraint", drop_constraint)
+    monkeypatch.setattr(module.op, "drop_column", drop_column)
+
+    with pytest.raises(RuntimeError, match="lock unavailable"):
+        module.downgrade()
+
+    connection.scalar.assert_not_called()
+    drop_constraint.assert_not_called()
+    drop_column.assert_not_called()
+
+
 def test_falha_apos_backfill_reverte_colunas_e_dados(migration_db, monkeypatch):
     _, engine = migration_db
     with engine.begin() as connection:

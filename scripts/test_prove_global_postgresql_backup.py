@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import uuid
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,9 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.prove_global_postgresql_backup import (
     APPLICATION_FIXTURE_DOMAINS,
     ProofFailure,
+    _assert_synthetic_application_role_profile,
     _cancelled_preview_adjustment_fixture,
     _completed_asset_file_cleanup_fixture,
     _copy_synthetic_repository,
+    _development_whatsapp_channel_fixture,
+    _disabled_raw_development_settings_fixture,
     _fixture_row_summary,
     _fixture_uuid,
     _global_backup_receipt_fixture,
@@ -41,7 +44,7 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
     def test_global_backup_receipt_fixture_covers_verified_and_unknown_states(
         self,
     ) -> None:
-        observed_at = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 27, 12, tzinfo=UTC)
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
 
         rows = _global_backup_receipt_fixture("synthetic-proof", tenant_id, observed_at)
@@ -72,6 +75,10 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
         self.assertEqual(
             APPLICATION_FIXTURE_DOMAINS["inert_payment_message_template"],
             ("payment_message_template",),
+        )
+        self.assertEqual(
+            APPLICATION_FIXTURE_DOMAINS["development_whatsapp_sandbox"],
+            ("whatsapp_channel_settings",),
         )
         self.assertEqual(
             APPLICATION_FIXTURE_DOMAINS["legacy_payment_without_provider_issue"],
@@ -149,17 +156,130 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
             APPLICATION_FIXTURE_DOMAINS["disabled_legacy_preview_adjustment"],
             ("preview_adjustment_settings",),
         )
+        self.assertEqual(
+            APPLICATION_FIXTURE_DOMAINS["disabled_raw_development"],
+            ("raw_development_settings",),
+        )
         tables = [
             table for group in APPLICATION_FIXTURE_DOMAINS.values() for table in group
         ]
         self.assertEqual(len(tables), len(set(tables)))
+
+    def test_fixture_domain_registry_matches_tenant_scoped_models_without_database_connection(
+        self,
+    ) -> None:
+        backend_root = str(Path(__file__).resolve().parents[1] / "backend")
+        inserted_backend_root = backend_root not in sys.path
+        if inserted_backend_root:
+            sys.path.insert(0, backend_root)
+        try:
+            with patch.dict("os.environ", {"DATABASE_URL": "sqlite://"}, clear=False):
+                from app.auth import Base
+        finally:
+            if inserted_backend_root:
+                sys.path.remove(backend_root)
+
+        tenant_tables = {
+            name
+            for name, table in Base.metadata.tables.items()
+            if table.c.get("tenant_id") is not None
+        }
+        fixture_tables = [
+            name for group in APPLICATION_FIXTURE_DOMAINS.values() for name in group
+        ]
+        fixture_table_set = set(fixture_tables)
+
+        self.assertEqual(len(tenant_tables), 114)
+        self.assertEqual(len(fixture_tables), 67)
+        self.assertEqual(len(fixture_table_set), len(fixture_tables))
+        self.assertTrue(fixture_table_set <= tenant_tables)
+        self.assertEqual(len(tenant_tables - fixture_table_set), 47)
+
+    def test_raw_development_fixture_is_opted_out_and_has_no_source_data(self) -> None:
+        observed_at = datetime(2026, 11, 29, 12, tzinfo=UTC)
+        tenants = (
+            uuid.UUID("00000000-0000-4000-8000-000000000001"),
+            uuid.UUID("00000000-0000-4000-8000-000000000002"),
+        )
+
+        rows = [
+            _disabled_raw_development_settings_fixture(tenant_id, observed_at)
+            for tenant_id in tenants
+        ]
+
+        self.assertEqual([row["tenant_id"] for row in rows], list(tenants))
+        for row in rows:
+            self.assertEqual(row["id"], 1)
+            self.assertIs(row["enabled"], False)
+            self.assertEqual(row["selected_engine"], "lightcraft")
+            self.assertEqual(row["release_check_status"], "unknown")
+            self.assertEqual(row["updated_at"], observed_at)
+            self.assertTrue(
+                all(
+                    row[field] is None
+                    for field in (
+                        "lightcraft_latest_stable_version",
+                        "lightcraft_latest_stable_url",
+                        "lightcraft_latest_stable_published_at",
+                        "last_release_check_at",
+                    )
+                )
+            )
+        self.assertEqual(
+            set(rows[0]),
+            {
+                "tenant_id",
+                "id",
+                "enabled",
+                "selected_engine",
+                "lightcraft_latest_stable_version",
+                "lightcraft_latest_stable_url",
+                "lightcraft_latest_stable_published_at",
+                "last_release_check_at",
+                "release_check_status",
+                "updated_at",
+            },
+        )
+
+    def test_whatsapp_channel_fixture_is_development_sandbox_without_credentials(
+        self,
+    ) -> None:
+        first_tenant = uuid.UUID("00000000-0000-4000-8000-000000000001")
+        second_tenant = uuid.UUID("00000000-0000-4000-8000-000000000003")
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
+
+        first = _development_whatsapp_channel_fixture(
+            "synthetic-proof", first_tenant, observed_at
+        )
+        second = _development_whatsapp_channel_fixture(
+            "synthetic-proof", second_tenant, observed_at
+        )
+
+        self.assertEqual(first["tenant_id"], first_tenant)
+        self.assertEqual(first["environment"], "development")
+        self.assertEqual(first["status"], "sandbox")
+        self.assertEqual(first["updated_at"], observed_at)
+        for field in (
+            "expected_phone_e164",
+            "connected_phone_e164",
+            "last_error",
+            "last_checked_at",
+        ):
+            self.assertIsNone(first[field])
+        self.assertEqual(
+            first["id"],
+            _fixture_uuid(
+                "synthetic-proof", first_tenant, "development-whatsapp-channel"
+            ),
+        )
+        self.assertNotEqual(first["id"], second["id"])
 
     def test_global_pix_fixture_is_unconfigured_and_contains_no_payment_data(
         self,
     ) -> None:
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
         admin_id = uuid.UUID("00000000-0000-4000-8000-000000000002")
-        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
 
         row = _unconfigured_global_pix_fixture(
             "synthetic-proof", tenant_id, admin_id, observed_at
@@ -186,7 +306,7 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
     ) -> None:
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
         admin_id = uuid.UUID("00000000-0000-4000-8000-000000000002")
-        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
         row = _unconfigured_global_pix_fixture(
             "synthetic-proof", tenant_id, admin_id, observed_at
         )
@@ -209,7 +329,7 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
     def test_payment_message_template_fixture_is_tenant_scoped_and_inert(self) -> None:
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
         other_tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000003")
-        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
 
         row = _inert_payment_message_template_fixture(
             "synthetic-proof", tenant_id, observed_at
@@ -236,7 +356,7 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
     ) -> None:
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
         client_id = uuid.UUID("00000000-0000-4000-8000-000000000002")
-        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
 
         row = _legacy_payment_without_provider_issue_fixture(
             "synthetic-proof",
@@ -258,7 +378,7 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
         self,
     ) -> None:
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
-        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
 
         row = _completed_asset_file_cleanup_fixture(
             "synthetic-proof", tenant_id, observed_at
@@ -282,7 +402,7 @@ class ApplicationFixtureDomainTests(unittest.TestCase):
     ) -> None:
         tenant_id = uuid.UUID("00000000-0000-4000-8000-000000000001")
         photo_id = uuid.UUID("00000000-0000-4000-8000-000000000002")
-        observed_at = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        observed_at = datetime(2026, 11, 28, 12, tzinfo=UTC)
 
         row = _cancelled_preview_adjustment_fixture(
             "synthetic-proof", tenant_id, photo_id, observed_at
@@ -440,6 +560,41 @@ class SyntheticRepositoryPortabilityTests(unittest.TestCase):
 
 
 class SchemaComparisonTests(unittest.TestCase):
+    def test_synthetic_application_role_profile_requires_observed_attributes(
+        self,
+    ) -> None:
+        profile = (True, True, True, True, True, True, True, -1, True)
+        _assert_synthetic_application_role_profile(
+            {"roles": [("synthetic-app-role", *profile)]},
+            "synthetic-app-role",
+        )
+
+        with self.assertRaisesRegex(
+            ProofFailure, "synthetic_application_role_profile_unexpected"
+        ):
+            _assert_synthetic_application_role_profile(
+                {"roles": [("synthetic-app-role", *profile[:-2], 0, True)]},
+                "synthetic-app-role",
+            )
+        with self.assertRaisesRegex(
+            ProofFailure, "synthetic_application_role_profile_unexpected"
+        ):
+            _assert_synthetic_application_role_profile(
+                {"roles": [("synthetic-app-role", *profile[:-1], False)]},
+                "synthetic-app-role",
+            )
+
+    def test_synthetic_application_role_profile_requires_one_matching_role(
+        self,
+    ) -> None:
+        profile = (True, True, True, True, True, True, True, -1, True)
+        with self.assertRaisesRegex(
+            ProofFailure, "synthetic_application_role_profile_unexpected"
+        ):
+            _assert_synthetic_application_role_profile(
+                {"roles": [("different-role", *profile)]}, "synthetic-app-role"
+            )
+
     def test_row_inventory_difference_summary_reports_only_metadata(self) -> None:
         expected = {"proof_fixture.snapshot": {"count": 2, "sha256": "a" * 64}}
         actual = {"proof_fixture.snapshot": {"count": 1, "sha256": "b" * 64}}

@@ -19,7 +19,7 @@ import time
 import uuid
 import zipfile
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as datetime_time
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
@@ -85,6 +85,7 @@ APPLICATION_FIXTURE_DOMAINS: dict[str, tuple[str, ...]] = {
     "disabled_payment_preferences": ("payment_preferences",),
     "unconfigured_global_pix": ("global_pix_settings",),
     "inert_payment_message_template": ("payment_message_template",),
+    "development_whatsapp_sandbox": ("whatsapp_channel_settings",),
     "tenant_credit_wallet_modes": ("tenant_credit_wallet",),
     "tenant_branding": ("branding_settings",),
     "inactive_progressive_pricing": (
@@ -118,6 +119,7 @@ APPLICATION_FIXTURE_DOMAINS: dict[str, tuple[str, ...]] = {
     "gallery_lifecycle_history": ("gallery_lifecycle_operation",),
     "disabled_legacy_preview_adjustment": ("preview_adjustment_settings",),
     "cancelled_preview_adjustment_queue": ("preview_adjustment",),
+    "disabled_raw_development": ("raw_development_settings",),
 }
 RUNNER_RESTIC_WINDOWS_ARCHIVE_SHA256 = (
     "bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe"
@@ -584,11 +586,14 @@ def _role_inventory(engine: Engine, roles: tuple[str, str, str]) -> dict[str, An
     with engine.connect() as connection:
         role_rows = connection.execute(
             sa.text(
-                """SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb,
-                          rolcanlogin, rolreplication, rolbypassrls, rolconnlimit
-                     FROM pg_roles
-                    WHERE rolname IN (:owner, :reader, :member)
-                    ORDER BY rolname"""
+                """SELECT role.rolname, role.rolsuper, role.rolinherit,
+                          role.rolcreaterole, role.rolcreatedb, role.rolcanlogin,
+                          role.rolreplication, role.rolbypassrls, role.rolconnlimit,
+                          auth.rolpassword IS NULL
+                     FROM pg_roles AS role
+                     JOIN pg_authid AS auth ON auth.rolname = role.rolname
+                    WHERE role.rolname IN (:owner, :reader, :member)
+                    ORDER BY role.rolname"""
             ),
             params,
         )
@@ -635,6 +640,17 @@ def _role_inventory(engine: Engine, roles: tuple[str, str, str]) -> dict[str, An
             "grants": [tuple(row) for row in grants],
             "default_privileges": [tuple(row) for row in defaults],
         }
+
+
+def _assert_synthetic_application_role_profile(
+    inventory: dict[str, Any], application_role: str
+) -> None:
+    matches = [
+        row for row in inventory["roles"] if row[0] == application_role
+    ]
+    expected_profile = (True, True, True, True, True, True, True, -1, True)
+    if len(matches) != 1 or tuple(matches[0][1:]) != expected_profile:
+        raise ProofFailure("synthetic_application_role_profile_unexpected")
 
 
 def _sequence_inventory(engine: Engine) -> list[tuple[Any, ...]]:
@@ -1221,9 +1237,13 @@ def _psql(
 
 
 def _create_roles(engine: Engine, roles: tuple[str, str, str]) -> None:
-    _, reader, member = roles
+    application_role, reader, member = roles
     with engine.begin() as connection:
-        for role in roles:
+        connection.exec_driver_sql(
+            f'CREATE ROLE "{application_role}" LOGIN SUPERUSER CREATEDB '
+            "CREATEROLE REPLICATION BYPASSRLS INHERIT CONNECTION LIMIT -1"
+        )
+        for role in (reader, member):
             connection.exec_driver_sql(f'CREATE ROLE "{role}" NOLOGIN INHERIT')
         connection.exec_driver_sql(f'GRANT "{reader}" TO "{member}"')
 
@@ -1669,6 +1689,23 @@ def _inert_payment_message_template_fixture(
     }
 
 
+def _development_whatsapp_channel_fixture(
+    proof_id: str, tenant_id: uuid.UUID, observed_at: datetime
+) -> dict[str, Any]:
+    """Representa apenas o default sandbox sem telefone nem integração externa."""
+    return {
+        "id": _fixture_uuid(proof_id, tenant_id, "development-whatsapp-channel"),
+        "tenant_id": tenant_id,
+        "environment": "development",
+        "expected_phone_e164": None,
+        "connected_phone_e164": None,
+        "status": "sandbox",
+        "last_error": None,
+        "last_checked_at": None,
+        "updated_at": observed_at,
+    }
+
+
 def _validate_inert_payment_message_template(
     template: dict[str, Any], tenant_id: uuid.UUID
 ) -> None:
@@ -1759,6 +1796,24 @@ def _cancelled_preview_adjustment_fixture(
     }
 
 
+def _disabled_raw_development_settings_fixture(
+    tenant_id: uuid.UUID, observed_at: datetime
+) -> dict[str, Any]:
+    """Preserva apenas a configuração padrão desligada, sem origem nem job RAW."""
+    return {
+        "tenant_id": tenant_id,
+        "id": 1,
+        "enabled": False,
+        "selected_engine": "lightcraft",
+        "lightcraft_latest_stable_version": None,
+        "lightcraft_latest_stable_url": None,
+        "lightcraft_latest_stable_published_at": None,
+        "last_release_check_at": None,
+        "release_check_status": "unknown",
+        "updated_at": observed_at,
+    }
+
+
 def _fixture_row_summary(
     populated: dict[str, dict[str, int]],
 ) -> dict[str, dict[str, Any]]:
@@ -1776,7 +1831,7 @@ def _seed_application_fixture(
     engine: Engine, tenant_ids: list[uuid.UUID], proof_id: str
 ) -> dict[str, Any]:
     """Popula relações de produto com dados artificiais, sem iniciar workers."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(days=1)
     folder_expires_at = now + timedelta(days=30)
     domains = APPLICATION_FIXTURE_DOMAINS
@@ -1913,6 +1968,11 @@ def _seed_application_fixture(
                 raise ProofFailure(
                     "synthetic_fixture_payment_template_state_unexpected"
                 )
+            insert(
+                connection,
+                "whatsapp_channel_settings",
+                _development_whatsapp_channel_fixture(proof_id, tenant_id, now),
+            )
             wallet_table = sa.Table(
                 "tenant_credit_wallet", metadata, autoload_with=connection
             )
@@ -2144,6 +2204,11 @@ def _seed_application_fixture(
                 raise ProofFailure(
                     "synthetic_fixture_legacy_preview_settings_not_inert"
                 )
+            insert(
+                connection,
+                "raw_development_settings",
+                _disabled_raw_development_settings_fixture(tenant_id, now),
+            )
             filename = f"proof-{tenant_index}.jpg"
             insert(
                 connection,
@@ -3337,7 +3402,7 @@ def _run_global_backup_runner_proof(
             if initialized.returncode != 0 or not repository_path.is_dir():
                 raise ProofFailure("runner_repository_init_failed")
 
-            retention_seed_base = datetime.now(timezone.utc).replace(
+            retention_seed_base = datetime.now(UTC).replace(
                 hour=0, minute=0, second=0, microsecond=0
             )
             seeded_snapshot_ids: list[str] = []
@@ -3708,7 +3773,7 @@ def _run_global_backup_runner_proof(
                     raise ProofFailure("runner_scheduler_state_table_missing")
                 scheduler_day = latest_scheduled_day + timedelta(days=1)
                 scheduler_instant = datetime.combine(
-                    scheduler_day, datetime_time(hour=12, tzinfo=timezone.utc)
+                    scheduler_day, datetime_time(hour=12, tzinfo=UTC)
                 )
                 scheduler_clock = lambda: scheduler_instant + timedelta(seconds=1)
                 scheduler_arguments = {
@@ -3906,6 +3971,8 @@ def run_proof(*, runner_options: RunnerProofOptions | None = None) -> dict[str, 
             _expect_equal("postgres_major", "17", version.split(".")[0])
             _create_roles(source_engine, roles)
             extension_version = _seed_source(source_engine, tenant_ids, roles)
+            source_roles = _role_inventory(source_engine, roles)
+            _assert_synthetic_application_role_profile(source_roles, roles[0])
             _seed_large_object(source_engine)
             application_fixture = _seed_application_fixture(
                 source_engine, tenant_ids, proof_id
@@ -3981,6 +4048,25 @@ def run_proof(*, runner_options: RunnerProofOptions | None = None) -> dict[str, 
                     "archive_restored_without_required_role_provisioning"
                 )
 
+            # Provar antes de provisionar roles no cluster de destino: pg_dump não
+            # transporta globals, e pg_restore sem ownership deve usar postgres.
+            no_owner_target_db = f"pyp_global_noacl_{proof_id}"
+            _docker(
+                "exec", target_name, "createdb", "-U", "postgres", no_owner_target_db
+            )
+            if _role_present(target_engine, roles[0]):
+                raise ProofFailure("no_owner_target_role_existed_before_restore")
+            _restore(
+                target_name,
+                no_owner_target_db,
+                full_dump,
+                case="no_owner_restore",
+                expected_roles=roles,
+                restore_options=("--no-owner", "--no-privileges"),
+            )
+            if _role_present(target_engine, roles[0]):
+                raise ProofFailure("no_owner_restore_created_application_role")
+
             # Banco de destino da primeira tentativa ficou isolado e incompleto; criar outro vazio.
             _create_roles(target_engine, roles)
             _expect_equal(
@@ -4011,24 +4097,27 @@ def run_proof(*, runner_options: RunnerProofOptions | None = None) -> dict[str, 
             full_target_url = f"postgresql+psycopg://postgres:{passwords[1]}@127.0.0.1:{ports[1]}/{full_target_db}"
             full_target_engine = sa.create_engine(full_target_url, pool_pre_ping=True)
 
-            no_owner_target_db = f"pyp_global_noacl_{proof_id}"
-            _docker(
-                "exec", target_name, "createdb", "-U", "postgres", no_owner_target_db
-            )
-            _restore(
-                target_name,
-                no_owner_target_db,
-                full_dump,
-                case="no_owner_restore",
-                expected_roles=roles,
-                restore_options=("--no-owner", "--no-privileges"),
-            )
             no_owner_target_url = f"postgresql+psycopg://postgres:{passwords[1]}@127.0.0.1:{ports[1]}/{no_owner_target_db}"
             no_owner_engine = sa.create_engine(no_owner_target_url, pool_pre_ping=True)
             try:
                 source_relations = _relation_inventory(source_engine)
                 full_relations = _relation_inventory(full_target_engine)
                 _expect_equal("relations", source_relations, full_relations)
+                source_fixture_relations = [
+                    row for row in source_relations if row[0] == "proof_fixture"
+                ]
+                source_owned_tables = [
+                    row
+                    for row in source_fixture_relations
+                    if row[2] in {"r", "p"} and row[5] == roles[0]
+                ]
+                source_owned_sequences = [
+                    row
+                    for row in source_fixture_relations
+                    if row[2] == "S" and row[5] == roles[0]
+                ]
+                if not source_owned_tables or not source_owned_sequences:
+                    raise ProofFailure("synthetic_application_ownership_not_observed")
                 source_extensions = _extension_inventory(source_engine)
                 full_extensions = _extension_inventory(full_target_engine)
                 _expect_equal("extensions", source_extensions, full_extensions)
@@ -4067,7 +4156,6 @@ def run_proof(*, runner_options: RunnerProofOptions | None = None) -> dict[str, 
                 source_sequences = _sequence_inventory(source_engine)
                 full_sequences = _sequence_inventory(full_target_engine)
                 _expect_equal("sequences", source_sequences, full_sequences)
-                source_roles = _role_inventory(source_engine, roles)
                 full_roles = _role_inventory(full_target_engine, roles)
                 _expect_equal("roles_acl", source_roles, full_roles)
                 schema_normalized_objects: list[str] = []
@@ -4119,8 +4207,15 @@ def run_proof(*, runner_options: RunnerProofOptions | None = None) -> dict[str, 
                 proof_owner_rows = [
                     row for row in no_owner_relations if row[0] == "proof_fixture"
                 ]
-                if not proof_owner_rows or any(
-                    row[5] != "postgres" for row in proof_owner_rows
+                no_owner_tables = [
+                    row for row in proof_owner_rows if row[2] in {"r", "p"}
+                ]
+                no_owner_sequences = [row for row in proof_owner_rows if row[2] == "S"]
+                if (
+                    not proof_owner_rows
+                    or any(row[5] != "postgres" for row in proof_owner_rows)
+                    or not no_owner_tables
+                    or not no_owner_sequences
                 ):
                     raise ProofFailure(
                         "no_owner_profile_not_observed:"
@@ -4219,6 +4314,10 @@ def run_proof(*, runner_options: RunnerProofOptions | None = None) -> dict[str, 
                 "full_after_synthetic_role_provisioning",
                 "no-owner-no-privileges_gap",
             ],
+            "synthetic_application_owned_tables": len(source_owned_tables),
+            "synthetic_application_owned_sequences": len(source_owned_sequences),
+            "no_owner_restored_tables_owned_by_postgres": len(no_owner_tables),
+            "no_owner_restored_sequences_owned_by_postgres": len(no_owner_sequences),
         }
         if runner_integration is not None:
             result["restic_rclone_runner_integration"] = runner_integration

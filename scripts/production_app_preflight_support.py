@@ -8,8 +8,10 @@ commands, repositories, services, or refs.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import hashlib
+import io
 import json
 import math
 import os
@@ -20,6 +22,8 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
+import types
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -89,6 +93,17 @@ VALID_MODES = {
     "support-inventory", "prepare-support", "repair-support-backups-mode",
     "restore-support-inventory", "restore-support",
     "backup-retirement-inventory", "backup-capacity-inventory", "retire-backup-runtime",
+    "global-postgresql-restore", "global-postgresql-restore-cleanup",
+}
+GLOBAL_POSTGRESQL_RESTORE_HELPER = "scripts/restore_global_postgresql_backup.py"
+GLOBAL_POSTGRESQL_RESTORE_HELPER_MAX_BYTES = 512 * 1024
+GLOBAL_POSTGRESQL_BACKUP_ENGINE = "backend/app/global_postgresql_backup.py"
+GLOBAL_POSTGRESQL_BACKUP_ENGINE_MAX_BYTES = 2 * 1024 * 1024
+GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK = "backend/backup-tools.lock"
+GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK_MAX_BYTES = 64 * 1024
+GLOBAL_POSTGRESQL_RESTORE_OPERATIONS = {
+    "global-postgresql-restore": "execute_protected_restore",
+    "global-postgresql-restore-cleanup": "cleanup_protected_restore",
 }
 CAPACITY_CONTAINER_STATES = (
     "created", "restarting", "running", "paused", "exited", "dead", "removing",
@@ -440,6 +455,174 @@ def _safe_sha(value: str, pattern: re.Pattern[str], code: str) -> str:
     if not pattern.fullmatch(value):
         raise SupportError(code)
     return value
+
+
+def _safe_execution_id(run_id: str, attempt: str) -> tuple[str, str]:
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or not re.fullmatch(r"[1-9][0-9]{0,3}", attempt):
+        raise SupportError("support_execution_identity_invalid")
+    return run_id, attempt
+
+
+def _valid_global_postgresql_restore_timestamp(value: object) -> bool:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z", value
+    ):
+        return False
+    try:
+        instant = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return False
+    return instant.utcoffset() == UTC.utcoffset(instant)
+
+
+def _load_pinned_global_postgresql_backup_engine(source: bytes, support_sha: str) -> types.ModuleType:
+    if not HEX40.fullmatch(support_sha) or not source or len(source) > GLOBAL_POSTGRESQL_BACKUP_ENGINE_MAX_BYTES:
+        raise SupportError("global_postgresql_backup_engine_invalid")
+    try:
+        source_text = source.decode("utf-8")
+        filename = f"<git-blob:{support_sha}:{GLOBAL_POSTGRESQL_BACKUP_ENGINE}>"
+        tree = ast.parse(source_text, filename=filename)
+    except (SyntaxError, UnicodeDecodeError, ValueError):
+        raise SupportError("global_postgresql_backup_engine_invalid") from None
+
+    stdlib = sys.stdlib_module_names | {"__future__"}
+    type_checking_imports: set[ast.AST] = set()
+    has_type_checking_symbol = any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "typing"
+        and any(alias.name == "TYPE_CHECKING" for alias in node.names)
+        for node in ast.walk(tree)
+    )
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING":
+            type_checking_imports.update(
+                child for child in ast.walk(ast.Module(body=node.body, type_ignores=[]))
+                if isinstance(child, (ast.Import, ast.ImportFrom))
+            )
+    if type_checking_imports and not has_type_checking_symbol:
+        raise SupportError("global_postgresql_backup_dependency_invalid")
+    for node in ast.walk(tree):
+        if node in type_checking_imports:
+            continue
+        if isinstance(node, ast.Import):
+            imported = (alias.name.split(".", 1)[0] for alias in node.names)
+            if any(name not in stdlib for name in imported):
+                raise SupportError("global_postgresql_backup_engine_dependency_invalid")
+        elif isinstance(node, ast.ImportFrom):
+            root = node.module.split(".", 1)[0] if node.module else ""
+            if node.level or root not in stdlib:
+                raise SupportError("global_postgresql_backup_engine_dependency_invalid")
+
+    source_digest = hashlib.sha256(source).hexdigest()[:16]
+    module_name = f"_pyp_global_postgresql_backup_{support_sha}_{source_digest}"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        if getattr(existing, "__pyp_source_sha__", None) == support_sha:
+            return existing
+        raise SupportError("global_postgresql_backup_engine_invalid")
+
+    module = types.ModuleType(module_name)
+    module.__file__ = filename
+    sys.modules[module_name] = module
+    try:
+        exec(compile(tree, filename, "exec"), module.__dict__)  # noqa: S102 -- source is a fixed blob at the approved SHA
+        module.__pyp_source_sha__ = support_sha
+        module.__pyp_source_digest__ = source_digest
+    except Exception:  # noqa: BLE001 -- source-loading errors are sanitized
+        sys.modules.pop(module_name, None)
+        raise SupportError("global_postgresql_backup_engine_invalid") from None
+    return module
+
+
+def _parse_global_postgresql_restore_receipt(
+    output: str,
+    *,
+    run_id: str,
+    attempt: str,
+    support_sha: str,
+    cleanup: bool,
+    result_code: int,
+) -> str:
+    if len(output) > 4096 or output.count("\n") > 1:
+        raise SupportError("global_postgresql_restore_receipt_invalid")
+    try:
+        receipt = json.loads(output)
+    except (json.JSONDecodeError, TypeError):
+        raise SupportError("global_postgresql_restore_receipt_invalid") from None
+    expected_keys = {
+        "run_id", "attempt", "sha", "status", "error_code", "snapshot_id", "snapshot_created_at_utc",
+        "archive_sha256", "archive_size_bytes", "target_identity", "started_at_utc", "completed_at_utc",
+        "duration_ms", "postgres_version", "schema_head", "cleanup",
+    }
+    if not isinstance(receipt, dict) or set(receipt) != expected_keys:
+        raise SupportError("global_postgresql_restore_receipt_invalid")
+    if (receipt["run_id"] != run_id or receipt["attempt"] != attempt or receipt["sha"] != support_sha
+            or not isinstance(receipt["status"], str) or not isinstance(receipt["error_code"], str)
+            or not isinstance(receipt["postgres_version"], str)
+            or not isinstance(receipt["schema_head"], str)
+            or not isinstance(receipt["cleanup"], str)
+            or receipt["cleanup"] not in {"verified", "unverified"}
+            or not isinstance(receipt["snapshot_id"], str)
+            or not isinstance(receipt["snapshot_created_at_utc"], str)
+            or not isinstance(receipt["archive_sha256"], str)
+            or type(receipt["archive_size_bytes"]) is not int
+            or receipt["archive_size_bytes"] < 0
+            or not isinstance(receipt["target_identity"], str)
+            or type(receipt["duration_ms"]) is not int
+            or receipt["duration_ms"] < 0
+            or not _valid_global_postgresql_restore_timestamp(receipt["started_at_utc"])
+            or not _valid_global_postgresql_restore_timestamp(receipt["completed_at_utc"])
+            or (receipt["error_code"] and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", receipt["error_code"]))
+            or (receipt["postgres_version"]
+                and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", receipt["postgres_version"]))
+            or (receipt["schema_head"] and not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", receipt["schema_head"]))):
+        raise SupportError("global_postgresql_restore_receipt_invalid")
+    has_snapshot = bool(receipt["snapshot_id"])
+    if has_snapshot:
+        if (
+            not re.fullmatch(r"[0-9a-f]{8,64}", receipt["snapshot_id"])
+            or not _valid_global_postgresql_restore_timestamp(receipt["snapshot_created_at_utc"])
+            or not re.fullmatch(r"[0-9a-f]{64}", receipt["archive_sha256"])
+            or receipt["archive_size_bytes"] <= 0
+        ):
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+    elif receipt["snapshot_created_at_utc"] or receipt["archive_sha256"] or receipt["archive_size_bytes"] != 0:
+        raise SupportError("global_postgresql_restore_receipt_invalid")
+    expected_target = f"pyp-global-pg-restore-{run_id}-{attempt}"
+    if receipt["target_identity"] and receipt["target_identity"] != expected_target:
+        raise SupportError("global_postgresql_restore_receipt_invalid")
+    if cleanup:
+        if receipt["status"] not in {"cleanup_verified", "cleanup_unverified"}:
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+        if ((receipt["status"] == "cleanup_verified" and receipt["cleanup"] != "verified")
+                or (receipt["status"] == "cleanup_unverified" and receipt["cleanup"] != "unverified")):
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+        expected_success = receipt["status"] == "cleanup_verified" and receipt["cleanup"] == "verified"
+        if receipt["status"] == "cleanup_verified" and receipt["error_code"]:
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+        if (
+            has_snapshot
+            or receipt["target_identity"] != expected_target
+            or receipt["postgres_version"]
+            or receipt["schema_head"]
+        ):
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+    else:
+        if receipt["status"] not in {"validated", "failed", "unknown"}:
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+        if receipt["status"] == "validated" and (
+            receipt["cleanup"] != "verified"
+            or receipt["error_code"]
+            or not receipt["postgres_version"]
+            or not receipt["schema_head"]
+            or not has_snapshot
+            or receipt["target_identity"] != expected_target
+        ):
+            raise SupportError("global_postgresql_restore_receipt_invalid")
+        expected_success = receipt["status"] == "validated" and receipt["cleanup"] == "verified"
+    if (result_code == 0) != expected_success or result_code not in {0, 1}:
+        raise SupportError("global_postgresql_restore_result_invalid")
+    return json.dumps(receipt, sort_keys=True, separators=(",", ":"))
 
 
 def _safe_retirement_mount_path(value: str) -> bool:
@@ -2244,6 +2427,100 @@ class SupportCoordinator:
             self._assert_backup_capacity_snapshot(snapshot)
             return _digest(snapshot), snapshot
 
+    def global_postgresql_restore(self, support_sha: str, connection_binding: str,
+                                  run_id: str, attempt: str,
+                                  *, cleanup: bool) -> tuple[int, str]:
+        _safe_sha(support_sha, HEX40, "support_sha_invalid")
+        _safe_sha(connection_binding, HEX64, "support_connection_invalid")
+        _safe_execution_id(run_id, attempt)
+        operation = "global-postgresql-restore-cleanup" if cleanup else "global-postgresql-restore"
+        entrypoint = GLOBAL_POSTGRESQL_RESTORE_OPERATIONS[operation]
+        with self.host.lock():
+            self.host._assert_host_repository()
+            current_main_sha = self.host._remote_main_sha()
+            if current_main_sha != support_sha:
+                if not cleanup:
+                    raise SupportError("support_main_changed")
+                ancestor_status, _ = self.host._git(
+                    ["merge-base", "--is-ancestor", support_sha, current_main_sha], allow_failure=True,
+                )
+                if ancestor_status != 0:
+                    raise SupportError("support_main_changed")
+            _, checkout_status = self.host._git(["status", "--porcelain"])
+            if checkout_status.strip():
+                raise SupportError("support_checkout_dirty")
+            pinned_paths = (
+                (GLOBAL_POSTGRESQL_RESTORE_HELPER, GLOBAL_POSTGRESQL_RESTORE_HELPER_MAX_BYTES,
+                 "global_postgresql_restore_helper_unavailable"),
+                (GLOBAL_POSTGRESQL_BACKUP_ENGINE, GLOBAL_POSTGRESQL_BACKUP_ENGINE_MAX_BYTES,
+                 "global_postgresql_backup_engine_unavailable"),
+                (GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK, GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK_MAX_BYTES,
+                 "global_postgresql_backup_tools_lock_unavailable"),
+            )
+            pinned_blobs: dict[str, bytes] = {}
+            for path, max_bytes, error_code in pinned_paths:
+                status, source = self.host._git(
+                    ["cat-file", "blob", f"{support_sha}:{path}"], allow_failure=True,
+                )
+                if status != 0 or not source or len(source) > max_bytes:
+                    raise SupportError(error_code)
+                pinned_blobs[path] = source
+            try:
+                engine = _load_pinned_global_postgresql_backup_engine(
+                    pinned_blobs[GLOBAL_POSTGRESQL_BACKUP_ENGINE], support_sha,
+                )
+                tool_lock = pinned_blobs[GLOBAL_POSTGRESQL_BACKUP_TOOLS_LOCK].decode("utf-8")
+            except UnicodeDecodeError:
+                raise SupportError("global_postgresql_backup_tools_lock_invalid") from None
+            if not tool_lock or "\x00" in tool_lock:
+                raise SupportError("global_postgresql_backup_tools_lock_invalid")
+            try:
+                source_text = pinned_blobs[GLOBAL_POSTGRESQL_RESTORE_HELPER].decode("utf-8")
+            except UnicodeDecodeError:
+                raise SupportError("global_postgresql_restore_helper_unavailable")
+            try:
+                filename = str(PROJECT_ROOT / GLOBAL_POSTGRESQL_RESTORE_HELPER)
+                namespace: dict[str, Any] = {
+                    "__name__": "pyp_pinned_global_postgresql_restore",
+                    "__file__": filename,
+                    "backup": engine,
+                    "_pyp_pinned_backup_engine_sha": support_sha,
+                    "_pyp_pinned_backup_tools_lock": tool_lock,
+                }
+                output = io.StringIO()
+                errors = io.StringIO()
+                fixed_environment = {
+                    "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                    "HOME": "/root",
+                    "LC_ALL": "C",
+                    "LANG": "C",
+                    "GITHUB_RUN_ID": run_id,
+                    "GITHUB_RUN_ATTEMPT": attempt,
+                    "GITHUB_SHA": support_sha,
+                }
+                previous_environment = dict(os.environ)
+                try:
+                    os.environ.clear()
+                    os.environ.update(fixed_environment)
+                    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                        exec(compile(source_text, filename, "exec"), namespace)  # noqa: S102 -- blob is pinned to exact CI-approved main SHA
+                        method = namespace.get(entrypoint)
+                        if not callable(method):
+                            raise SupportError("global_postgresql_restore_helper_invalid")
+                        result_code = method(run_id, attempt, support_sha)
+                finally:
+                    os.environ.clear()
+                    os.environ.update(previous_environment)
+            except SupportError:
+                raise
+            except Exception:  # noqa: BLE001 -- sanitize any unexpected pinned-helper failure
+                raise SupportError("global_postgresql_restore_execution_failed") from None
+        receipt = _parse_global_postgresql_restore_receipt(
+            output.getvalue(), run_id=run_id, attempt=attempt, support_sha=support_sha,
+            cleanup=cleanup, result_code=result_code,
+        )
+        return result_code, receipt
+
     def retire_backup_runtime(self, support_sha: str, connection_binding: str,
                               approval_fingerprint: str) -> str:
         _safe_sha(approval_fingerprint, HEX64, "support_fingerprint_invalid")
@@ -2532,6 +2809,15 @@ class SafeArgumentParser(argparse.ArgumentParser):
 def _validate_mode_arguments(args: argparse.Namespace) -> None:
     approval = args.approval_fingerprint
     receipt = args.receipt_sha256
+    execution_id = args.execution_id
+    execution_attempt = args.execution_attempt
+    if args.mode in GLOBAL_POSTGRESQL_RESTORE_OPERATIONS:
+        if approval or receipt:
+            raise SupportError("support_arguments_invalid")
+        _safe_execution_id(execution_id, execution_attempt)
+        return
+    if execution_id or execution_attempt:
+        raise SupportError("support_arguments_invalid")
     if args.mode == "support-inventory":
         if approval or receipt:
             raise SupportError("support_arguments_invalid")
@@ -2589,12 +2875,24 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--connection-binding", required=True)
         parser.add_argument("--approval-fingerprint", default="")
         parser.add_argument("--receipt-sha256", default="")
+        parser.add_argument("--execution-id", default="")
+        parser.add_argument("--execution-attempt", default="")
         args = parser.parse_args(argv)
         _safe_sha(args.support_sha, HEX40, "support_sha_invalid")
         _safe_sha(args.connection_binding, HEX64, "support_connection_invalid")
         _validate_mode_arguments(args)
         host = LocalSupportHost()
         coordinator = SupportCoordinator(host)
+        if args.mode in GLOBAL_POSTGRESQL_RESTORE_OPERATIONS:
+            result, receipt = coordinator.global_postgresql_restore(
+                args.support_sha,
+                args.connection_binding,
+                args.execution_id,
+                args.execution_attempt,
+                cleanup=args.mode == "global-postgresql-restore-cleanup",
+            )
+            print(f"global_postgresql_restore_receipt={receipt}")
+            return result
         if args.mode == "support-inventory":
             fingerprint, snapshot = coordinator.inventory(args.support_sha, args.connection_binding)
             state_diagnostics = _format_directory_diagnostics(snapshot["state_directory_diagnostics"])

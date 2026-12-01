@@ -7,7 +7,12 @@ on:
         description: Inventariar capacidade, preparar suporte ou gerenciar o runtime legado protegido
         required: true
         type: choice
-        options: [support-inventory, prepare-support, repair-support-backups-mode, restore-support-inventory, restore-support, backup-retirement-inventory, backup-capacity-inventory, retire-backup-runtime]
+        options: [support-inventory, prepare-support, repair-support-backups-mode, restore-support-inventory, restore-support, backup-retirement-inventory, backup-capacity-inventory, retire-backup-runtime, global-postgresql-restore]
+      operation_id:
+        description: UUID da operação persistida no ledger global; obrigatório para global-postgresql-restore
+        required: false
+        type: string
+        default: ''
       approval_fingerprint:
         description: Fingerprint atual; obrigatória para operações que alteram o host
         required: false
@@ -27,7 +32,7 @@ concurrency:
 
 jobs:
   ci-evidence:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && contains(fromJSON('["support-inventory","prepare-support","repair-support-backups-mode","restore-support-inventory","restore-support","backup-retirement-inventory","backup-capacity-inventory","retire-backup-runtime"]'), inputs.operation) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && contains(fromJSON('["support-inventory","prepare-support","repair-support-backups-mode","restore-support-inventory","restore-support","backup-retirement-inventory","backup-capacity-inventory","retire-backup-runtime","global-postgresql-restore"]'), inputs.operation) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -45,7 +50,7 @@ jobs:
           python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA" --app-bridge-install | tee -a "$GITHUB_STEP_SUMMARY"
 
   production-app-compose-bridge-install:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && contains(fromJSON('["support-inventory","prepare-support","repair-support-backups-mode","restore-support-inventory","restore-support","backup-retirement-inventory","backup-capacity-inventory","retire-backup-runtime"]'), inputs.operation) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && contains(fromJSON('["support-inventory","prepare-support","repair-support-backups-mode","restore-support-inventory","restore-support","backup-retirement-inventory","backup-capacity-inventory","retire-backup-runtime","global-postgresql-restore"]'), inputs.operation) }}
     needs: [ci-evidence]
     runs-on: ubuntu-latest
     # All support operations use production-scoped SSH credentials. Even the
@@ -54,6 +59,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +81,7 @@ jobs:
           SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
           OPERATION: ${{ inputs.operation }}
+          OPERATION_ID: ${{ inputs.operation_id }}
           APPROVAL_FINGERPRINT: ${{ inputs.approval_fingerprint }}
           PREPARATION_RECEIPT_SHA256: ${{ inputs.preparation_receipt_sha256 }}
         run: |
@@ -88,6 +95,11 @@ jobs:
           [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
           (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
           [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          if [[ "$OPERATION" == global-postgresql-restore ]]; then
+            [[ "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+          else
+            [[ -z "$OPERATION_ID" ]]
+          fi
           helper_blob="$(git rev-parse "$GITHUB_SHA:scripts/production_app_preflight_support.py")"
           [[ "$helper_blob" =~ ^[0-9a-f]{40}$ ]]
           connection_binding="$(printf '%s' "$SSH_HOST|$SSH_PORT|$SSH_USER" | sha256sum | awk '{print $1}')"
@@ -123,6 +135,11 @@ jobs:
               [[ "$APPROVAL_FINGERPRINT" =~ ^[0-9a-f]{64}$ && -z "$PREPARATION_RECEIPT_SHA256" ]]
               support_args+=(--approval-fingerprint "$APPROVAL_FINGERPRINT")
               ;;
+            global-postgresql-restore)
+              [[ -z "$APPROVAL_FINGERPRINT" && -z "$PREPARATION_RECEIPT_SHA256" ]]
+              [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,3}$ ]]
+              support_args+=(--execution-id "$GITHUB_RUN_ID" --execution-attempt "$GITHUB_RUN_ATTEMPT")
+              ;;
             *) echo 'Operação de suporte inválida' >&2; exit 1 ;;
           esac
           umask 077
@@ -134,5 +151,72 @@ jobs:
           ssh_options=(-i "$key_file" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts_file")
           target="$SSH_USER@$SSH_HOST"
           remote_command="cd /opt/markina-gallery && MARKINA_EXPECTED_REPOSITORY='$GITHUB_REPOSITORY' bash -s -- ${support_args[*]}"
+          rc=0
+          ssh "${ssh_options[@]}" "$target" "$remote_command" \
+            < scripts/install-prod-app-compose-bridge.sh | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          if [[ "$OPERATION" == global-postgresql-restore ]]; then
+            sed -n 's/^global_postgresql_restore_receipt=//p' "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/pyp-restore-receipt.json"
+          fi
+          exit "$rc"
+      - name: Limpar recursos do restore isolado (sempre)
+        id: restore_cleanup
+        if: ${{ always() && inputs.operation == 'global-postgresql-restore' }}
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          APPROVAL_FINGERPRINT: ''
+          PREPARATION_RECEIPT_SHA256: ''
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REPOSITORY" == conradodeita/markina-gallery ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,3}$ ]]
+          for required in SSH_HOST SSH_PORT SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            [[ -n "${!required}" ]] || { echo "Configuração protegida ausente: $required" >&2; exit 1; }
+          done
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          helper_blob="$(git rev-parse "$GITHUB_SHA:scripts/production_app_preflight_support.py")"
+          [[ "$helper_blob" =~ ^[0-9a-f]{40}$ ]]
+          connection_binding="$(printf '%s' "$SSH_HOST|$SSH_PORT|$SSH_USER" | sha256sum | awk '{print $1}')"
+          [[ "$connection_binding" =~ ^[0-9a-f]{64}$ ]]
+          support_args=(--mode global-postgresql-restore-cleanup --support-sha "$GITHUB_SHA" --helper-blob "$helper_blob" --connection-binding "$connection_binding" --execution-id "$GITHUB_RUN_ID" --execution-attempt "$GITHUB_RUN_ATTEMPT")
+          umask 077
+          key_file="$(mktemp)"; known_hosts_file="$(mktemp)"
+          cleanup() { rm -f -- "$key_file" "$known_hosts_file"; }
+          trap cleanup EXIT
+          printf '%s\n' "$SSH_KEY" > "$key_file"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_file"
+          chmod 600 "$key_file" "$known_hosts_file"
+          ssh_options=(-i "$key_file" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts_file" -o ConnectTimeout=10)
+          target="$SSH_USER@$SSH_HOST"
+          remote_command="cd /opt/markina-gallery && MARKINA_EXPECTED_REPOSITORY='$GITHUB_REPOSITORY' bash -s -- ${support_args[*]}"
           ssh "${ssh_options[@]}" "$target" "$remote_command" \
             < scripts/install-prod-app-compose-bridge.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Informar o resultado ao Console após a limpeza
+        if: ${{ always() && inputs.operation == 'global-postgresql-restore' }}
+        shell: bash
+        env:
+          CLEANUP_OUTCOME: ${{ steps.restore_cleanup.outcome }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          receipt="$RUNNER_TEMP/pyp-restore-receipt.json"
+          trap 'rm -f -- "$receipt"' EXIT
+          if [[ "$CLEANUP_OUTCOME" != success || ! -s "$receipt" ]]; then
+            printf '{}' > "$receipt"
+          fi
+          token="$(curl --disable --silent --show-error --fail --max-time 20 --proto '=https' \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pick-your-pic%3Aglobal-postgresql-backup-restore" | jq -er '.value | strings | select(length > 0)')"
+          code="$(curl --disable --silent --show-error --max-time 20 --proto '=https' --output /dev/null --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary "@$receipt" \
+            'https://markina.pickyourpic.com.br/api/admin/platform/console/global-postgresql-backup/restore-callback')"
+          [[ "$code" == 202 ]]

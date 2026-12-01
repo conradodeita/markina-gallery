@@ -402,17 +402,18 @@ def test_technical_grants_never_authorize_console_or_reveal_target_existence(htt
         assert response.status_code == 403
         assert {"private", "no-store"} <= set(response.headers["cache-control"].split(", "))
         assert response.json() == {"detail": "Acesso não autorizado."}
-    denied_action = client.post(
-        root + "/global-postgresql-backup/operations",
-        json={
-            "request_id": str(uuid4()),
-            "idempotency_key": str(uuid4()),
-            "action": "create_backup",
-            "current_password": "synthetic-password",
-            "totp_code": "123456",
-        },
-    )
-    assert denied_action.status_code == 403
+    for action in ("create_backup", "verify_latest", "prepare_restore"):
+        denied_action = client.post(
+            root + "/global-postgresql-backup/operations",
+            json={
+                "request_id": str(uuid4()),
+                "idempotency_key": str(uuid4()),
+                "action": action,
+                "current_password": "synthetic-password",
+                "totp_code": "123456",
+            },
+        )
+        assert denied_action.status_code == 403
     assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 0
 
 
@@ -552,6 +553,14 @@ def test_global_backup_operation_rejects_unallowlisted_target_and_invalid_retry_
     })
     assert linked.status_code == 202
     assert linked.json()["previous_operation_id"] == str(previous_id)
+    linked_operation_id = UUID(linked.json()["id"])
+    assert linked_operation_id != previous_id
+    linked_operation = client_db.get(GlobalPostgreSQLBackupOperation, linked_operation_id)
+    previous_after_link = client_db.get(GlobalPostgreSQLBackupOperation, previous_id)
+    assert linked_operation.previous_operation_id == previous_id
+    assert linked_operation.status == "requested"
+    assert previous_after_link.status == "unknown"
+    assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 2
 
     invalid_link = client.post(root, json={
         **base,
@@ -616,7 +625,7 @@ def test_session_and_membership_are_revalidated_and_sources_do_not_claim_health(
     assert sources["restore"]["reason"] == "no_recovery_operation"
     assert sources["postgres_restore"]["state"] == "unknown"
     assert sources["postgres_restore"]["source"] is None
-    assert sources["postgres_restore"]["reason"] == "restore_bootstrap_not_integrated"
+    assert sources["postgres_restore"]["reason"] == "restore_receipt_not_available"
     assert sources["drive"]["state"] == sources["drive"]["availability"] == "unknown"
     assert sources["drive"]["source"] == "application_database.google_drive_connection"
     assert sources["drive"]["scope"] == "platform_owner"
@@ -626,6 +635,56 @@ def test_session_and_membership_are_revalidated_and_sources_do_not_claim_health(
     membership.active = False
     client_db.commit()
     assert client.get("/admin/platform/console/tenants?mode=all").status_code == 403
+
+
+def test_postgres_restore_source_projects_only_verified_local_receipt(http, client_db):
+    import hashlib
+    import json
+    from datetime import date
+
+    client, session, _tenant_id, _photographer_id = http
+    receipt = {
+        "run_id": "918273645", "attempt": "1", "sha": "b" * 40,
+        "status": "validated", "error_code": "", "snapshot_id": "aabbccddeeff0011",
+        "snapshot_created_at_utc": "2026-11-30T11:00:00.000Z", "archive_sha256": "a" * 64,
+        "archive_size_bytes": 12345, "target_identity": "pyp-global-pg-restore-918273645-1",
+        "started_at_utc": "2026-11-30T11:01:00.000Z", "completed_at_utc": "2026-11-30T11:02:00.000Z",
+        "duration_ms": 60000, "postgres_version": "17.11", "schema_head": "20261130_0130",
+        "cleanup": "verified",
+    }
+    canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"))
+    run = GlobalPostgreSQLBackupRun(
+        scheduled_day=date(2026, 11, 30), status="validated", started_at=now(), finished_at=now(),
+        snapshot_id=receipt["snapshot_id"], dump_size_bytes=receipt["archive_size_bytes"],
+        duration_ms=60000, verified=True, retention_status="complete",
+    )
+    client_db.add(run)
+    client_db.flush()
+    client_db.add(GlobalPostgreSQLBackupOperation(
+        actor_admin_id=session.subject_id, action="prepare_restore", idempotency_key=uuid4(),
+        backup_run_id=run.id, workflow_run_id=918273645, workflow_run_attempt=1,
+        restore_receipt_json=canonical,
+        restore_receipt_sha256=hashlib.sha256(canonical.encode()).hexdigest(),
+        status="validated", error_code=None, started_at=now(), finished_at=now(),
+    ))
+    client_db.commit()
+
+    response = client.get("/admin/platform/console/sources")
+    assert response.status_code == 200
+    source = next(item for item in response.json()["items"] if item["key"] == "postgres_restore")
+    assert source["state"] == source["availability"] == "validated"
+    assert source["source"] == "application_database.global_postgresql_backup_operation"
+    assert source["scope"] == "platform_owner"
+    assert source["snapshot_id"] == receipt["snapshot_id"]
+    assert source["snapshot_created_at_utc"] == receipt["snapshot_created_at_utc"]
+    assert source["archive_sha256"] == receipt["archive_sha256"]
+    assert source["archive_size_bytes"] == receipt["archive_size_bytes"]
+    assert source["schema_head"] == receipt["schema_head"]
+    assert source["target_identity"] == receipt["target_identity"]
+    assert source["workflow_run_id"] == receipt["run_id"]
+    assert source["workflow_run_attempt"] == receipt["attempt"]
+    assert source["cleanup"] == "verified"
+    assert "restore_receipt_json" not in source and "restore_receipt_sha256" not in source
 
 
 def test_archive_source_shows_validated_catalog_timestamp_without_remote_availability(http, client_db):
@@ -1488,3 +1547,37 @@ def test_hostname_activation_validation_never_echoes_credentials():
         assert response.json() == {"detail": "Confira os dados da solicitação."}
         assert "no-store" in response.headers["cache-control"]
         assert payload["current_password"] not in response.text and payload["totp_code"] not in response.text
+
+
+def test_selective_backup_approval_is_bound_and_not_claimed_by_global_worker(
+    http, client_db, monkeypatch,
+):
+    from app.global_postgresql_backup_scheduler import _claim_next_backup_operation
+
+    client, _, tenant_id, _ = http
+    monkeypatch.setattr(console, "reauthenticate_console_owner", lambda *_: 12345)
+    monkeypatch.setattr(
+        console, "read_global_postgresql_backup_status",
+        lambda **_: {"last_validated": {"snapshot_id": "a" * 64}},
+    )
+    root = "/admin/platform/console/global-postgresql-backup/operations"
+    approval = {"tenant_id": str(tenant_id), "snapshot_id": "a" * 64, "workflow_sha": "b" * 40}
+    body = {
+        "request_id": str(uuid4()), "idempotency_key": str(uuid4()),
+        "action": "prepare_restore", "current_password": "synthetic", "totp_code": "123456",
+        "selective_restore": {**approval, "snapshot_id": "c" * 64},
+    }
+    assert client.post(root, json=body).status_code == 409
+    assert client_db.query(GlobalPostgreSQLBackupOperation).count() == 0
+    body["selective_restore"] = approval
+    response = client.post(root, json=body)
+    assert response.status_code == 202, response.text
+    saved = client_db.get(GlobalPostgreSQLBackupOperation, UUID(response.json()["id"]))
+    assert (str(saved.selective_tenant_id), saved.selective_snapshot_id, saved.selective_workflow_sha) == (
+        approval["tenant_id"], approval["snapshot_id"], approval["workflow_sha"],
+    )
+    assert client.post(root, json=body).json()["replayed"] is True
+    assert client.post(root, json={
+        **body, "selective_restore": {**approval, "workflow_sha": "d" * 40},
+    }).status_code == 409
+    assert _claim_next_backup_operation(lambda: client_db, instant=saved.created_at) is None

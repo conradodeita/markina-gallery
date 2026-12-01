@@ -17,12 +17,11 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
-if TYPE_CHECKING:
-    from sqlalchemy.engine import URL
+UTC = timezone.utc  # noqa: UP017, RUF100 -- A ponte protegida do host usa Python 3.10.
 
 PINNED_POSTGRESQL_MAJOR = 17
 PINNED_RESTIC_VERSION = "0.20.0"
@@ -87,6 +86,38 @@ class GlobalPostgreSQLValidatedSnapshot:
     archive_size_bytes: int
     archive_sha256: str
     validated_at: datetime
+
+
+@dataclass(frozen=True)
+class _DatabaseURL:
+    drivername: str
+    username: str | None
+    password: str | None
+    host: str | None
+    port: int | None
+    database: str | None
+    query: dict[str, str]
+
+    def get_backend_name(self) -> str:
+        return self.drivername.split("+", 1)[0]
+
+    def render_as_string(self, *, hide_password: bool = True) -> str:
+        authority = ""
+        if self.username is not None:
+            authority = quote(self.username, safe="")
+            if self.password is not None:
+                password = "***" if hide_password else self.password
+                authority += ":" + quote(password, safe="")
+            authority += "@"
+        if self.host is not None:
+            host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
+            authority += host
+        if self.port is not None:
+            authority += f":{self.port}"
+        rendered = f"{self.drivername}://{authority}/{quote(self.database or '', safe='')}"
+        if self.query:
+            rendered += "?" + urlencode(sorted(self.query.items()))
+        return rendered
 
 
 @dataclass(frozen=True)
@@ -176,12 +207,30 @@ def _validate_restic_rclone_versions(config: GlobalPostgreSQLBackupConfig) -> No
         raise GlobalPostgreSQLBackupError("tool_version_mismatch")
 
 
-def _database_url_without_password(value: str) -> tuple[URL, URL]:
-    from sqlalchemy.engine import URL, make_url
-
+def _database_url_without_password(value: str) -> tuple[_DatabaseURL, _DatabaseURL]:
     try:
-        database_url = make_url(value)
-    except (TypeError, ValueError):
+        parsed = urlsplit(value)
+        drivername = parsed.scheme
+        if not re.fullmatch(r"postgresql(?:\+[A-Za-z0-9_.-]+)?", drivername):
+            raise ValueError
+        username = unquote(parsed.username) if parsed.username is not None else None
+        password = unquote(parsed.password) if parsed.password is not None else None
+        host = parsed.hostname
+        port = parsed.port
+        database = unquote(parsed.path[1:]) if parsed.path.startswith("/") else ""
+        query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        if parsed.fragment or (port is not None and not 1 <= port <= 65535):
+            raise ValueError
+        database_url = _DatabaseURL(
+            drivername=drivername,
+            username=username,
+            password=password,
+            host=host,
+            port=port,
+            database=database or None,
+            query=query,
+        )
+    except (AttributeError, TypeError, UnicodeError, ValueError):
         raise GlobalPostgreSQLBackupError("database_configuration_invalid") from None
     if (
         database_url.get_backend_name() != "postgresql"
@@ -190,21 +239,18 @@ def _database_url_without_password(value: str) -> tuple[URL, URL]:
         or any(key not in _SAFE_LIBPQ_QUERY_KEYS for key in database_url.query)
     ):
         raise GlobalPostgreSQLBackupError("database_configuration_invalid")
-    try:
-        libpq_url = URL.create(
-            drivername="postgresql",
-            username=database_url.username,
-            password=None,
-            host=database_url.host,
-            port=database_url.port,
-            database=database_url.database,
-            query=dict(database_url.query),
-        )
-        # Rendering is safe after removing the password and rejecting unknown
-        # query parameters, which could otherwise carry secret material.
-        libpq_url.render_as_string(hide_password=False)
-    except (TypeError, ValueError):
-        raise GlobalPostgreSQLBackupError("database_configuration_invalid") from None
+    libpq_url = _DatabaseURL(
+        drivername="postgresql",
+        username=database_url.username,
+        password=None,
+        host=database_url.host,
+        port=database_url.port,
+        database=database_url.database,
+        query=database_url.query,
+    )
+    # Rendering is safe after removing the password and rejecting unknown
+    # query parameters, which could otherwise carry secret material.
+    libpq_url.render_as_string(hide_password=False)
     return database_url, libpq_url
 
 
@@ -212,7 +258,7 @@ def _pgpass_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace(":", "\\:")
 
 
-def _pgpass_line(database_url: URL) -> bytes:
+def _pgpass_line(database_url: _DatabaseURL) -> bytes:
     fields = (
         database_url.host or "*",
         str(database_url.port) if database_url.port is not None else "*",
@@ -226,7 +272,7 @@ def _pgpass_line(database_url: URL) -> bytes:
 
 
 @contextmanager
-def _temporary_pgpass(database_url: URL) -> Iterator[Path | None]:
+def _temporary_pgpass(database_url: _DatabaseURL) -> Iterator[Path | None]:
     if database_url.password is None:
         yield None
         return
@@ -307,7 +353,7 @@ def _validation_manifest_remote(repository: str) -> str:
         raise GlobalPostgreSQLBackupError("configuration_invalid")
     remote, repository_path = match.groups()
     return (
-        f"rclone:{remote}:{repository_path}.control/"
+        f"{remote}:{repository_path}.control/"
         f"{VALIDATION_MANIFEST_FILENAME}"
     )
 

@@ -16,7 +16,7 @@ def require(condition: bool, reason: str) -> None:
 def main() -> int:
     operations = ("support-inventory", "prepare-support", "repair-support-backups-mode",
                   "restore-support-inventory", "restore-support", "backup-retirement-inventory",
-                  "backup-capacity-inventory", "retire-backup-runtime")
+                  "backup-capacity-inventory", "retire-backup-runtime", "global-postgresql-restore")
     option_text = "options: [" + ", ".join(operations) + "]"
     require("on:\n  workflow_dispatch:\n    inputs:\n      operation:" in WORKFLOW,
             "support_requires_explicit_workflow_dispatch")
@@ -39,6 +39,26 @@ def main() -> int:
             "support_workflow_keeps_nontransactional_two-step_installer")
     require('git rev-parse "$GITHUB_SHA:scripts/production_app_preflight_support.py"' in WORKFLOW,
             "support_helper_blob_not_bound_to_exact_sha")
+    require("if: ${{ always() && inputs.operation == 'global-postgresql-restore' }}" in WORKFLOW,
+            "global_postgresql_restore_missing_always_cleanup")
+    require("global-postgresql-restore-cleanup" in WORKFLOW and "--execution-attempt \"$GITHUB_RUN_ATTEMPT\"" in WORKFLOW,
+            "global_postgresql_restore_cleanup_identity_not_bound_to_run")
+    cleanup_step = WORKFLOW.split(
+        "if: ${{ always() && inputs.operation == 'global-postgresql-restore' }}", 1
+    )[1].split("\n      - name:", 1)[0]
+    require('support_args=(--mode global-postgresql-restore-cleanup' in cleanup_step
+            and '--execution-id "$GITHUB_RUN_ID"' in cleanup_step
+            and '--execution-attempt "$GITHUB_RUN_ATTEMPT"' in cleanup_step,
+            "global_postgresql_restore_cleanup_must_reuse_same_run_and_attempt")
+    require('[[ "$mode" == global-postgresql-restore-cleanup ]]' in RUNNER
+            and 'git merge-base --is-ancestor "$support_sha" "$remote_main_sha"' in RUNNER
+            and 'if not cleanup:' in HELPER
+            and 'if ancestor_status != 0:' in HELPER,
+            "global_postgresql_restore_cleanup_cannot_use_only_validated_ancestor_sha")
+    require("GLOBAL_POSTGRESQL_BACKUP_RESTIC_PASSWORD" not in WORKFLOW
+            and "GLOBAL_POSTGRESQL_BACKUP_RCLONE_CONFIG" not in WORKFLOW
+            and "restore-password" not in WORKFLOW,
+            "global_postgresql_restore_secrets_must_not_enter_runner")
     require("--helper-blob \"$helper_blob\"" in WORKFLOW,
             "support_workflow_does_not_pass_helper_pin")
     require('tee -a "$GITHUB_STEP_SUMMARY"' in WORKFLOW,
@@ -126,6 +146,19 @@ def main() -> int:
     require("readonly PROJECT_ROOT=\"/opt/markina-gallery\"" in RUNNER
             and "readonly SUPPORT_HELPER=\"scripts/production_app_preflight_support.py\"" in RUNNER,
             "support_runner_identity_or_helper_path_not_fixed")
+    require("global-postgresql-restore|global-postgresql-restore-cleanup)" in RUNNER
+            and "--execution-id" in RUNNER and "--execution-attempt" in RUNNER,
+            "global_postgresql_restore_runner_not_allowlisted_or_identity_bound")
+    restore_case = WORKFLOW.split("            global-postgresql-restore)", 1)[1].split(
+        "            *)", 1
+    )[0]
+    require('support_args+=(--execution-id "$GITHUB_RUN_ID" --execution-attempt "$GITHUB_RUN_ATTEMPT")'
+            in restore_case
+            and "support_args+=(--approval-fingerprint" not in restore_case
+            and not any(option in restore_case for option in ("--path", "--snapshot", "--target", "--database-url")),
+            "global_postgresql_restore_must_use_only_generated_identity_and_fixed_target")
+    require("global-postgresql-promote" not in WORKFLOW + RUNNER + HELPER,
+            "active_database_promotion_must_remain_unavailable_without_separate_gate")
     for operation in operations:
         require(operation in RUNNER, "support_runner_missing_operation:" + operation)
     runner_retirement = RUNNER.split("  retire-backup-runtime)", 1)[1].split("  *)", 1)[0]

@@ -7,12 +7,12 @@ import os
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,11 @@ from app.global_postgresql_backup import (
     global_postgresql_backup_snapshot_is_present,
     verify_global_postgresql_backup_snapshot,
 )
+from app.global_postgresql_backup_dispatch import (
+    GitHubAppDispatchError,
+    GitHubWorkflowRun,
+    dispatch_global_postgresql_backup_restore,
+)
 
 _LOGGER = logging.getLogger("app.global_postgresql_backup")
 _ADVISORY_LOCK_KEY = 5_795_187_095_217_168_897
@@ -54,6 +59,10 @@ _OPERATION_ERROR_CODES = frozenset({
     "daily_backup_already_uncertain",
     "daily_backup_unavailable",
     "isolated_target_unavailable",
+    "github_app_unavailable",
+    "github_app_auth_failed",
+    "github_dispatch_rejected",
+    "github_dispatch_unknown",
     "snapshot_unavailable",
     "configuration_invalid",
     "tool_unavailable",
@@ -438,12 +447,25 @@ def _mark_interrupted_backup_operations(session_factory, *, instant: datetime) -
     with session_factory() as db:
         rows = list(db.scalars(
             select(GlobalPostgreSQLBackupOperation)
-            .where(GlobalPostgreSQLBackupOperation.status == "running")
+            .where(
+                GlobalPostgreSQLBackupOperation.status == "running",
+                or_(
+                    GlobalPostgreSQLBackupOperation.action != "prepare_restore",
+                    GlobalPostgreSQLBackupOperation.workflow_run_id.is_(None),
+                    (
+                        GlobalPostgreSQLBackupOperation.selective_tenant_id.is_not(None)
+                        & (GlobalPostgreSQLBackupOperation.started_at <= instant - timedelta(minutes=35))
+                    ),
+                ),
+            )
             .with_for_update(skip_locked=True)
         ))
         for operation in rows:
             operation.status = "unknown"
-            operation.error_code = "operation_interrupted"
+            operation.error_code = (
+                "restore_result_unknown" if operation.selective_tenant_id is not None
+                and operation.workflow_run_id is not None else "operation_interrupted"
+            )
             operation.finished_at = instant
             operation.updated_at = instant
         if rows:
@@ -451,20 +473,30 @@ def _mark_interrupted_backup_operations(session_factory, *, instant: datetime) -
         return len(rows)
 
 
-def _backup_operation_work_exists(session_factory) -> bool:
+def _backup_operation_work_exists(session_factory, *, allow_selective: bool = False) -> bool:
     with session_factory() as db:
         return db.scalar(
             select(GlobalPostgreSQLBackupOperation.id)
             .where(GlobalPostgreSQLBackupOperation.status.in_(("requested", "running")))
+            .where(or_(
+                allow_selective,
+                GlobalPostgreSQLBackupOperation.status == "running",
+                GlobalPostgreSQLBackupOperation.selective_tenant_id.is_(None),
+            ))
             .limit(1)
         ) is not None
 
 
-def _claim_next_backup_operation(session_factory, *, instant: datetime) -> UUID | None:
+def _claim_next_backup_operation(
+    session_factory, *, instant: datetime, allow_selective: bool = False
+) -> UUID | None:
     with session_factory() as db:
         operation = db.scalar(
             select(GlobalPostgreSQLBackupOperation)
-            .where(GlobalPostgreSQLBackupOperation.status == "requested")
+            .where(
+                GlobalPostgreSQLBackupOperation.status == "requested",
+                or_(allow_selective, GlobalPostgreSQLBackupOperation.selective_tenant_id.is_(None)),
+            )
             .order_by(
                 GlobalPostgreSQLBackupOperation.created_at,
                 GlobalPostgreSQLBackupOperation.id,
@@ -480,6 +512,7 @@ def _claim_next_backup_operation(session_factory, *, instant: datetime) -> UUID 
             .where(
                 GlobalPostgreSQLBackupOperation.id == operation_id,
                 GlobalPostgreSQLBackupOperation.status == "requested",
+                or_(allow_selective, GlobalPostgreSQLBackupOperation.selective_tenant_id.is_(None)),
             )
             .values(status="running", started_at=instant, updated_at=instant)
         )
@@ -530,6 +563,46 @@ def _finish_backup_operation(
         return False
 
 
+def _link_backup_operation_to_workflow(
+    session_factory,
+    *,
+    operation_id: UUID,
+    workflow_run: GitHubWorkflowRun,
+    expected_selective_sha: str | None = None,
+    instant: datetime,
+) -> bool:
+    if workflow_run.workflow_run_id <= 0 or workflow_run.workflow_run_attempt != 1:
+        return False
+    with session_factory() as db:
+        result = db.execute(
+            update(GlobalPostgreSQLBackupOperation)
+            .where(
+                GlobalPostgreSQLBackupOperation.id == operation_id,
+                GlobalPostgreSQLBackupOperation.action == "prepare_restore",
+                GlobalPostgreSQLBackupOperation.status == "running",
+                GlobalPostgreSQLBackupOperation.selective_workflow_sha.is_not_distinct_from(
+                    expected_selective_sha
+                ),
+                GlobalPostgreSQLBackupOperation.workflow_run_id.is_(None),
+                GlobalPostgreSQLBackupOperation.workflow_run_attempt.is_(None),
+            )
+            .values(
+                workflow_run_id=workflow_run.workflow_run_id,
+                workflow_run_attempt=workflow_run.workflow_run_attempt,
+                updated_at=instant,
+            )
+        )
+        if result.rowcount == 1:
+            db.commit()
+            return True
+        db.rollback()
+        return False
+
+
+def _dispatch_selective_restore(operation_id: UUID, sha: str) -> GitHubWorkflowRun:
+    return dispatch_global_postgresql_backup_restore(operation_id, expected_selective_sha=sha)
+
+
 def process_next_global_postgresql_backup_operation(
     *,
     session_factory=SessionLocal,
@@ -551,10 +624,20 @@ def process_next_global_postgresql_backup_operation(
     verification_runner: Callable[
         [GlobalPostgreSQLBackupConfig, str, int], GlobalPostgreSQLBackupReceipt
     ] = verify_global_postgresql_backup_snapshot,
+    restore_dispatcher: Callable[[UUID], GitHubWorkflowRun] = (
+        dispatch_global_postgresql_backup_restore
+    ),
+    selective_restore_dispatcher: Callable[[UUID, str], GitHubWorkflowRun] | None = None,
     lock_provider=_postgres_advisory_lock,
 ) -> bool:
     """Claim and process one manual operation under the same lock as the daily job."""
-    if not _backup_operation_work_exists(session_factory):
+    if (
+        selective_restore_dispatcher is None
+        and os.getenv("GLOBAL_POSTGRESQL_SELECTIVE_RESTORE_DISPATCH_ENABLED") == "true"
+    ):
+        selective_restore_dispatcher = _dispatch_selective_restore
+    allow_selective = selective_restore_dispatcher is not None
+    if not _backup_operation_work_exists(session_factory, allow_selective=allow_selective):
         return False
     observed_at = _as_utc(instant or clock())
     operation_id: UUID | None = None
@@ -570,6 +653,7 @@ def process_next_global_postgresql_backup_operation(
             operation_id = _claim_next_backup_operation(
                 session_factory,
                 instant=observed_at,
+                allow_selective=allow_selective,
             )
             if operation_id is None:
                 return recovered_count > 0
@@ -579,15 +663,40 @@ def process_next_global_postgresql_backup_operation(
                 if operation is None:
                     return recovered_count > 0
                 action = operation.action
+                selective_tenant = operation.selective_tenant_id
+                selective_sha = operation.selective_workflow_sha
 
             if action == "prepare_restore":
-                _finish_backup_operation(
+                try:
+                    if selective_tenant is None:
+                        workflow_run = restore_dispatcher(operation_id)
+                    elif selective_restore_dispatcher is None or selective_sha is None:
+                        raise GitHubAppDispatchError("unavailable", "isolated_target_unavailable")
+                    else:
+                        workflow_run = selective_restore_dispatcher(operation_id, selective_sha)
+                except GitHubAppDispatchError as exc:
+                    _finish_backup_operation(
+                        session_factory,
+                        operation_id=operation_id,
+                        instant=_as_utc(clock()),
+                        status=exc.outcome,
+                        error_code=exc.error_code,
+                    )
+                    return True
+                if not _link_backup_operation_to_workflow(
                     session_factory,
                     operation_id=operation_id,
+                    workflow_run=workflow_run,
+                    expected_selective_sha=selective_sha,
                     instant=_as_utc(clock()),
-                    status="unavailable",
-                    error_code="isolated_target_unavailable",
-                )
+                ):
+                    _finish_backup_operation(
+                        session_factory,
+                        operation_id=operation_id,
+                        instant=_as_utc(clock()),
+                        status="unknown",
+                        error_code="github_dispatch_unknown",
+                    )
                 return True
 
             if action == "create_backup":

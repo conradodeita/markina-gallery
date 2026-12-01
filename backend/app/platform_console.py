@@ -31,7 +31,10 @@ from app.auth import (
     enforce_rate_limit,
     now,
 )
-from app.global_postgresql_backup_operations import operation_payload
+from app.global_postgresql_backup_operations import (
+    global_postgresql_restore_source,
+    operation_payload,
+)
 from app.global_postgresql_backup_scheduler import read_global_postgresql_backup_status
 from app.mercadopago_api import SensitiveRoute
 from app.system_monitor.access import is_owner
@@ -75,12 +78,21 @@ class TenantProfileReductionInput(TenantMediaDeletionInput):
     confirm_review: bool
 
 
+class SelectiveRestoreApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: UUID
+    snapshot_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    workflow_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+
 class GlobalPostgreSQLBackupOperationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID
     idempotency_key: UUID
     action: Literal["create_backup", "verify_latest", "prepare_restore"]
+    selective_restore: SelectiveRestoreApproval | None = None
     previous_operation_id: UUID | None = None
     current_password: SecretStr
     totp_code: SecretStr
@@ -872,17 +884,8 @@ def _media_archive_restore_source(db, *, observed_at):
     }
 
 
-def _global_postgresql_restore_source():
-    return {
-        "key": "postgres_restore",
-        "state": "unknown",
-        "availability": "unknown",
-        "source": None,
-        "scope": "platform_owner",
-        "observed_at": None,
-        "latest_run_status": None,
-        "reason": "restore_bootstrap_not_integrated",
-    }
+def _global_postgresql_restore_source(db, *, observed_at):
+    return global_postgresql_restore_source(db, observed_at=observed_at)
 
 
 @router.get("/sources")
@@ -912,7 +915,7 @@ def sources(request: Request, response: Response):
         backup = _global_backup_source(db, observed_at=observed_at)
         archive = _media_archive_cycle_source(db, observed_at=observed_at)
         restore = _media_archive_restore_source(db, observed_at=observed_at)
-        postgres_restore = _global_postgresql_restore_source()
+        postgres_restore = _global_postgresql_restore_source(db, observed_at=observed_at)
         return {"items": [backup, drive, archive, restore, postgres_restore]}
 
 
@@ -941,6 +944,21 @@ def request_global_postgresql_backup_operation(
 
     require_same_origin(request)
     response.headers.update(HEADERS)
+    approval = payload.selective_restore
+    binding = (
+        (approval.tenant_id, approval.snapshot_id, approval.workflow_sha)
+        if approval else (None, None, None)
+    )
+    if approval and (payload.action != "prepare_restore" or payload.previous_operation_id):
+        raise HTTPException(422, "A aprovação seletiva exige uma nova restauração.", headers=HEADERS)
+
+    def matches(operation):
+        return binding == (
+            operation.selective_tenant_id,
+            operation.selective_snapshot_id,
+            operation.selective_workflow_sha,
+        )
+
     with authorized(request) as (db, session):
         # Serializa idempotência/reauth de todas as ações globais por PlatformOwner.
         admin = db.scalar(select(AdminUser).where(
@@ -963,6 +981,7 @@ def request_global_postgresql_backup_operation(
                 or operation.action != payload.action
                 or operation.idempotency_key != payload.idempotency_key
                 or operation.previous_operation_id != payload.previous_operation_id
+                or not matches(operation)
             ):
                 raise HTTPException(409, "Identificador já utilizado em outra operação.", headers=HEADERS)
             return {**operation_payload(operation), "replayed": True}
@@ -973,7 +992,7 @@ def request_global_postgresql_backup_operation(
             GlobalPostgreSQLBackupOperation.idempotency_key == payload.idempotency_key,
         ))
         if existing is not None:
-            if existing.previous_operation_id != payload.previous_operation_id:
+            if existing.previous_operation_id != payload.previous_operation_id or not matches(existing):
                 raise HTTPException(409, "Identificador já utilizado em outra operação.", headers=HEADERS)
             return {**operation_payload(existing), "replayed": True}
 
@@ -983,7 +1002,8 @@ def request_global_postgresql_backup_operation(
                 GlobalPostgreSQLBackupOperation.actor_admin_id == session.subject_id,
                 GlobalPostgreSQLBackupOperation.action == payload.action,
             ))
-            if previous is None or previous.status not in {"failed", "unknown", "unavailable"}:
+            if (previous is None or previous.selective_tenant_id is not None
+                or previous.status not in {"failed", "unknown", "unavailable"}):
                 raise HTTPException(409, "Tentativa anterior não pode ser retomada.", headers=HEADERS)
 
         enforce_rate_limit(
@@ -1002,11 +1022,23 @@ def request_global_postgresql_backup_operation(
             db.rollback()
             raise HTTPException(503, "Autenticador temporariamente indisponível.", headers=HEADERS) from None
 
+        if approval is not None:
+            latest = read_global_postgresql_backup_status(db=db)["last_validated"]
+            if (
+                db.get(Tenant, approval.tenant_id) is None
+                or latest is None
+                or latest["snapshot_id"] != approval.snapshot_id
+            ):
+                raise HTTPException(409, "Tenant ou snapshot indisponível para aprovação.", headers=HEADERS)
+
         operation = GlobalPostgreSQLBackupOperation(
             actor_admin_id=session.subject_id,
             action=payload.action,
             idempotency_key=payload.idempotency_key,
             previous_operation_id=payload.previous_operation_id,
+            selective_tenant_id=binding[0],
+            selective_snapshot_id=binding[1],
+            selective_workflow_sha=binding[2],
             status="requested",
         )
         db.add(operation)

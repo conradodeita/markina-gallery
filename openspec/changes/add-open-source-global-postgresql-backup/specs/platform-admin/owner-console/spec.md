@@ -95,3 +95,14 @@ A interface SHALL mostrar origem, alvo isolado, resultado de verificação e est
 #### Scenario: Restauração global sem recibo durável
 - **WHEN** o bootstrap protegido ainda não grava um recibo durável de restauração PostgreSQL
 - **THEN** o Console mostra a restauração global como desconhecida, sem origem, idade ou evidência de sucesso, mantendo-a distinta da recuperação de mídia
+
+### Requirement: Evidência de restore global verificada e local
+O Console SHALL mostrar a projeção allowlisted do recibo apenas quando vinculada ao ledger por callback OIDC autenticado do run/attempt despachado para aquela operação. GET comum SHALL consultar somente persistência local, sem consultar GitHub ou o destino remoto. Um callback ausente, incerto ou inválido MUST NOT ser apresentado como recuperação validada.
+
+#### Scenario: Restore validado e cleanup confirmado
+- **WHEN** o ledger contém callback OIDC correspondente, recibo integral e cleanup verificado
+- **THEN** o Console mostra snapshot, idade, hash/tamanho do archive, schema, alvo determinístico, run/attempt e resultado do cleanup, mantendo o banco ativo intacto
+
+#### Scenario: Pedido sem recibo, resposta incerta ou falha de verificação
+- **WHEN** não existe recibo durável correspondente, o dispatch ficou incerto, o callback não corresponde ou a verificação/cleanup falha
+- **THEN** a UI mostra `unknown`, `unavailable` ou `failed` com código sanitizado, sem snapshot/idade como evidência validada e sem consulta remota

@@ -259,6 +259,14 @@ jobs:
             backend/benchmark-requirements.txt
       - name: Instalar dependências
         run: pip install -r backend/requirements.txt -r backend/face-requirements.txt -r backend/benchmark-requirements.txt
+      - name: Contratos locais da recuperação seletiva protegida
+        if: ${{ matrix.shard == 0 }}
+        run: >-
+          python -m pytest -q
+          scripts/test_selective_postgresql_bundle.py
+          scripts/test_selective_postgresql_host.py
+          scripts/test_selective_postgresql_isolator.py
+          scripts/test_selective_postgresql_handoff.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'

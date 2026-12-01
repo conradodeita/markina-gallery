@@ -123,6 +123,23 @@ def test_connection_url_omits_password_and_rejects_unknown_query_parameters() ->
     assert str(error.value) == "database_configuration_invalid"
 
 
+def test_connection_url_preserves_encoded_components_without_external_parser() -> None:
+    database_url, libpq_url = backup._database_url_without_password(
+        "postgresql+psycopg://fixture%40user:p%3A%2F%40ss@"
+        "[2001:db8::5]:5433/test%20db?sslmode=require&application_name=synthetic"
+    )
+
+    assert database_url.username == "fixture@user"
+    assert database_url.password == "p:/@ss"
+    assert database_url.host == "2001:db8::5"
+    assert database_url.port == 5433
+    assert database_url.database == "test db"
+    assert libpq_url.render_as_string(hide_password=False) == (
+        "postgresql://fixture%40user@[2001:db8::5]:5433/test%20db"
+        "?application_name=synthetic&sslmode=require"
+    )
+
+
 def test_child_environment_preserves_platform_paths_but_omits_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

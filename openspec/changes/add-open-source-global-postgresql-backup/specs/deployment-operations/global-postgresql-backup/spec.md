@@ -41,6 +41,17 @@ O registro global de tentativas `global_postgresql_backup_run` SHALL ser preserv
 - **WHEN** a migration e os modelos classificam `global_postgresql_backup_run` no esquema de propriedade
 - **THEN** a tabela permanece global e sem coluna `tenant_id`, sem alterar o escopo de autorização do Console
 
+### Requirement: Downgrade do recibo global sem corrida
+Os downgrades `0127` e `0128` SHALL adquirir `ACCESS EXCLUSIVE NOWAIT` sobre `global_postgresql_backup_run` antes de consultar histórico. Se o lock falhar, ou se houver recibos/histórico de retenção não-default, SHALL abortar antes de DDL destrutivo.
+
+#### Scenario: Lock da tabela indisponível
+- **WHEN** uma transação concorrente mantém um lock incompatível sobre `global_postgresql_backup_run`
+- **THEN** o downgrade falha imediatamente, sem consultar o histórico nem remover a tabela ou seus dados
+
+#### Scenario: Histórico global presente
+- **WHEN** o lock exclusivo foi adquirido e há ao menos um recibo global
+- **THEN** o downgrade é recusado e preserva a tabela e os recibos
+
 ### Requirement: Ledger de operações global preservado
 `global_postgresql_backup_operation` SHALL ser classificado como estado global do proprietário, sem `tenant_id`, e preservado nas políticas existentes de inventário de limpeza e reset do proprietário.
 
@@ -56,14 +67,46 @@ O sistema SHALL restaurar uma cópia em alvo isolado e verificar sua integridade
 - **THEN** o resultado registra o alvo isolado, a cópia de origem e a evidência de verificação sem modificar o banco ativo
 
 ### Requirement: Seleção offline da cópia global validada
-O workflow dedicado SHALL localizar a cópia validada sem consultar o banco da aplicação. O backup SHALL persistir, após readback íntegro, um marcador operacional sanitizado fora do repositório Restic; o marcador SHALL conter ID do snapshot, nome fixo do archive, tamanho e SHA-256.
+A operação de restore allowlisted na ponte protegida SHALL localizar a cópia validada sem consultar o banco da aplicação. O backup SHALL persistir, após readback íntegro, um marcador operacional sanitizado fora do repositório Restic; o marcador SHALL conter ID do snapshot, nome fixo do archive, tamanho e SHA-256.
 
 #### Scenario: Última cópia global sem marcador válido
 - **WHEN** o snapshot global mais recente não corresponde ao marcador validado ou o readback/checksum falha
 - **THEN** a recuperação falha sem fallback para snapshot anterior e sem apresentar sucesso
 
+### Requirement: Fonte fixa da configuração de recuperação
+A operação protegida SHALL ler a configuração PostgreSQL/Restic/Rclone somente dos arquivos fixos root-only sob `/etc/pyp-global-postgresql-backup/`. O fluxo MUST NOT aceitar caminho, remote, senha ou snapshot em inputs nem usar GitHub Environment secrets para esses dados.
+
+#### Scenario: Configuração ausente ou com permissões inseguras
+- **WHEN** qualquer arquivo fixo estiver ausente, for link, tiver owner/mode/link count inesperado ou não passar pela validação da configuração
+- **THEN** a operação falha com código sanitizado antes de acessar o repositório, sem fallback para outra fonte ou snapshot
+
+### Requirement: Permissões da configuração de recuperação
+O diretório fixo SHALL ser `root:root` com modo `0700`; `repository`, `restic-password` e `rclone.conf` SHALL ser arquivos regulares `root:root` com modo `0600`, sem links simbólicos ou hard links. `GLOBAL_POSTGRESQL_BACKUP_CODE_ROOT` SHALL ser fixo em `/opt/markina-gallery`.
+
+#### Scenario: Metadata insegura
+- **WHEN** diretório ou arquivo tiver owner, modo, tipo ou quantidade de hard links diferente do contrato
+- **THEN** a operação falha com código sanitizado antes de acessar o repositório e sem fallback para outra fonte
+
+### Requirement: Execução e limpeza pelo canal protegido existente
+A recuperação SHALL usar operação allowlisted em `.github/workflows/production-app-compose-bridge-install.yml`, preservando validação da `main`, CI do SHA exato, aprovação do environment `production`, SSH fixo e helper pinado. O workflow SHALL executar um cleanup remoto `always()` limitado ao mesmo `GITHUB_RUN_ID` e `GITHUB_RUN_ATTEMPT`, sem input manual de identidade/caminho/alvo; o cleanup SHALL ser idempotente e confirmar ausência.
+
+#### Scenario: Falha, cancelamento ou cleanup primário incompleto
+- **WHEN** a execução principal falha, é cancelada ou não confirma o cleanup
+- **THEN** a etapa `always()` tenta novamente o cleanup somente para a identidade dessa execução e o canal apresenta apenas recibo/código de resultado sanitizado
+
+#### Scenario: main avança antes do cleanup de segurança
+- **WHEN** o restore foi iniciado por um SHA de `main` com CI exata aprovada e `main` avança antes da chamada `always()` de cleanup
+- **THEN** somente o cleanup pode usar esse SHA se ele ainda for ancestral do `main` atual; restore nunca aceita um SHA ancestral ou uma execução fora do mesmo run/attempt
+
+### Requirement: Dependências do restore vinculadas ao SHA aprovado
+A ponte SHALL carregar o helper, a engine PostgreSQL e o lock de ferramentas como blobs do mesmo SHA aprovado pela CI. Código do checkout mutável MUST NOT substituir essas fontes; import local fora dos blobs SHALL falhar fechado.
+
+#### Scenario: Checkout do host diverge do SHA aprovado
+- **WHEN** o código local de restore difere do conteúdo versionado no SHA aprovado
+- **THEN** a operação usa somente os blobs daquele SHA ou falha antes de acessar o repositório
+
 ### Requirement: Alvo isolado efêmero com cleanup verificado
-O restore SHALL usar somente PostgreSQL temporário sem rede, porta publicada, volume/mount preexistente, conexão ao banco ativo ou worker. Todas as chamadas Docker SHALL fixar o socket local `unix:///var/run/docker.sock` e MUST NOT herdar `DOCKER_HOST`/`DOCKER_CONTEXT` remotos. Após sucesso, falha ou cancelamento, SHALL remover os recursos e recibos temporários próprios e verificar sua ausência; sem prova de cleanup, o workflow falha fechado.
+O restore SHALL usar somente PostgreSQL temporário sem rede, porta publicada, volume/mount preexistente, conexão ao banco ativo ou worker. Todas as chamadas Docker SHALL fixar o socket local `unix:///var/run/docker.sock` e MUST NOT herdar `DOCKER_HOST`/`DOCKER_CONTEXT` remotos. Após sucesso, falha ou cancelamento, SHALL remover imediatamente os recursos e recibos temporários próprios e verificar sua ausência; sem prova de cleanup, o workflow falha fechado.
 
 #### Scenario: Cleanup após erro ou cancelamento
 - **WHEN** uma etapa do restore falha ou o workflow é cancelado
@@ -74,18 +117,46 @@ O restore SHALL usar somente PostgreSQL temporário sem rede, porta publicada, v
 - **THEN** o helper força o socket local, não consulta o daemon remoto e falha sanitizado antes de criar ou remover containers se não puder acessar o socket fixo
 
 ### Requirement: Recibo operacional mínimo da recuperação
-O workflow SHALL preservar somente resultado, auditoria e cleanup sanitizados fora do banco da aplicação. MUST NOT persistir dump, dados restaurados, stdout/stderr bruto, credenciais ou recibos temporários de ensaio.
+O workflow SHALL preservar o recibo operacional sanitizado fora do banco da aplicação e SHALL enviar a mesma projeção allowlisted ao callback OIDC vinculado à operação. O ledger da aplicação MAY guardar somente essa projeção verificada para leitura local pelo Console. MUST NOT persistir dump, dados restaurados, stdout/stderr bruto, credenciais, token OIDC ou recibos temporários de ensaio.
 
 #### Scenario: Restore isolado concluído
 - **WHEN** a validação termina e os recursos temporários foram removidos
 - **THEN** permanece somente o registro operacional mínimo da execução e não há alvo PostgreSQL de teste
 
+### Requirement: Recibo de restore identifica snapshot, archive e alvo
+Um recibo `validated` SHALL incluir `snapshot_id`, instante de criação UTC do snapshot, SHA-256/tamanho do archive, identidade determinística do alvo, início/fim UTC, duração, versão/schema verificados e cleanup `verified`. Recibos `failed`/`unknown` podem conter dados parciais; nenhum recibo inclui ID bruto do Docker, caminhos, dados restaurados, saída de processo ou segredos.
+
+#### Scenario: Restore validado com evidência sanitizada
+- **WHEN** o restore isolado confirma integralmente o snapshot e remove o alvo próprio
+- **THEN** o recibo contém a referência/instante do snapshot, hash/tamanho do archive, nome determinístico do alvo e tempos/resultados validados, sem identidade bruta do container ou conteúdo do banco
+
+### Requirement: Limpeza do ensaio preserva runtime operacional
+A limpeza de um ensaio SHALL remover os artefatos temporários da execução e SHALL preservar os componentes e recibos operacionais de backup necessários ao serviço.
+
+#### Scenario: Ensaio fechado após restore isolado
+- **WHEN** o resultado sanitizado foi registrado e a execução de teste foi encerrada
+- **THEN** os recursos/recibos temporários próprios estão ausentes e o runtime/ledger operacional de backup permanece intacto
+
 ### Requirement: Promoção para produção protegida
-Substituir ou promover o banco global de produção SHALL exigir inventário atualizado, plano de impacto/rollback e autorização operacional específica, separados da ação de iniciar ou validar uma cópia.
+Substituir ou promover o banco global de produção SHALL exigir inventário atualizado, backup validado do estado atual, plano de manutenção/rollback e autorização operacional específica do proprietário, separada da ação de iniciar ou validar uma cópia. Somente o proprietário SHALL iniciar e confirmar a promoção; restore isolado SHALL NOT promover automaticamente.
 
 #### Scenario: Promoção sem gate operacional
 - **WHEN** uma recuperação validada ainda não tem autorização específica de produção
 - **THEN** o sistema preserva o banco ativo, remove o alvo temporário após os checks e mantém apenas o recibo operacional sanitizado
+
+### Requirement: Ponto de recuperação e escritas posteriores explícitos
+O sistema SHALL registrar o instante do snapshot usado na recuperação. Escritas posteriores ao snapshot SHALL NOT ser mescladas ou reaplicadas por suposição. Uma promoção futura SHALL exigir modo de manutenção e aceitação explícita do proprietário para o intervalo de perda de dados correspondente ao RPO.
+
+#### Scenario: Escritas após o snapshot sem reconciliação aprovada
+- **WHEN** há escritas posteriores ao snapshot e ainda não existe aceitação explícita do intervalo RPO
+- **THEN** a promoção falha fechada sem alterar o banco ativo e sem tentar mesclar essas escritas
+
+### Requirement: Compatibilidade de schema e rollback sem downgrade
+A recuperação/promoção SHALL usar imagem e aplicação compatíveis com a versão PostgreSQL e schema/Alembic do snapshot; SHALL NOT executar downgrade de schema. O rollback SHALL ser validado em alvo isolado antes de qualquer promoção.
+
+#### Scenario: Candidato exige downgrade ou rollback não validado
+- **WHEN** o candidato não é compatível com o snapshot ou o rollback isolado não foi validado
+- **THEN** a promoção não é disponibilizada e o banco ativo permanece inalterado
 
 ### Requirement: Retenção sem descarte prematuro
 Para o backup global PostgreSQL, o sistema SHALL manter somente o snapshot mais recente após validação e recibo durável. MUST NOT esquecer nem podar snapshots antes dessa confirmação. Cada recibo SHALL persistir `retention_status` (`unknown`, `pending`, `complete` ou `failed`); `pending` precede qualquer remoção e `complete` exige confirmação final do único alvo restante. A política é diária, separada da mídia fria, e não define RPO/RTO.
@@ -196,3 +267,61 @@ A saída SHALL incluir somente métricas allowlisted, sem nomes/IDs de recursos,
 #### Scenario: Uma medição obrigatória está indisponível
 - **WHEN** Docker, filesystem, portas ou PostgreSQL não fornecem uma medição válida
 - **THEN** o inventário marca completude parcial ou retorna erro sanitizado, não transforma ausência em zero nem apresenta prontidão para ensaio
+
+
+### Requirement: Despacho fixo do restore ligado ao ledger
+O worker SHALL despachar `prepare_restore` somente de operação persistida de `PlatformOwner`, por GitHub App restrita ao repositório com `Actions:write`, workflow fixo e `refs/heads/main`. SHALL vincular o run e primeiro attempt retornados à mesma operação antes de terminalizá-la; inputs fora da allowlist MUST NOT ser enviados.
+
+#### Scenario: Configuração de despacho ausente
+- **WHEN** o worker reivindica `prepare_restore` sem configuração válida da GitHub App
+- **THEN** encerra `unavailable` sem chamada externa e sem executar restore
+
+#### Scenario: Resposta incerta ao disparar workflow
+- **WHEN** o dispatch pode ter sido aceito, mas o worker não recebe confirmação vinculável
+- **THEN** a operação termina `unknown`, não cria outro run automaticamente e preserva o UUID para reconciliação posterior
+
+#### Scenario: Rejeição explícita ou parâmetro fora da allowlist
+- **WHEN** GitHub rejeita explicitamente o dispatch, ou o pedido contém workflow, ref ou input fora da allowlist
+- **THEN** a operação termina `failed` sem enviar parâmetro arbitrário; `unknown` nunca é despachado novamente automaticamente
+
+### Requirement: Callback OIDC e recibo de restore vinculados
+O workflow SHALL enviar o resultado sanitizado após tentar cleanup. A API SHALL validar assinatura OIDC e identidade contra o run persistido. O ledger MAY persistir somente projeção allowlisted; recibo inválido, conflito ou cleanup não verificado MUST NOT indicar sucesso.
+
+#### Scenario: Claims OIDC correspondem ao dispatch persistido
+- **WHEN** o callback apresenta issuer, audience, repository, ref `refs/heads/main`, caminho/SHA do workflow, environment `production`, `run_id` e `run_attempt` iguais aos valores autorizados e vinculados
+- **THEN** a API pode validar a identidade e continuar a validação do recibo depois do cleanup
+
+#### Scenario: Callback válido após cleanup
+- **WHEN** o workflow protegido envia o recibo completo e cleanup verificado com claims correspondentes ao run vinculado
+- **THEN** a API persiste a projeção sanitizada e marca a operação `validated`
+
+#### Scenario: Callback repetido ou conflitante
+- **WHEN** o mesmo run/attempt envia novamente o mesmo recibo, ou tenta enviar conteúdo diferente
+- **THEN** o replay idêntico não cria efeito adicional; conteúdo conflitante é rejeitado e não mantém nem cria sucesso
+
+#### Scenario: Cleanup ou recibo não confirmado
+- **WHEN** o recibo está ausente/incompleto ou o cleanup não foi verificado
+- **THEN** a operação permanece `unknown` ou `failed`, sem estado `validated`
+
+#### Scenario: Callback ausente ou verificação falha
+- **WHEN** o callback não chega, a identidade não corresponde, o recibo está incompleto ou o cleanup não foi verificado
+- **THEN** o Console não exibe sucesso; a operação fica `unknown`, `failed` ou `unavailable` com erro sanitizado e sem redespacho automático
+
+### Requirement: Recuperação PostgreSQL individualizada por tenant antes da abertura comercial
+Antes da abertura comercial, a solução SHALL permitir recuperar dados PostgreSQL de um tenant do snapshot global sem substituir dados dos demais. Seleção/restauração de mídia fria pertence à change `add-gallery-media-archive` (#441) e MUST NOT ser selector do archive PostgreSQL. Esta requirement não autoriza escrita no banco ativo nem presume merge.
+
+#### Scenario: O snapshot disponível contém somente a base global inteira
+- **WHEN** não existe caminho validado que recupere o tenant solicitado do snapshot global
+- **THEN** a operação não declara recuperação individualizada disponível nem sucesso e não altera dados de outro tenant
+
+#### Scenario: Fixture sintética comprova recuperação de um tenant
+- **WHEN** a implementação futura recupera um tenant de uma fixture PostgreSQL global com múltiplos tenants
+- **THEN** os dados do tenant solicitado são recuperados e os dados dos demais tenants permanecem idênticos
+
+#### Scenario: Relação ou dependência compartilhada sem política
+- **WHEN** a seleção encontra tabela/FK sem classificação, linha compartilhada sem política de inclusão, referência cruzada entre tenants ou carga cuja integridade FK não possa ser validada
+- **THEN** a recuperação permanece indisponível/sem sucesso, a fonte global não é alterada e nenhuma escrita é feita no banco ativo
+
+#### Scenario: Schema migrado com relações de pertencimento verificadas pela recuperação
+- **WHEN** o source e o target expõem exatamente o inventário conhecido da revisão `20261130_0131`
+- **THEN** a recuperação SHALL verificar as três referências de pertencimento sem FK física antes do commit do target, abortando integralmente em caso de inconsistência e rejeitando outras diferenças de inventário
