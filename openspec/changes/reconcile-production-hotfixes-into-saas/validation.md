@@ -84,6 +84,8 @@ O proprietário autorizou o merge. Imediatamente antes da operação, a PR perma
 
 As sete tasks desta change estão concluídas. Evidência de encerramento e fila de publicação seguem na próxima branch de continuidade B1; este registro não autoriza deploy, conversão de carteira, execução operacional ou arquivo/sync das changes originais. O CI da main após merge é execução separada e será consultado somente após o intervalo combinado, sem tratá-lo como já aprovado.
 
+Revalidação pós-merge: run https://github.com/conradodeita/markina-gallery/actions/runs/46728460743 concluiu success no SHA main `64f58dd6d1f4644c6d44d6932a8b08ad22707f68`. Primeira consulta às 16:57 BRT, após 20 minutos do merge; segunda após cinco minutos, às 17:03 BRT, confirmou conclusão e nenhum job com falha. Esse CI valida a main integrada; não representa deploy ou autorização operacional B1. Fechamento documental preservado na branch de continuidade, sem reescrever o commit validado.
+
 ## Manutenção proporcional e limites
 
 Removido apenas o lock tardio de conta substituído pelo lock inicial e as mensagens ilimitadas redundantes; testes de upload parcial foram ampliados por cenários em vez de duplicados. Defaults de outros consumidores foram preservados. Sem oportunidade segura para limpeza geral ou refactor financeiro/mídia adicional.

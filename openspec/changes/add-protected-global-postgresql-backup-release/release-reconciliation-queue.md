@@ -4,6 +4,8 @@
 
 PR #469 integrada com autorização do proprietário em `64f58dd6d1f4644c6d44d6932a8b08ad22707f68`, preservando branches/worktrees de origem. HEAD revisado `932554253ebde4f196e822c6d2730f2e24f118d0`, CI #1597/run 46720017969 aprovado. Evidência detalhada em `../reconcile-production-hotfixes-into-saas/validation.md`.
 
+CI pós-merge da main também aprovado: run `46728460743`, SHA `64f58dd6d1f4644c6d44d6932a8b08ad22707f68`, confirmação em 01/12 às 17:03 BRT. Manter evidência separada da CI da PR e de qualquer bundle/inventário B1 futuro.
+
 - Upload: locks de admissão e processamento, galeria antes de pasta nas duas transações, rollback de transação inválida, restart do worker, feedback único legado unmetered e contagem por envio confirmado. Não inclui patchers de baselines antigas nem reenvio da foto histórica receiving.
 - Financeiro: seleções abertas separadas de pedidos e segregação dos meios/provedores na listagem, interface e CSV; sem mutação de estados financeiros.
 - A implementação completa de `use-finite-owner-credits` permanece uma frente separada obrigatória. O proprietário SHALL consumir como qualquer Tenant, inclusive na recuperação fria, com concessão própria auditada. A regressão do porte provou carteira finite, débito, recusa com saldo zero e autoridade global; não converteu a carteira real nem integrou essa frente por inferência.
