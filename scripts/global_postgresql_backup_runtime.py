@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
+from dataclasses import dataclass, field
+from decimal import InvalidOperation
 
 from scripts import production_app_compose_bridge as bridge
 
@@ -12,11 +15,11 @@ WRITERS = frozenset({
 })
 
 
-def prove_writer_model(
-    service: str, document: dict, item: dict, image: dict, *,
+def _require_writer_identity(
+    service: str, item: dict, image: dict, *,
     expected_container_id: str, expected_image_id: str, expected_project: str,
-) -> str:
-    """Confere o plano explícito antes de comparar campos sensíveis em memória."""
+) -> None:
+    """Validate an explicit B1 identity before handling private configuration."""
     if (service not in WRITERS
             or not isinstance(expected_container_id, str)
             or not re.fullmatch(r"[0-9a-f]{64}", expected_container_id)
@@ -24,16 +27,90 @@ def prove_writer_model(
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", expected_image_id)
             or not isinstance(expected_project, str)
             or not re.fullmatch(r"markina-gallery(?:-[a-z0-9-]+)?", expected_project)
-            or not isinstance(document, dict) or not isinstance(item, dict) or not isinstance(image, dict)):
+            or not isinstance(item, dict) or not isinstance(image, dict)):
         raise bridge.BridgeError("b1_writer_identity_invalid")
     config = item.get("Config")
     labels = config.get("Labels") if isinstance(config, dict) else None
-    services = document.get("services")
     if (item.get("Id") != expected_container_id or item.get("Image") != expected_image_id
             or image.get("Id") != expected_image_id or not isinstance(labels, dict)
             or labels.get("com.docker.compose.service") != service
-            or labels.get("com.docker.compose.project") != expected_project
-            or document.get("name") != expected_project
+            or labels.get("com.docker.compose.project") != expected_project):
+        raise bridge.BridgeError("b1_writer_identity_mismatch")
+
+
+def prove_writer_model(
+    service: str, document: dict, item: dict, image: dict, *,
+    expected_container_id: str, expected_image_id: str, expected_project: str,
+) -> str:
+    """Confere o plano explícito antes de comparar campos sensíveis em memória."""
+    if not isinstance(document, dict):
+        raise bridge.BridgeError("b1_writer_identity_invalid")
+    _require_writer_identity(service, item, image,
+                             expected_container_id=expected_container_id,
+                             expected_image_id=expected_image_id, expected_project=expected_project)
+    services = document.get("services")
+    if (document.get("name") != expected_project
             or not isinstance(services, dict) or service not in services):
         raise bridge.BridgeError("b1_writer_identity_mismatch")
     return bridge._prove_service_model_fields(service, services[service], document, item, image)
+
+
+@dataclass(frozen=True, repr=False)
+class PreparedWriterModel:
+    """Host-only private payload; default output never includes configuration."""
+
+    _document: dict = field(repr=False)
+    _summary: dict = field(repr=False)
+
+    def __repr__(self) -> str:
+        return "PreparedWriterModel(status='review_required')"
+
+    @property
+    def private_document(self) -> dict:
+        """Copy for future protected host-side resolution, never GitHub/logs."""
+        return deepcopy(self._document)
+
+    @property
+    def summary(self) -> dict:
+        return deepcopy(self._summary)
+
+
+def prepare_writer_model_adoption(
+    service: str, item: dict, image: dict, *, expected_container_id: str,
+    expected_image_id: str, expected_project: str, expected_runtime_sha256: str,
+) -> PreparedWriterModel:
+    """Prepare a proposal without I/O; installation/Compose proof remain separate."""
+    _require_writer_identity(service, item, image,
+                             expected_container_id=expected_container_id,
+                             expected_image_id=expected_image_id, expected_project=expected_project)
+    if (not isinstance(expected_runtime_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_runtime_sha256)
+            or any(not isinstance(item.get(key), dict) for key in ("Config", "HostConfig", "NetworkSettings"))
+            or not isinstance(item.get("Mounts"), list) or not isinstance(image.get("Config"), dict)):
+        raise bridge.BridgeError("b1_writer_adoption_context_invalid")
+    state = item.get("State")
+    health = state.get("Health") if isinstance(state, dict) else None
+    if (not isinstance(state, dict) or state.get("Running") is not True
+            or not isinstance(health, dict) or health.get("Status") != "healthy"):
+        raise bridge.BridgeError("b1_writer_adoption_runtime_unhealthy")
+    try:
+        runtime_hash = bridge.adoption_runtime_binding({service: item})[service]["configuration"]
+    except (TypeError, ValueError):
+        raise bridge.BridgeError("b1_writer_adoption_context_invalid") from None
+    if runtime_hash != expected_runtime_sha256:
+        raise bridge.BridgeError("b1_writer_adoption_runtime_changed")
+    try:
+        document = bridge._adoption_document_fields(service, item, image, project=expected_project)
+        document["name"] = expected_project
+        semantic_hash = prove_writer_model(
+            service, document, item, image, expected_container_id=expected_container_id,
+            expected_image_id=expected_image_id, expected_project=expected_project,
+        )
+    except (KeyError, TypeError, ValueError, AttributeError, InvalidOperation):
+        raise bridge.BridgeError("b1_writer_adoption_runtime_unsupported") from None
+    return PreparedWriterModel(deepcopy(document), {
+        "status": "review_required", "service": service, "project": expected_project,
+        "container_id": expected_container_id, "image_id": expected_image_id,
+        "runtime_sha256": runtime_hash, "model_sha256": bridge.digest(document),
+        "semantic_sha256": semantic_hash, "compose_resolution": "pending", "installation": "not_performed",
+    })

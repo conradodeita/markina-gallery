@@ -15,6 +15,8 @@ O fluxo vigente de produção é API/web-only e recusa migrations, alterações 
 
 ## Capabilities
 
+Continuação local autorizada em 01/12/2026: preparar em memória modelos reproduzíveis dos writers B1 a partir de identidades e fingerprint explícitos, reaproveitando a tradução/prova da adoção API/web sem ampliar os comandos operacionais desse canal. O resultado contém configuração privada e permanece pendente de resolução Compose, revisão e autorização operacional; não instala arquivos nem altera produção.
+
 ### New Capabilities
 
 ### Modified Capabilities
