@@ -29,3 +29,17 @@ O conjunto de políticas CI/classificação aprovou 21 testes. Não alterados br
 Execução final local dos seis módulos: **207 passed, 20 skipped, 191 subtests passed**, 10,79 s. Inclui 51 casos de preparação/resolução, seis deles com Compose real. Os 20 skips permanecem dependentes de Linux/root ou ambiente específico; não escondem falhas da resolução local. Ruff, OpenSpec strict e diff-check passaram após a última alteração. CI e publicação da candidata ainda pendentes deste registro.
 
 6.4 continua aberta, assim como autorização operacional, instalação dos modelos, drenagem/quiescência, compatibilidade/schema, backup recuperável/custódia e carteira finita. Não habilitar executor mutável por esta evidência. O próximo trabalho permitido é revisar o candidato e suas evidências; merge ou escrita em produção exigem aprovação própria.
+
+## CI da candidata e encerramento local
+
+PR https://github.com/conradodeita/markina-gallery/pull/471, HEAD `a2f8a8db981557d305c8626e1c3d4c356fc8a979`, base main `541525d142675f88e8a3deec2fe08bbfcb5c5533`. Run https://github.com/conradodeita/markina-gallery/actions/runs/46750355208: completed/success, sem checks pendentes ou com falha. O proprietário informou verde após a interrupção da espera; a consulta confirmou o SHA exato. PR retirada de draft para revisão, MERGEABLE/CLEAN antes dessa mudança de metadado. As tasks 10.1–10.3 estão concluídas; esta evidência não fecha 6.4 ou gates operacionais.
+
+Notas pós-CI e marcação de tasks preservadas localmente para não alterar o HEAD aprovado; incorporar no próximo passo autorizado. Merge #471 não realizado nem autorizado nesta etapa. Nenhuma operação no servidor ou instalação de modelos executada.
+
+## Integração autorizada — PR #471
+
+O proprietário autorizou o merge em 01/12/2026. Revalidação imediatamente anterior: HEAD `a2f8a8db981557d305c8626e1c3d4c356fc8a979`, base `541525d142675f88e8a3deec2fe08bbfcb5c5533`, OPEN/MERGEABLE/CLEAN, sem draft e sem checks pendentes ou com falha. Merge executado com match-head-commit, preservando branches: `e7ff07f3163c52999c78bf8cccad0e872273524e`, mergedAt `2026-12-01T21:56:48Z`. GitHub confirmou MERGED; origin/main atualizado por fetch. As notas locais pós-CI foram conservadas em branch de fechamento sem descarte.
+
+CI da main pós-merge ainda a confirmar: primeira consulta após cerca de 20 minutos, depois cinco minutos se necessário, salvo informação nova do proprietário. Esta integração não aplicou modelos no servidor nem autorizou SSH operacional, mudanças de Env/TOTP, migrations ou deploy. A próxima prova real no host e qualquer instalação continuam gates separados de 6.4.
+
+Confirmação pós-merge em 01/12/2026 às 19:19 BRT, após retomada da interrupção e mais de 20 minutos do merge: run https://github.com/conradodeita/markina-gallery/actions/runs/46754449290 concluiu completed/success no SHA main `e7ff07f3163c52999c78bf8cccad0e872273524e`. A consulta remota de main confirmou o mesmo SHA. Integração e verificação pós-merge concluídas; manter separado do CI da PR e de qualquer evidência futura de resolução/adoção no host.
