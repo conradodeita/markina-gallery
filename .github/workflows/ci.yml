@@ -267,6 +267,7 @@ jobs:
           scripts/test_selective_postgresql_host.py
           scripts/test_selective_postgresql_isolator.py
           scripts/test_selective_postgresql_handoff.py
+          scripts/test_global_postgresql_backup_release.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'
@@ -386,6 +387,17 @@ jobs:
       - name: Build local da API (sem publicar ou iniciar serviços)
         if: ${{ matrix.arch == 'amd64' && needs.ci-scope.outputs.backend_image == 'true' }}
         run: docker build --tag backend:validation --file backend/Dockerfile backend
+      - name: Build e smoke offline do target de migration B1
+        if: ${{ needs.ci-scope.outputs.backend_image == 'true' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build --platform linux/${{ matrix.arch }} --load \
+            --tag pyp-backup-migrate:validation-${{ matrix.arch }} \
+            --target migrate --file backend/Dockerfile backend
+          docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint python pyp-backup-migrate:validation-${{ matrix.arch }} \
+            -c 'from app.global_postgresql_backup_release_migration import _verified_config; _verified_config()'
       - name: Build do target isolado do worker de backup
         if: ${{ needs.ci-scope.outputs.backend_image == 'true' }}
         run: >-

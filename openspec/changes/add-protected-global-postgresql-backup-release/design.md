@@ -1,0 +1,79 @@
+# Design
+
+## Context
+
+Consulte `proposal.md` para a motivação. Este design não autoriza checkpoint operacional, comando remoto ou chamada externa.
+
+- O candidato local parte de `origin/main` `ad2e7ec171657862b6293be5260c912c47a5c815` e contém 199 paths no diff até o código integrado `2a48edd61dae0a02ee8450fdf0d3780c666ff602`; o commit `d5d33811` registra a integração documental posterior.
+- `add-production-app-release-workflow/runtime-gates.json` descreve `api_web_only`, revisão `20261113_0126` e hashes fixos. Seu delta recusa migrations, Docker/Compose, workers e paths desconhecidos. `check_prod_app_release_scope.py` usa paths explícitos, sem allowlist de diretórios de aplicação.
+- A especificação principal de `deployment-operations` exige paridade de revisão e interrupção conferida dos escritores antes de migration remota. O fluxo API/web posterior é mais restrito: recria somente API/web e conserva o schema.
+- #443 adiciona as migrations lineares 0127 → 0128 → 0129, serviços de backup global, `backend/Dockerfile` com target `backup-worker`, seleção desse target para `worker` no Compose, build/smoke do target na CI e inventário protegido de capacidade no bridge. Esse bridge apenas coleta inventário de leitura; não publica aplicação, não migra banco e não recria serviços.
+- A proposta global ainda registra tasks 4.3–4.5 e 5.2 abertas. O proprietário aprovou apenas o contrato de restore isolado para desenvolvimento/testes locais: snapshot mais recente validado sem fallback, remoção imediata de recursos/recibos temporários e persistência somente de registro operacional mínimo sanitizado. A implementação local está com A; este change não a duplica. Não há autorização de host, deploy, migration operacional ou Drive real.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Definir um release de backup global que use um canal protegido distinto do release API/web e mantenha seu gate estrito inalterado.
+- Fixar o pacote como uma unidade coerente de SHA, CI, schema, imagens e serviços, com ordem de migrations e recuperação compatíveis.
+- Separar publicação dos binários da ativação de destino, rotina, retenção e operações externas.
+
+**Non-Goals:**
+
+- Alterar ou relaxar a allowlist, o classificador ou o workflow API/web vigente.
+- Transformar o workflow do bridge de suporte/inventário em workflow de deploy.
+- Implementar, executar ou autorizar migrations, deploy, uso de credenciais, backup remoto ou ativação em produção.
+- Reimplementar a prova local de restore que A está desenvolvendo.
+
+## Decisions
+
+1. **Canal separado, sem ampliação implícita de API/web — aprovado pelo proprietário em 29/11/2026.** A unidade global de backup SHALL usar um fluxo protegido dedicado, com paths exatos e gates próprios. O fluxo API/web SHALL permanecer inalterado e continuar recusando migrations, Compose, workers e paths desconhecidos. O bridge de inventário permanece somente leitura e não se torna workflow de deploy. Essa decisão preserva o contrato vigente e separa o release de aplicação da transição de schema e serviços.
+2. **Unidade candidata e ordem de schema.** O bundle futuro deverá vincular API, web (painel de backup) e worker ao mesmo SHA. Após CI e inventário revisado, verificar a revisão inicial `20261113_0126`, aplicar explicitamente 0127, 0128 e 0129 em ordem pela imagem `migrate` do mesmo SHA, confirmar `20261128_0129` e só então iniciar imagens compatíveis. O target `backup-worker` pertence ao bundle do worker; `api-runtime` permanece sem os utilitários especializados.
+3. **Compatibilidade e rollback.** A migração é expansão aditiva e o rollback de código conserva as tabelas. O fluxo não executa downgrade automático nem restaura o banco ativo como compensação. Se a revisão mudou, a migration falhou ou o binário anterior não for compatível, parar e preservar evidência; recuperação de schema requer gate próprio. O teste de downgrade 0129 continua obrigatório para provar recusa quando existem operações/auditoria.
+4. **Ativação independente da publicação.** Publicar imagens não configura destino nem habilita o scheduler. A rotina permanece inativa até as tasks de destino/custódia, capacidade, ensaio isolado e recuperação terem evidência aprovada. A decisão de restore local sintético já permite avançar a prova local; ela não substitui os gates de host/produção.
+5. **Recortes sem mistura silenciosa.** A interface geral #458, o modal de upload #460 e a carteira finita são candidatos API/web separados quando seus paths exatos forem aprovados. #443 inclui alterações no painel `/admin/platform` compartilhado com #458; o painel de backup deve entrar somente junto da API/schema que o atende. Não publicar o snapshot misto de 199 paths como uma única unidade sob o manifesto atual.
+6. **Propriedade exclusiva dos paths compartilhados — aprovada em 29/11/2026.** `frontend/app/admin/platform/page.tsx` e `frontend/app/admin/platform/platform-console.module.css` pertencem somente a B1. W1 os exclui; B1 integrará o redesign da Plataforma junto do painel de backup. Isso acompanha a decisão anterior do proprietário de reelaborar “Plataforma” quando o backup sair e evita exceção por hunk ou dois allowlists concorrentes para os mesmos paths.
+7. **Allowlist por SHA da fonte.** `path-allowlists.md` fixa listas exatas para os heads observados em 29/11/2026 e registra a merge-base de cada fonte. W1 usa `ad2e7ec171657862b6293be5260c912c47a5c815`; B1 #443 usa `f3a7f04f8b5f992ddc57d25027788326f3bcf89b`. Bases diferentes não impedem enumerar o diff de cada PR; não se atualizam branches por inferência. A unidade integrada SHALL partir do `main` então revisado, recalcular paths e blobs no SHA candidato e parar em conflito, divergência ou path não permitido. O manifesto não autoriza merge ou release.
+8. **Identidade exata da evidência CI.** O manifesto de origem B1 SHALL registrar separadamente `ci_run_id` e `ci_run_attempt` retornados por `verify_main_ci_evidence.py`, além do SHA já vinculado ao candidato. A validação do manifesto SHALL exigir igualdade desses campos com os outputs do job `validate-source`; ausência, tipo inválido ou divergência SHALL falhar fechado. O bundle continua vinculado pelo digest do manifesto, herdando essa identidade sem duplicá-la, e o resumo de revisão SHALL distinguir o run B1 do run/tentativa de CI, do fingerprint de capacidade e do SHA-256 do bundle.
+
+## Fluxo candidato do workflow B1
+
+O workflow será novo e acionado somente por `workflow_dispatch` em `main`; não alterará `production-app-release.yml` nem transformará o bridge de suporte em deploy. O run fixa `source_sha` no commit do dispatch, exige igualdade com `GITHUB_SHA`, commit completo alcançável em `main`, manifesto B1 correspondente e CI obrigatório concluído com sucesso exatamente nesse SHA.
+
+1. `validate-source` verifica ref, SHA, allowlist/blob manifest e resultado de CI; divergência ou ausência falha antes de qualquer escrita.
+2. `build-bundle` faz checkout imutável do SHA e constrói os targets `migrate`, `api`, `web` e `backup-worker` para as arquiteturas contratadas. Publica imagens somente por digest e registra no manifesto run ID, SHA e digest de cada serviço/target; tags mutáveis não são consumidas na etapa de release.
+3. `review-inventory` consome o recibo de capacidade do canal separado, somente-leitura, e exige que fingerprint e SHA do inventário correspondam ao resumo do release. Este job não invoca deploy nem aplica migrations.
+4. `release-approval` fica associado ao ambiente GitHub `global-backup-release`, com o proprietário como revisor obrigatório e sem bypass administrativo. O resumo que recebe o gate inclui SHA, run B1, run/tentativa CI, paths/blobs, evidência CI, digests, fingerprint, SHA-256 do bundle, schema esperado, sequência e plano de recuperação. Nenhum gate é aprovado por código local ou por autorização genérica anterior.
+5. `apply-schema` roda somente depois da aprovação do ambiente e do preflight operacional próprio; verifica `20261113_0126`, usa a imagem `migrate` pelo digest do bundle, aplica 0127 → 0128 → 0129 e confirma `20261128_0129`. Qualquer divergência interrompe a execução e conserva o schema existente.
+6. `publish-compatible-services` inicia API, web e worker pelos digests do mesmo run, verifica saúde/paridade de versão e confirma que destino e scheduler continuam inativos. Falha após expansão preserva schema/dados e não faz downgrade nem promove restore do banco ativo.
+
+Ativar destino, retenção/prune, restore operacional ou timer diário fica fora deste workflow e continua condicionado às tasks 4.1–4.4 e autorização específica para aquela operação. Em 30/11/2026, o ambiente GitHub `global-backup-release` foi configurado com `conradodeita` como revisor obrigatório, sem bypass administrativo e com branch `main` como única origem permitida; o registro verificável está em `validation.md`. Essa configuração prepara o gate, mas não despacha o workflow nem altera produção.
+
+## Riscos / Trade-offs
+
+- [Migração concluída e release de serviço interrompido] → preservar schema expandido, manter rotina inativa e exigir plano versionado de recuperação antes da janela; não fazer downgrade ou restore da base ativa automaticamente.
+- [Workers incompatíveis podem processar fila ou scheduler cedo] → parar e confirmar writers Markina segundo o contrato de migration, iniciar o worker do mesmo SHA e comprovar a flag/estado inativo antes de habilitar rotinas.
+- [Mudança do escopo pode alcançar artefatos/serviços alheios] → allowlist de paths/serviços exata, fingerprint do inventário e revisão humana vinculados ao SHA; nenhum prefixo genérico.
+- [Bridge de suporte confundido com release] → manter `backup-capacity-inventory` somente leitura e testado separadamente; não encaminhar seu recibo como autorização de deploy.
+- [Restore de teste pode deixar cópia ou recibo] → usar somente o snapshot mais recente validado, sem fallback, com recursos isolados e cleanup verificado em sucesso/falha/cancelamento; persistir apenas o mínimo sanitizado aprovado.
+
+## Migration Plan
+
+1. Aprovar esta arquitetura e fechar em OpenSpec o contrato do workflow, inventário, rollback, sequência de serviços e allowlist exata antes de código.
+2. Em CI no SHA exato, executar contratos dos quatro escopos: API/web, backup global, migrations/PostgreSQL e imagem `backup-worker`. Construir/smoke do worker para as arquiteturas declaradas, verificar pins/licenças e demonstrar que `api-runtime` não recebe Restic/Rclone/cliente PostgreSQL extra.
+3. Em PostgreSQL descartável, atualizar 0126 → 0127 → 0128 → 0129, testar constraints/ownership, restore sintético integral e a recusa do downgrade com dados operacionais; limpar todos os recursos/recibos temporários e guardar evidência mínima sanitizada.
+4. No futuro procedimento autorizado, fazer inventário e backup recuperável do estado anterior; aplicar migrations em ordem com imagem `migrate` do mesmo SHA; confirmar revisão e compatibilidade; só depois publicar API/web/worker selecionados. Falha antes do schema não inicia serviços; falha após expansão preserva o schema e desativa operações novas até correção compatível.
+5. Manter scheduler e destino inativos até aprovação separada das tasks globais. Nenhum passo operacional deste plano foi executado.
+
+## Open Questions
+
+- A decisão de manter B1 separado de W1 foi aprovada em 29/11/2026. O fluxo candidato e o ambiente estão especificados nesta seção; a configuração real e os gates de aprovação seguem pendentes de implementação/revisão e não alteram o contrato de schema acima.
+- Antes da unidade integrada, confirmar que cada fonte foi aprovada/revisada, partir do `main` remoto então vigente e refazer a comparação de paths/blobs e a prova de conflitos. Não reutilizar os SHAs deste snapshot como se fossem o candidato final.
+
+## Reconciliação com main integrada — 01/12/2026
+
+A base de continuação é cf8f9d88, com #443 integrada e schema corrente 0132. As referências anteriores a 0129 permanecem como histórico e são substituídas para o candidato atual pela cadeia 0126 → 0127 → 0128 → 0129 → 0130 → 0131 → 0132. A imagem migrate pertence ao mesmo SHA e não aplica downgrade. O gate local de migration não comprova writers parados, flags ou autorização operacional; essas provas pertencem ao executor/preflight e permanecem pendentes.
+
+O draft anterior de workflow prepara e revisa bundles, sem executar apply-schema ou publish-compatible-services. Continuar essa preparação não fecha 3.3a nem autoriza publicação: o executor mutável exige identidade/configuração/backup/quiescência aprovados e contrato concreto revisado. Neste recorte, concluir identidade do bundle, corrigir contextos de build para backend e confirmar labels de revisão/target e plataforma antes de save; manter ausente qualquer SSH ou comando de deploy.
+
+A allowlist B1 passa a comparar com ad2e7ec1, imediatamente anterior à integração #443, e enumera somente seus paths e os controles B1 explicitamente revisados. Fontes W1 antigas continuam históricas e não entram no candidato B1. O hotfix upload foi adiado pelo proprietário: nenhum delta seu será portado neste trabalho. Sua reconciliação continua necessária antes de substituir os serviços em um release operacional.
