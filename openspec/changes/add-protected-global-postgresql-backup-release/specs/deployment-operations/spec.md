@@ -88,3 +88,14 @@ O preparador local SHALL traduzir somente um writer explicitamente identificado 
 #### Scenario: Identidade, saúde ou configuração divergente
 - **WHEN** papel/projeto/ID/imagem/fingerprint diverge, o serviço não está saudável/em execução ou há campo não suportado
 - **THEN** o preparador SHALL recusar a proposta sem expor configuração privada, retornar sucesso parcial ou alterar os dados de entrada
+
+### Requirement: Resolução Compose B1 preserva o runtime preparado
+O validador SHALL vincular o modelo preparado ao runtime revalidado e exigir resolução independente com exatamente o serviço/projeto/imagem esperados e prova semântica completa. Valores privados literais MUST sobreviver à resolução sem interpolação. Resolução verificada MUST NOT significar instalação, aprovação operacional ou quiescência.
+
+#### Scenario: Roundtrip de configuração privada
+- **WHEN** a proposta vinculada ao runtime é resolvida por Compose
+- **THEN** o resultado SHALL preservar ambiente, comandos, labels, redes, volumes e políticas, manter review_required e instalação não realizada e emitir somente resumo sanitizado por padrão
+
+#### Scenario: Deriva ou resolução incompatível
+- **WHEN** configuração/saúde/identidade diverge da proposta, resolução falha ou inclui serviço/imagem/campo não autorizado
+- **THEN** o validador SHALL recusar com erro sanitizado e não instalar ou alterar o modelo/runtime

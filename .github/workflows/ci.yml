@@ -263,6 +263,7 @@ jobs:
         if: ${{ matrix.shard == 0 }}
         env:
           PYTHONPATH: scripts
+          PYP_RUN_B1_COMPOSE_CONFIG: '1'
         run: >-
           python -m pytest -q
           scripts/test_selective_postgresql_bundle.py

@@ -69,3 +69,9 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 9.1 Definir contrato do preparador puro, pins de identidade/configuração, saída sanitizada e separação da futura adoção operacional. Contrato em design/delta spec validado com OpenSpec strict antes do código.
 - [x] 9.2 Reaproveitar a tradução semântica existente com entrada própria B1, preservando TOTP, versão, labels, hostname, cgroup e políticas sem ampliar as guardas públicas API/web. Evidência inicial: suite dirigida com 89 aprovações, incluindo guardas antigas; conclusão da revisão em 9.3.
 - [x] 9.3 Validar preservação e recusas com fixtures sintéticas, revisar diff/segredos/pins/OpenSpec e registrar limites; manter 6.4 e instalação/resolução no host pendentes. Evidência: model-adoption-local-validation.md, 187 testes/191 subtestes e 21 testes de política locais; CI run 46739331845 aprovado no SHA d81d303e735ca3a4280b31dd8192daa77a0862fe, PR #470 pronta para revisão. Registro pós-CI preservado localmente sem alterar o HEAD validado.
+
+## 10. Validação local da resolução Compose B1
+
+- [x] 10.1 Especificar vínculo entre proposta preparada, resolução independente e runtime revalidado, sem aprovação/instalação implícita. Contrato em design/spec validado antes do código.
+- [x] 10.2 Implementar conferência da saída resolvida e preservar literais privados contra interpolação, com fronteira de resolução explícita e erros sanitizados. Módulo com 49 testes aprovados, incluindo seis roundtrips Compose reais e recusas de drift/perda de configuração.
+- [ ] 10.3 Testar roundtrip com Compose real e fixtures sintéticas, negativas de drift/perda/escopo/imagem, revisar segredos/OpenSpec e registrar evidência; execução operacional permanece separada.
