@@ -33,3 +33,9 @@ AGENTS.md distingue autorização de commit/push de autorização de merge: “E
 Após autorização, revalidar os dois SHAs e a árvore; incluir este registro, produzir o commit de integração e acompanhar CI no SHA exato. Conforme preferência do proprietário, primeira consulta em aproximadamente 20 minutos e posteriores em intervalos de 5 minutos, sem polling frequente.
 
 A task 3.7c permanece aberta: falta uma entrega operacional de ensaio pelo canal protegido, sujeita à integração/revisão e aos gates descritos em selective-recovery-operational-preflight.md. Custódia, inventário completo, credenciais, capacidade e demais tasks abertas da change não são declarados concluídos por esta preparação.
+
+## Revisão pré-merge autorizada
+
+O proprietário autorizou prosseguir autonomamente até o merge em main, sujeito à revisão final e CI do SHA exato, sem deploy ou ativação. Uma revisão independente somente leitura identificou um achado P2: envelope autenticado outcome=unknown tardio invalidava recibo seletivo já confirmado, contrariando o design. Nos demais limites examinados não apontou outro bloqueador concreto; isso não encerra gates operacionais.
+
+A regressão foi reproduzida antes da correção (1 failed, 12 deselected). O callback passa a reutilizar a projeção local que verifica integridade, vínculo e estado do recibo antes de preservar sucesso; o caminho de recibo conflitante continua invalidando a operação. Após a correção: **22 passed** em callback/recibo seletivo; Ruff 0.17.6 e diff check passaram. A delta spec explicita o cenário já previsto no design. Nova CI do SHA publicado continua obrigatória antes de merge; a consulta respeita 20 minutos do novo push e depois intervalos de 5 minutos.

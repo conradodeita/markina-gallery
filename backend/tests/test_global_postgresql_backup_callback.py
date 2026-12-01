@@ -393,6 +393,15 @@ def test_selective_http_callback_persists_authenticated_receipt_and_replay(callb
     assert first.status_code == 202, first.text
     assert first.json() == {"accepted": True, "replayed": False}
     assert client.post(url, json=receipt, headers=headers).json()["replayed"] is True
+    # Um aviso tardio de incerteza não invalida o recibo íntegro já confirmado.
+    late_unknown = client.post(url, json={"outcome": "unknown"}, headers=headers)
+    assert late_unknown.status_code == 202
+    assert late_unknown.json() == {"accepted": True, "replayed": True}
+    with factory() as db:
+        operation = db.get(GlobalPostgreSQLBackupOperation, operation_id)
+        assert operation.status == "validated"
+        assert operation.backup_run_id == backup_run_id
+        assert operation.error_code is None
     assert client.post(url, json=receipt | {"isolator_cleanup": "unknown"}, headers=headers).status_code == 409
     with factory() as db:
         operation = db.get(GlobalPostgreSQLBackupOperation, operation_id)

@@ -431,6 +431,7 @@ async def receive_global_postgresql_restore_callback(request: Request, response:
 
 @router.post("/tenant-postgresql-recovery/receipt", status_code=202)
 async def receive_selective_restore_receipt(request: Request, response: Response):
+    from app.global_postgresql_backup_operations import operation_payload
     from app.global_postgresql_selective_receipt import persist_selective_receipt
 
     response.headers.update(HEADERS)
@@ -464,6 +465,8 @@ async def receive_selective_restore_receipt(request: Request, response: Response
             if operation is None:
                 raise HTTPException(404, "Operação vinculada não encontrada.", headers=HEADERS)
             if receipt == {"outcome": "unknown"}:
+                if operation_payload(operation)["status"] == "validated":
+                    return {"accepted": True, "replayed": True}
                 replayed = operation.status == "unknown"
                 operation.backup_run_id = None
                 _terminalize_unknown(operation, "restore_result_unknown", now())

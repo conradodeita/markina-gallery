@@ -325,3 +325,7 @@ Antes da abertura comercial, a solução SHALL permitir recuperar dados PostgreS
 #### Scenario: Schema migrado com relações de pertencimento verificadas pela recuperação
 - **WHEN** o source e o target expõem exatamente o inventário conhecido da revisão `20261130_0131`
 - **THEN** a recuperação SHALL verificar as três referências de pertencimento sem FK física antes do commit do target, abortando integralmente em caso de inconsistência e rejeitando outras diferenças de inventário
+
+#### Scenario: Aviso tardio de resultado incerto após recibo seletivo validado
+- **WHEN** o mesmo workflow autenticado envia somente `outcome=unknown` após a persistência de recibo seletivo íntegro e validado
+- **THEN** o sistema SHALL preservar o sucesso e seu vínculo, tratando o aviso como replay; recibos conflitantes ou malformados continuam sujeitos à invalidação conservadora
