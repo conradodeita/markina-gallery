@@ -72,7 +72,7 @@ it("painel distingue situação, provedor e transação e envia os filtros", asy
   render(<AdminPaymentsPage />);
   await screen.findByText("Cliente teste");
   fireEvent.click(screen.getByText("Mais filtros"));
-  fireEvent.change(screen.getByLabelText("Provedor"), { target: { value: "mercadopago" } });
+  fireEvent.change(screen.getByLabelText("Provedor e meio de pagamento"), { target: { value: "mercadopago" } });
   fireEvent.change(screen.getByLabelText("Situação financeira"), { target: { value: "partially_refunded" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes("payment_provider=mercadopago"))).toBe(true));

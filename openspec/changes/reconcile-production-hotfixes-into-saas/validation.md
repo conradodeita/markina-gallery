@@ -45,6 +45,14 @@ O node_modules da worktree é uma junction para outra worktree com package-lock 
 
 Total dos conjuntos locais distintos: 137 testes aprovados (6 mídia + 2 cadastro/isolamento + 1 proprietário finite + 6 source + 23 financeiro + 14 PostgreSQL + 85 frontend). PR em rascunho publicada: https://github.com/conradodeita/markina-gallery/pull/469, commit funcional `d13cdab6495879cf799d7d2470769e4e5ff48bb9`, seguido somente deste registro documental. Conferir CI do HEAD exato da PR; primeira consulta aproximadamente 20 minutos após o último push, depois intervalos de cinco minutos, salvo informação nova do proprietário. Task 3.2 permanece aberta até esse gate passar. Merge exige autorização própria. Não houve deploy, migration, operação financeira, conversão de carteira ou escrita em produção.
 
+## Primeiro CI da PR #469
+
+No HEAD documental `d2cefa6a033d70748549f67ea33a647e9dbfad95`, run `46706663111`, a primeira consulta ocorreu após o intervalo combinado de 20 minutos. OpenSpec, Gitleaks, qualidade backend e imagens runtime AMD64/ARM64 passaram; frontend teve 759 testes aprovados e uma falha em `app/library/mercadopago-product.test.tsx`. Causa delimitada: a regressão de compatibilidade ainda buscava o label antigo `Provedor`, substituído pelo seletor aprovado `Provedor e meio de pagamento`. Corrigido somente o label no teste, preservando a seleção Mercado Pago agregada e suas expectativas financeiras/transacionais. Backend ainda em execução naquele momento; não presumir aprovação. A task 3.2 continua aberta até o CI da correção passar.
+
+Reteste local do módulo afetado: três testes aprovados em 7,20 s. Nenhum arquivo funcional ou configuração mudou nessa correção; build/typecheck e os testes anteriores permanecem aplicáveis sob as mesmas premissas. Total local distinto passa a 140 testes aprovados.
+
+Após mais de 50 minutos de suíte, shards backend 0/1 continuavam em execução, enquanto 2/3 tinham passado; a base verde concluiu todos em aproximadamente 14–19 minutos. A API de logs retornou 404 para o job ativo, impedindo localizar o último teste por esse canal. O envio da correção já validada substitui a execução anterior pela regra de concorrência existente; examinar os logs encerrados dessa execução para delimitar a demora, sem presumir sucesso, cancelar recursos de produção ou alterar timeouts/gates.
+
 ## Manutenção proporcional e limites
 
 Removido apenas o lock tardio de conta substituído pelo lock inicial e as mensagens ilimitadas redundantes; testes de upload parcial foram ampliados por cenários em vez de duplicados. Defaults de outros consumidores foram preservados. Sem oportunidade segura para limpeza geral ou refactor financeiro/mídia adicional.
