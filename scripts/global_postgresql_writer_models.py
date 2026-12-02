@@ -14,7 +14,7 @@ from pathlib import Path
 from scripts import global_postgresql_backup_runtime as runtime
 from scripts import production_app_compose_bridge as bridge
 
-MODEL_ROOT = Path("/var/lib/markina-gallery/deploy-state/b1-writer-models")
+MODEL_ROOT = Path("/var/lib/markina-gallery/b1-writer-models")
 CONSUMERS = runtime.WRITERS - {"api", "worker"}
 
 
