@@ -5,6 +5,7 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Mapping
 from datetime import timedelta
 from uuid import UUID
 
@@ -100,12 +101,13 @@ from app.whatsapp_delivery import (
 
 _MEDIA_ARCHIVE_LOG = logging.getLogger("app.media_archive_worker")
 _MEDIA_ARCHIVE_RUNTIME_STORAGE = None
+_MEDIA_ARCHIVE_PROVIDER_ROUTER = None
 _last_media_archive_discovery = 0.0
 _MEDIA_ARCHIVE_DISCOVERY_INTERVAL_SECONDS = 60
 
 
 def configure_media_archive_storage(storage) -> None:
-    """Injeta explicitamente o adapter de arquivo frio no processo do worker."""
+    """Registra adapter legado; não habilita claim de ciclos com provider."""
     required = ("upload_object", "read_object", "download_object", "delete_object")
     if storage is None or any(not callable(getattr(storage, method, None)) for method in required):
         raise TypeError("O adapter de arquivo frio não implementa o contrato exigido.")
@@ -113,23 +115,44 @@ def configure_media_archive_storage(storage) -> None:
     _MEDIA_ARCHIVE_RUNTIME_STORAGE = storage
 
 
+def configure_media_archive_provider_storages(storage_by_provider: Mapping) -> None:
+    """Configura adapters explícitos por binding imutável do provider."""
+    from app.media_archive_provider_bindings import ProviderStorageRouter
+
+    router = ProviderStorageRouter(storage_by_provider)
+    global _MEDIA_ARCHIVE_PROVIDER_ROUTER
+    _MEDIA_ARCHIVE_PROVIDER_ROUTER = router
+
+
 def _media_archive_worker_enabled() -> bool:
     return os.getenv("MEDIA_ARCHIVE_WORKER_ENABLED", "false").strip().lower() == "true"
 
 
 def process_next_media_archive_operation(
-    *, storage=None, enabled: bool | None = None, capacity_provider=None,
+    *, provider_storages: Mapping | None = None, storage=None,
+    enabled: bool | None = None, capacity_provider=None,
 ) -> bool:
-    """Descobre e executa um job somente com gate e adapter explícitos.
+    """Descobre e executa jobs com adapter explicitamente ligado ao provider.
 
-    O runtime não seleciona providers nem lê credenciais. A descoberta também
-    fica fechada quando o adapter ou a configuração privada de staging faltam.
+    O runtime não seleciona bindings nem lê credenciais. O parâmetro ``storage``
+    existe apenas para compatibilidade de chamadas antigas e não habilita o
+    worker; jobs precisam de um mapa explícito ``provider_id -> adapter``.
     """
     global _last_media_archive_discovery
     gate_open = _media_archive_worker_enabled() if enabled is None else enabled is True
-    adapter = storage if storage is not None else _MEDIA_ARCHIVE_RUNTIME_STORAGE
-    if not gate_open or adapter is None:
+    if not gate_open:
         return False
+
+    from app.media_archive_provider_bindings import ProviderStorageRouter
+
+    if provider_storages is not None:
+        router = ProviderStorageRouter(provider_storages)
+    else:
+        router = _MEDIA_ARCHIVE_PROVIDER_ROUTER
+    if router is None:
+        return False
+    if storage is not None:
+        raise TypeError("Um adapter único não pode substituir o roteamento por provider.")
 
     from app.media_archive_staging import MediaArchiveStagingError, configured_staging_root
 
@@ -161,7 +184,7 @@ def process_next_media_archive_operation(
     from app.media_archive_worker import claim_next_operation
 
     with SessionLocal() as db:
-        claim = claim_next_operation(db)
+        claim = claim_next_operation(db, eligible_provider_ids=set(router.provider_ids))
     if claim is None:
         return False
 
@@ -171,14 +194,14 @@ def process_next_media_archive_operation(
             MediaArchiveOperation.tenant_id == claim.tenant_id,
         ))
         if operation_type == "archive":
-            execute_archive_operation(db, claim, storage=adapter)
+            execute_archive_operation(db, claim, storage_resolver=router.resolve)
         elif operation_type == "delete_remote":
-            execute_delete_operation(db, claim, storage=adapter)
+            execute_delete_operation(db, claim, storage_resolver=router.resolve)
         elif operation_type == "restore":
             execute_restore_operation(
                 db,
                 claim,
-                storage=adapter,
+                storage_resolver=router.resolve,
                 staging_root=staging_root,
                 capacity_provider=capacity_provider,
             )

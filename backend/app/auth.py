@@ -19,6 +19,7 @@ from argon2.exceptions import VerificationError
 from fastapi import HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import (
+    CHAR,
     JSON,
     BigInteger,
     Boolean,
@@ -2047,6 +2048,118 @@ class GalleryLifecycleOperation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class MediaArchiveProviderBinding(Base):
+    """Identidade imutável e tenant-scoped do destino de mídia arquivada."""
+
+    __tablename__ = "media_archive_provider_binding"
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id"))
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_media_archive_provider_binding_id_tenant"),
+        UniqueConstraint(
+            "tenant_id", "provider_kind", "fingerprint_key_version",
+            "provider_identity_fingerprint", "destination_identity",
+            name="uq_media_archive_provider_binding_identity",
+        ),
+        CheckConstraint(
+            "provider_kind IN ('google_drive', 'rclone_crypt')",
+            name="ck_media_archive_provider_binding_kind",
+        ),
+        CheckConstraint(
+            "length(provider_identity_fingerprint) = 64",
+            name="ck_media_archive_provider_binding_fingerprint_length",
+        ),
+        CheckConstraint("fingerprint_key_version >= 1", name="ck_media_archive_provider_binding_key_version"),
+        CheckConstraint(
+            "status IN ('active', 'retired')",
+            name="ck_media_archive_provider_binding_status",
+        ),
+        CheckConstraint(
+            "(status = 'active' AND retired_at IS NULL) OR "
+            "(status = 'retired' AND retired_at IS NOT NULL)",
+            name="ck_media_archive_provider_binding_retired_at",
+        ),
+        CheckConstraint("length(destination_identity) BETWEEN 1 AND 512", name="ck_media_archive_provider_binding_destination"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    provider_kind: Mapped[str] = mapped_column(String(32))
+    provider_identity_fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    fingerprint_key_version: Mapped[int] = mapped_column(SmallInteger)
+    destination_identity: Mapped[str] = mapped_column(String(512))
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+@event.listens_for(MediaArchiveProviderBinding, "before_insert")
+def _validate_media_archive_provider_binding(_mapper, _connection, target) -> None:
+    if not isinstance(target.provider_identity_fingerprint, str) or not re.fullmatch(
+        r"[0-9a-f]{64}", target.provider_identity_fingerprint,
+    ):
+        raise ValueError("Fingerprint do binding de mídia fria inválido.")
+    if (
+        not isinstance(target.destination_identity, str)
+        or not target.destination_identity
+        or len(target.destination_identity) > 512
+    ):
+        raise ValueError("Identidade de destino do binding de mídia fria inválida.")
+
+
+@event.listens_for(MediaArchiveProviderBinding, "before_update")
+def _prevent_media_archive_provider_identity_mutation(_mapper, _connection, target) -> None:
+    immutable_fields = (
+        "tenant_id", "provider_kind", "provider_identity_fingerprint",
+        "fingerprint_key_version", "destination_identity",
+    )
+    state = sa_inspect(target)
+    if any(state.attrs[field].history.has_changes() for field in immutable_fields):
+        raise ValueError("A identidade do binding de mídia fria é imutável.")
+
+
+class MediaArchiveProviderCredentialRef(Base):
+    """Referência opaca e versionada; nenhum segredo é armazenado nesta tabela."""
+
+    __tablename__ = "media_archive_provider_credential_ref"
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id"))
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_media_archive_provider_credential_ref_id_tenant"),
+        UniqueConstraint(
+            "provider_id", "tenant_id", "credential_version",
+            name="uq_media_archive_provider_credential_ref_version",
+        ),
+        ForeignKeyConstraint(
+            ["provider_id", "tenant_id"],
+            ["media_archive_provider_binding.id", "media_archive_provider_binding.tenant_id"],
+            name="fk_media_archive_provider_credential_ref_binding",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("credential_version > 0", name="ck_media_archive_provider_credential_ref_version"),
+        CheckConstraint(
+            "status IN ('current', 'retained', 'revoked')",
+            name="ck_media_archive_provider_credential_ref_status",
+        ),
+        CheckConstraint("length(secret_ref) BETWEEN 1 AND 512", name="ck_media_archive_provider_credential_ref_secret_ref"),
+        Index(
+            "uq_media_archive_provider_credential_ref_current",
+            "tenant_id", "provider_id", unique=True,
+            sqlite_where=text("status = 'current'"),
+            postgresql_where=text("status = 'current'"),
+        ),
+        Index(
+            "ix_media_archive_provider_credential_ref_tenant_provider_status",
+            "tenant_id", "provider_id", "status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    provider_id: Mapped[UUID] = mapped_column()
+    credential_version: Mapped[int] = mapped_column(Integer)
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    status: Mapped[str] = mapped_column(String(16), default="current")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class MediaArchiveCycle(Base):
     """Catálogo tenant-scoped de um ciclo de arquivo frio por pasta."""
 
@@ -2054,6 +2167,10 @@ class MediaArchiveCycle(Base):
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id"), index=True)
     __table_args__ = (
         UniqueConstraint("id", "tenant_id", name="uq_media_archive_cycle_id_tenant"),
+        UniqueConstraint(
+            "id", "tenant_id", "provider_id",
+            name="uq_media_archive_cycle_id_tenant_provider",
+        ),
         UniqueConstraint(
             "folder_id", "cycle_number", name="uq_media_archive_cycle_folder_number",
         ),
@@ -2065,6 +2182,12 @@ class MediaArchiveCycle(Base):
         ForeignKeyConstraint(
             ["parent_gallery_id", "tenant_id"], ["parent_gallery.id", "parent_gallery.tenant_id"],
             name="fk_media_archive_cycle_parent_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["provider_id", "tenant_id"],
+            ["media_archive_provider_binding.id", "media_archive_provider_binding.tenant_id"],
+            name="fk_media_archive_cycle_provider_tenant",
+            ondelete="RESTRICT",
         ),
         CheckConstraint(
             "state IN ('local', 'archiving', 'archived', 'restoring', 'reconciliation_required', 'deleting', 'deleted')",
@@ -2083,6 +2206,7 @@ class MediaArchiveCycle(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    provider_id: Mapped[UUID | None] = mapped_column(nullable=True, active_history=True)
     parent_gallery_id: Mapped[UUID] = mapped_column(index=True)
     folder_id: Mapped[UUID] = mapped_column(index=True)
     cycle_number: Mapped[int] = mapped_column(Integer, default=1)
@@ -2101,6 +2225,15 @@ class MediaArchiveCycle(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+@event.listens_for(MediaArchiveCycle, "before_update")
+def _prevent_media_archive_cycle_provider_rewrite(_mapper, connection, target) -> None:
+    persisted_provider_id = connection.scalar(select(MediaArchiveCycle.provider_id).where(
+        MediaArchiveCycle.id == target.id,
+    ))
+    if persisted_provider_id is not None and persisted_provider_id != target.provider_id:
+        raise ValueError("O provider do ciclo de mídia fria é imutável após a seleção.")
 
 
 class MediaArchiveOperation(Base):
@@ -2327,6 +2460,18 @@ class MediaArchiveObject(Base):
             ["cycle_id", "tenant_id"], ["media_archive_cycle.id", "media_archive_cycle.tenant_id"],
             name="fk_media_archive_object_cycle_tenant",
         ),
+        ForeignKeyConstraint(
+            ["provider_id", "tenant_id"],
+            ["media_archive_provider_binding.id", "media_archive_provider_binding.tenant_id"],
+            name="fk_media_archive_object_provider_tenant",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["cycle_id", "tenant_id", "provider_id"],
+            ["media_archive_cycle.id", "media_archive_cycle.tenant_id", "media_archive_cycle.provider_id"],
+            name="fk_media_archive_object_cycle_provider_tenant",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "object_type IN ('source', 'derivative', 'commercial_media', 'cover_asset', 'cover_thumbnail', 'manifest')",
             name="ck_media_archive_object_type",
@@ -2340,6 +2485,7 @@ class MediaArchiveObject(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     cycle_id: Mapped[UUID] = mapped_column(index=True)
+    provider_id: Mapped[UUID | None] = mapped_column(nullable=True, active_history=True)
     source_ref: Mapped[str] = mapped_column(String(255))
     object_type: Mapped[str] = mapped_column(String(32))
     mime_type: Mapped[str] = mapped_column(String(127))
@@ -2348,6 +2494,15 @@ class MediaArchiveObject(Base):
     remote_object_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     remote_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+@event.listens_for(MediaArchiveObject, "before_update")
+def _prevent_media_archive_object_provider_rewrite(_mapper, connection, target) -> None:
+    persisted_provider_id = connection.scalar(select(MediaArchiveObject.provider_id).where(
+        MediaArchiveObject.id == target.id,
+    ))
+    if persisted_provider_id is not None and persisted_provider_id != target.provider_id:
+        raise ValueError("O provider do objeto de mídia fria é imutável após a seleção.")
 
 
 class MediaArchiveEvent(Base):

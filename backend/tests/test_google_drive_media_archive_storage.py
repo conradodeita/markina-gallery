@@ -340,6 +340,32 @@ def test_idempotent_retry_returns_same_file_and_rejects_changed_content(monkeypa
     assert all(call[0] not in {"POST", "PUT"} for call in changed_transport.calls)
 
 
+@pytest.mark.parametrize("remote_mime", [None, "image/png"], ids=["missing", "divergent"])
+def test_retry_rejects_missing_or_divergent_remote_mime_before_write(monkeypatch, remote_mime):
+    monkeypatch.setenv("APP_ENV", "production")
+    payload = b"synthetic existing object"
+    resource = file_resource(payload)
+    if remote_mime is None:
+        resource.pop("mimeType")
+    else:
+        resource["mimeType"] = remote_mime
+    transport = SyntheticDriveTransport()
+    queue_existing_path(transport)
+    queue_folder_lookup(transport, resource)
+
+    with pytest.raises(GoogleDriveMediaArchiveError) as error:
+        adapter(transport).upload_object(
+            object_key=OBJECT_KEY,
+            mime_type="image/jpeg",
+            size_bytes=len(payload),
+            sha256=hashlib.sha256(payload).hexdigest(),
+            stream=BytesIO(payload),
+        )
+
+    assert error.value.code == "conflict"
+    assert all(call[0] not in {"POST", "PUT"} for call in transport.calls)
+
+
 def test_duplicate_tenant_folder_or_object_fails_closed():
     duplicate_folder = SyntheticDriveTransport()
     folder = tenant_folder_resource()
@@ -400,6 +426,28 @@ def test_incomplete_or_paginated_search_never_authorizes_write(response_payload,
     assert "incompleteSearch" in list_call[2]["params"]["fields"]
 
 
+def test_invalid_list_json_fails_closed_before_upload(monkeypatch):
+    class InvalidJsonResponse(FakeResponse):
+        def json(self):
+            raise ValueError("synthetic private malformed response")
+
+    monkeypatch.setenv("APP_ENV", "production")
+    transport = SyntheticDriveTransport()
+    transport.respond("GET", InvalidJsonResponse(200, {}))
+
+    with pytest.raises(GoogleDriveMediaArchiveError) as error:
+        adapter(transport).upload_object(
+            object_key=OBJECT_KEY,
+            mime_type="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(b"x").hexdigest(),
+            stream=BytesIO(b"x"),
+        )
+
+    assert "synthetic private malformed response" not in str(error.value)
+    assert all(call[0] not in {"POST", "PUT"} for call in transport.calls)
+
+
 @pytest.mark.parametrize("operation", ["read", "delete"])
 def test_incomplete_hierarchy_search_never_attests_ownership_or_deletes(operation):
     transport = SyntheticDriveTransport()
@@ -454,6 +502,25 @@ def test_object_with_incompatible_path_properties_is_not_reused():
 
     assert error.value.code == "authorization"
     assert all(call[0] not in {"POST", "PUT"} for call in transport.calls)
+
+
+def test_upload_rejects_hostile_object_path_before_transport(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    hostile_segment = "../" + "x" * 33
+    hostile_key = OBJECT_KEY.replace(str(GALLERY_ID), hostile_segment, 1)
+    assert len(hostile_key) == len(OBJECT_KEY)
+    transport = SyntheticDriveTransport()
+
+    with pytest.raises(GoogleDriveMediaArchiveError, match="chave.*inválida"):
+        adapter(transport).upload_object(
+            object_key=hostile_key,
+            mime_type="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(b"x").hexdigest(),
+            stream=BytesIO(b"x"),
+        )
+
+    assert transport.calls == []
 
 
 def test_upload_rejects_cross_tenant_key_and_mismatched_local_source_without_http():

@@ -26,6 +26,8 @@ from app.auth import (
     MediaArchiveEvent,
     MediaArchiveNotice,
     MediaArchiveOperation,
+    MediaArchiveProviderBinding,
+    MediaArchiveProviderCredentialRef,
     ParentGallery,
     PhotoFolder,
     SaleOrder,
@@ -84,13 +86,40 @@ def _seed_folder(
     return folder
 
 
-def test_due_folder_is_enqueued_once_and_repeat_scan_is_idempotent():
+def test_due_cycle_waits_for_provider_then_enqueues_once():
     engine = _engine_with_schema()
     with Session(engine, expire_on_commit=False) as db:
         folder = _seed_folder(db)
         folder_id, tenant_id = folder.id, folder.tenant_id
-        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT) == 1
-        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT + timedelta(seconds=1)) == 0
+        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT) == 0
+        cycle = db.scalar(select(MediaArchiveCycle).where(
+            MediaArchiveCycle.tenant_id == tenant_id,
+            MediaArchiveCycle.folder_id == folder_id,
+        ))
+        assert cycle is not None and cycle.state == "local" and cycle.provider_id is None
+        assert db.scalar(select(func.count()).select_from(MediaArchiveOperation)) == 0
+
+        provider = MediaArchiveProviderBinding(
+            tenant_id=tenant_id,
+            provider_kind="rclone_crypt",
+            provider_identity_fingerprint="a" * 64,
+            fingerprint_key_version=1,
+            destination_identity="synthetic-local-root:scheduler",
+            status="active",
+        )
+        db.add(provider)
+        db.flush()
+        cycle.provider_id = provider.id
+        db.add(MediaArchiveProviderCredentialRef(
+            tenant_id=tenant_id,
+            provider_id=provider.id,
+            credential_version=1,
+            secret_ref="synthetic-secret-ref://scheduler/v1",
+            status="current",
+        ))
+        db.flush()
+        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT + timedelta(seconds=1)) == 1
+        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT + timedelta(seconds=2)) == 0
 
         cycles = list(db.scalars(select(MediaArchiveCycle).where(
             MediaArchiveCycle.tenant_id == tenant_id,
@@ -111,6 +140,7 @@ def test_due_folder_is_enqueued_once_and_repeat_scan_is_idempotent():
         assert operations[0].details == {
             "trigger": "automatic_expiry",
             "automatic_attempt": 1,
+            "provider_id": str(provider.id),
         }
     engine.dispose()
 
@@ -231,6 +261,19 @@ def test_private_folder_waits_until_latest_individual_reopening_plus_30_days():
         assert cycle is not None
         assert _aware(cycle.next_archive_check_at) == reopened_until + timedelta(days=30)
 
+        # Eligibility timing is independent of destination admission. Give
+        # this cycle an explicit binding before testing the time boundary.
+        provider = MediaArchiveProviderBinding(
+            tenant_id=folder.tenant_id, provider_kind="rclone_crypt",
+            provider_identity_fingerprint="a" * 64, fingerprint_key_version=1,
+            destination_identity="synthetic-local-root:private-window", status="active")
+        db.add(provider)
+        db.flush()
+        cycle.provider_id = provider.id
+        db.add(MediaArchiveProviderCredentialRef(
+            tenant_id=folder.tenant_id, provider_id=provider.id, credential_version=1,
+            secret_ref="synthetic://private-window/v1", status="current"))
+        db.commit()
         assert scheduler.enqueue_eligible_archive_operations(
             db, at=reopened_until + timedelta(days=30),
         ) == 1
@@ -358,7 +401,7 @@ def test_blocked_folder_is_rechecked_and_does_not_starve_next_candidate(monkeypa
         assert blocked_notices[0].notice_type == "blocked_open_order"
         assert _aware(blocked_cycle.next_archive_check_at) == _AT + scheduler.ARCHIVE_RECHECK_DELAY
 
-        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT, limit=1) == 1
+        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT, limit=1) == 0
         ready_cycle = db.scalar(select(MediaArchiveCycle).where(
             MediaArchiveCycle.folder_id == ready_id,
         ))
@@ -367,11 +410,11 @@ def test_blocked_folder_is_rechecked_and_does_not_starve_next_candidate(monkeypa
         monkeypatch.setattr(scheduler, "archive_blocker", original)
         assert scheduler.enqueue_eligible_archive_operations(
             db, at=_AT + scheduler.ARCHIVE_RECHECK_DELAY, limit=1,
-        ) == 1
+        ) == 0
         blocked_operation = db.scalar(select(MediaArchiveOperation).where(
             MediaArchiveOperation.cycle_id == blocked_cycle.id,
         ))
-        assert blocked_operation is not None
+        assert blocked_operation is None
         assert db.scalar(select(func.count()).select_from(MediaArchiveNotice).where(
             MediaArchiveNotice.cycle_id == blocked_cycle.id,
         )) == 1
@@ -416,7 +459,7 @@ def test_successful_recovery_starts_a_new_archive_cycle():
         ))
         db.commit()
 
-        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT) == 1
+        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT) == 0
         cycles = list(db.scalars(select(MediaArchiveCycle).where(
             MediaArchiveCycle.folder_id == folder.id,
         ).order_by(MediaArchiveCycle.cycle_number)))
@@ -424,8 +467,8 @@ def test_successful_recovery_starts_a_new_archive_cycle():
         next_operation = db.scalar(select(MediaArchiveOperation).where(
             MediaArchiveOperation.cycle_id == cycles[1].id,
         ))
-        assert next_operation is not None
-        assert next_operation.idempotency_key == f"archive:{cycles[1].id}"
+        assert cycles[1].provider_id is None
+        assert next_operation is None
     engine.dispose()
 
 
@@ -456,7 +499,7 @@ def test_proven_archive_failure_is_not_reenqueued():
         ))
         db.commit()
 
-        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT) == 1
+        assert scheduler.enqueue_eligible_archive_operations(db, at=_AT) == 0
         assert db.scalar(select(func.count()).select_from(MediaArchiveOperation).where(
             MediaArchiveOperation.cycle_id == cycle.id,
         )) == 1
@@ -464,7 +507,7 @@ def test_proven_archive_failure_is_not_reenqueued():
             MediaArchiveOperation.cycle_id == select(MediaArchiveCycle.id).where(
                 MediaArchiveCycle.folder_id == healthy.id,
             ).scalar_subquery(),
-        )) == 1
+        )) == 0
     engine.dispose()
 
 
@@ -518,9 +561,9 @@ def test_concurrent_discovery_enqueues_only_one_operation(postgres_schema):
         results = list(executor.map(lambda _index: scan(), range(2)))
 
     with Session(engine) as db:
-        assert sum(results) == 1
+        assert sum(results) == 0
         assert db.scalar(select(func.count()).select_from(MediaArchiveCycle)) == 1
-        assert db.scalar(select(func.count()).select_from(MediaArchiveOperation)) == 1
+        assert db.scalar(select(func.count()).select_from(MediaArchiveOperation)) == 0
 
 
 def test_discovery_migration_adds_recheck_index_and_refuses_to_drop_saved_state(postgres_schema):

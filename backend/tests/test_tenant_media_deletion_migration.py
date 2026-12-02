@@ -9,8 +9,6 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.auth import (
-    MediaArchiveCycle,
-    MediaArchiveObject,
     MediaArchiveOperation,
     ParentGallery,
     PhotoFolder,
@@ -182,19 +180,22 @@ def test_deletion_schema_isolates_tenants_and_protects_checkpoints_and_audit(
         folder = PhotoFolder(tenant_id=tenant_b_id, parent_gallery_id=gallery.id, name="Synthetic")
         db.add(folder)
         db.flush()
-        cycle = MediaArchiveCycle(tenant_id=tenant_b_id, parent_gallery_id=gallery.id,
-                                  folder_id=folder.id, cycle_number=1, state="archived")
-        db.add(cycle)
-        db.flush()
+        # Test the historical 0122 schema, not the current provider-aware ORM.
+        cycle_table = Table("media_archive_cycle", MetaData(), autoload_with=db.connection())
+        object_table = Table("media_archive_object", MetaData(), autoload_with=db.connection())
+        cycle_id, object_id = uuid4(), uuid4()
+        db.execute(cycle_table.insert().values(
+            id=cycle_id, tenant_id=tenant_b_id, parent_gallery_id=gallery.id,
+            folder_id=folder.id, cycle_number=1, state="archived"))
         operation = MediaArchiveOperation(
-            tenant_id=tenant_b_id, cycle_id=cycle.id, operation_type="delete_remote",
+            tenant_id=tenant_b_id, cycle_id=cycle_id, operation_type="delete_remote",
             status="completed", idempotency_key="synthetic-deletion", actor_type="system",
         )
-        remote = MediaArchiveObject(
-            tenant_id=tenant_b_id, cycle_id=cycle.id, source_ref="manifest:v1",
+        db.execute(object_table.insert().values(
+            id=object_id, tenant_id=tenant_b_id, cycle_id=cycle_id, source_ref="manifest:v1",
             object_type="manifest", mime_type="application/json", size_bytes=2,
             sha256="a" * 64, remote_object_id="synthetic-remote-id",
-        )
+        ))
         # Esta prova permanece em 0122; o ORM atual também inclui campos de 0125.
         closure_table = Table("tenant_closure_request", MetaData(), autoload_with=db.connection())
         closures = [{
@@ -203,11 +204,11 @@ def test_deletion_schema_isolates_tenants_and_protects_checkpoints_and_audit(
             "terms_version": "synthetic", "terms_sha256": "b" * 64,
             "balance_snapshot": 0, "balance_acknowledged": True,
         } for tenant in (tenant_a, tenant_b_id)]
-        db.add_all([operation, remote])
+        db.add(operation)
         db.flush()
         db.execute(closure_table.insert(), closures)
         closure_a_id, closure_b_id = [row["id"] for row in closures]
-        cycle_id, operation_id, object_id = cycle.id, operation.id, remote.id
+        operation_id = operation.id
         batch_a = TenantClosureMediaDeletionBatch(
             tenant_id=tenant_a, closure_request_id=closure_a_id,
             requested_by_owner_admin_id=owner_id, request_id=uuid4(), state="queued",

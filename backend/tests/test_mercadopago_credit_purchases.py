@@ -157,6 +157,22 @@ def prepare(db, buyer_tenant, buyer, package, suffix):
     )
 
 
+def test_finite_owner_cannot_buy_own_credits_but_other_tenant_can(client_db):
+    owner_tenant, buyer_tenant, owner, buyer, package, _account_id = create_purchase_context(client_db)
+    client_db.get(TenantCreditWallet, owner_tenant.id).mode = "finite"
+    client_db.flush()
+
+    with pytest.raises(CheckoutError, match="concessão manual"):
+        prepare_credit_purchase(
+            client_db, tenant_id=owner_tenant.id, buyer_admin_id=owner.id,
+            package_id=package.id, idempotency_key="owner-self-purchase",
+        )
+    assert client_db.query(PhotographerCreditEntry).filter_by(tenant_id=owner_tenant.id).count() == 0
+
+    purchase = prepare(client_db, buyer_tenant, buyer, package, "other-after-owner-finite")
+    assert purchase.tenant_id == buyer_tenant.id
+
+
 def _activate_incomplete_website_signup(db, tenant, buyer):
     row = PhotographerSignup(
         photographer_name="Fotógrafa sintética",

@@ -1,5 +1,6 @@
 """Fila global e checkpoints do worker de arquivo frio."""
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -17,6 +18,8 @@ from app.auth import (
     MediaArchiveCycle,
     MediaArchiveEvent,
     MediaArchiveOperation,
+    MediaArchiveProviderBinding,
+    MediaArchiveProviderCredentialRef,
     ParentGallery,
     PhotoFolder,
     Tenant,
@@ -137,6 +140,202 @@ def test_claim_prioritizes_restore_then_cold_media_deletion_then_archive():
         claim = claim_next_operation(db, at=_AT)
         assert claim and claim.operation_id == rows[1][2]
     deletion_engine.dispose()
+
+
+def test_provider_filtered_claim_skips_unbound_job_and_keeps_priority_order():
+    engine = _engine_with_runtime_schema()
+    _tenant_id, rows = _seed(engine, [
+        {"type": "archive", "created_at": _AT - timedelta(minutes=10)},
+        {"type": "restore", "created_at": _AT - timedelta(minutes=5)},
+        {"type": "delete_remote", "created_at": _AT - timedelta(minutes=8)},
+        {"type": "restore", "created_at": _AT - timedelta(minutes=2)},
+    ])
+    with Session(engine, expire_on_commit=False) as db:
+        tenant_id = db.scalar(sa.select(MediaArchiveCycle.tenant_id).where(
+            MediaArchiveCycle.id == rows[0][1],
+        ))
+        provider = MediaArchiveProviderBinding(
+            tenant_id=tenant_id,
+            provider_kind="rclone_crypt",
+            provider_identity_fingerprint="a" * 64,
+            fingerprint_key_version=1,
+            destination_identity="synthetic-local-root:worker-claim",
+            status="active",
+        )
+        db.add(provider)
+        db.flush()
+        db.add(MediaArchiveProviderCredentialRef(
+            tenant_id=provider.tenant_id,
+            provider_id=provider.id,
+            credential_version=1,
+            secret_ref="synthetic-secret-ref://worker-claim/v1",
+            status="current",
+        ))
+        for index in (0, 1, 3):
+            cycle = db.get(MediaArchiveCycle, rows[index][1])
+            operation = db.get(MediaArchiveOperation, rows[index][2])
+            cycle.provider_id = provider.id
+            operation.details = {"provider_id": str(provider.id)}
+            if operation.operation_type == "restore":
+                cycle.manifest_version = 2
+                cycle.manifest_sha256 = "b" * 64
+        db.commit()
+        provider_id = provider.id
+
+    with Session(engine, expire_on_commit=False) as db:
+        claim = claim_next_operation(db, at=_AT, eligible_provider_ids={provider_id})
+        assert claim and claim.operation_id == rows[1][2]
+        unbound = db.get(MediaArchiveOperation, rows[2][2])
+        assert (unbound.status, unbound.attempts, unbound.lease_token) == ("queued", 0, None)
+        archive = db.get(MediaArchiveOperation, rows[0][2])
+        assert (archive.status, archive.attempts) == ("queued", 0)
+        newer_restore = db.get(MediaArchiveOperation, rows[3][2])
+        assert (newer_restore.status, newer_restore.attempts, newer_restore.lease_token) == (
+            "queued", 0, None,
+        )
+    engine.dispose()
+
+
+def test_expired_provider_lease_without_binding_is_preserved_and_warned(caplog):
+    engine = _engine_with_runtime_schema()
+    _tenant_id, rows = _seed(engine, [
+        {"type": "restore", "created_at": _AT - timedelta(minutes=1)},
+        {"type": "archive", "created_at": _AT - timedelta(seconds=30)},
+    ])
+    operation_id = rows[0][2]
+    with Session(engine, expire_on_commit=False) as db:
+        original = claim_next_operation(db, at=_AT, lease_seconds=1)
+        assert original and original.operation_id == operation_id
+    with Session(engine, expire_on_commit=False) as db:
+        operation = db.get(MediaArchiveOperation, operation_id)
+        candidate = db.get(MediaArchiveOperation, rows[1][2])
+        candidate_cycle = db.get(MediaArchiveCycle, rows[1][1])
+        coordinator = db.get(MediaArchiveCoordinator, 1)
+        provider = MediaArchiveProviderBinding(
+            tenant_id=candidate.tenant_id,
+            provider_kind="rclone_crypt",
+            provider_identity_fingerprint="c" * 64,
+            fingerprint_key_version=1,
+            destination_identity="synthetic-local-root:eligible-next-cycle",
+            status="active",
+        )
+        db.add(provider)
+        db.flush()
+        db.add(MediaArchiveProviderCredentialRef(
+            tenant_id=candidate.tenant_id,
+            provider_id=provider.id,
+            credential_version=1,
+            secret_ref="synthetic-secret-ref://eligible-next-cycle/v1",
+            status="current",
+        ))
+        candidate_cycle.provider_id = provider.id
+        candidate.details = {"provider_id": str(provider.id)}
+        other_tenant_id, other_gallery_id = uuid4(), uuid4()
+        other_folder_id, other_cycle_id, other_operation_id = uuid4(), uuid4(), uuid4()
+        db.add(Tenant(id=other_tenant_id))
+        db.flush()
+        db.add(ParentGallery(
+            id=other_gallery_id, tenant_id=other_tenant_id, name="Outra galeria sintética",
+        ))
+        db.add(PhotoFolder(
+            id=other_folder_id,
+            tenant_id=other_tenant_id,
+            parent_gallery_id=other_gallery_id,
+            name="Outra pasta sintética",
+            position=1,
+            purpose="content",
+            status="released",
+            released_at=_AT - timedelta(days=60),
+            access_duration_days=30,
+            access_expires_at=_AT - timedelta(days=31),
+        ))
+        db.flush()
+        other_cycle = MediaArchiveCycle(
+            id=other_cycle_id,
+            tenant_id=other_tenant_id,
+            parent_gallery_id=other_gallery_id,
+            folder_id=other_folder_id,
+            cycle_number=1,
+            state="archiving",
+        )
+        other_operation = MediaArchiveOperation(
+            id=other_operation_id,
+            tenant_id=other_tenant_id,
+            cycle_id=other_cycle_id,
+            operation_type="archive",
+            status="queued",
+            idempotency_key="synthetic-cross-tenant-archive",
+            actor_type="system",
+            created_at=_AT - timedelta(seconds=10),
+        )
+        other_provider = MediaArchiveProviderBinding(
+            tenant_id=other_tenant_id,
+            provider_kind="rclone_crypt",
+            provider_identity_fingerprint="d" * 64,
+            fingerprint_key_version=1,
+            destination_identity="synthetic-local-root:other-tenant",
+            status="active",
+        )
+        db.add_all([other_cycle, other_operation, other_provider])
+        db.flush()
+        other_cycle.provider_id = other_provider.id
+        other_operation.details = {"provider_id": str(other_provider.id)}
+        db.add(MediaArchiveProviderCredentialRef(
+            tenant_id=other_tenant_id,
+            provider_id=other_provider.id,
+            credential_version=1,
+            secret_ref="synthetic-secret-ref://other-tenant/v1",
+            status="current",
+        ))
+        operation.details = {
+            "secret_ref": "synthetic-secret-marker-not-for-log",
+            "config_path": "synthetic-config-path-not-for-log",
+        }
+        operation.lease_expires_at = _AT - timedelta(seconds=1)
+        coordinator.lease_expires_at = _AT - timedelta(seconds=1)
+        db.commit()
+
+    with Session(engine, expire_on_commit=False) as db:
+        with caplog.at_level(logging.WARNING, logger="app.media_archive_worker"):
+            assert claim_next_operation(
+                db,
+                at=_AT + timedelta(seconds=1),
+                eligible_provider_ids={provider.id, other_provider.id},
+            ) is None
+        operation = db.get(MediaArchiveOperation, operation_id)
+        candidate = db.get(MediaArchiveOperation, rows[1][2])
+        other_candidate = db.get(MediaArchiveOperation, other_operation_id)
+        coordinator = db.get(MediaArchiveCoordinator, 1)
+        assert (operation.status, operation.attempts, operation.lease_token) == (
+            "processing", 1, original.lease_token,
+        )
+        assert coordinator.active_operation_id == operation_id
+        assert coordinator.lease_token == original.lease_token
+        assert (candidate.status, candidate.attempts, candidate.lease_token) == (
+            "queued", 0, None,
+        )
+        assert (other_candidate.status, other_candidate.attempts, other_candidate.lease_token) == (
+            "queued", 0, None,
+        )
+    warning_records = [
+        record for record in caplog.records
+        if record.name == "app.media_archive_worker"
+    ]
+    assert len(warning_records) == 1
+    warning = warning_records[0].getMessage()
+    assert warning == "media_archive_provider_lease_unavailable"
+    for forbidden in (
+        "synthetic-secret-marker-not-for-log",
+        "synthetic-config-path-not-for-log",
+        "synthetic-secret-ref://eligible-next-cycle/v1",
+        "synthetic-local-root:eligible-next-cycle",
+        "synthetic-secret-ref://other-tenant/v1",
+        "synthetic-local-root:other-tenant",
+        str(_tenant_id),
+        str(other_tenant_id),
+    ):
+        assert forbidden not in warning
+    engine.dispose()
 
 
 def test_expired_global_lease_reclaims_same_operation_with_new_token():

@@ -26,11 +26,11 @@ def test_applies_only_the_explicit_chain_and_checks_each_revision() -> None:
 
     approved_revisions = (
         "20261127_0127", "20261128_0128", "20261128_0129",
-        "20261130_0130", "20261130_0131", "20261130_0132",
+        "20261130_0130", "20261130_0131", "20261130_0132", "20261201_0133",
     )
     assert completed == approved_revisions
     assert calls == list(approved_revisions)
-    assert current == ["20261130_0132"]
+    assert current == ["20261201_0133"]
 
 
 def test_wrong_initial_revision_refuses_before_any_upgrade() -> None:
@@ -44,7 +44,7 @@ def test_wrong_initial_revision_refuses_before_any_upgrade() -> None:
 
 @pytest.mark.parametrize("failed_revision", (
     "20261127_0127", "20261128_0128", "20261128_0129",
-    "20261130_0130", "20261130_0131", "20261130_0132",
+    "20261130_0130", "20261130_0131", "20261130_0132", "20261201_0133",
 ))
 def test_interrupted_migration_stops_without_following_revision_or_downgrade(
     failed_revision: str,
@@ -108,7 +108,7 @@ def test_entrypoints_require_the_approved_migration_graph_before_database_access
     versions.mkdir()
     chain = [
         "20261113_0126", "20261127_0127", "20261128_0128", "20261128_0129",
-        "20261130_0130", "20261130_0131", "20261130_0132",
+        "20261130_0130", "20261130_0131", "20261130_0132", "20261201_0133",
     ]
     if drift == "extra_intermediate":
         chain.insert(2, "extra_revision")

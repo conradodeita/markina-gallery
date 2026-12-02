@@ -35,7 +35,7 @@ from app.global_postgresql_tenant_recovery_inventory import (
 _BATCH_SIZE = 250
 _ALLOWED_EXTRA_TABLES = frozenset({"alembic_version"})
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-_MIGRATED_SCHEMA_REVISIONS = {("20261130_0131",), ("20261130_0132",)}
+_MIGRATED_SCHEMA_REVISIONS = {("20261130_0131",), ("20261130_0132",), ("20261201_0133",)}
 _MIGRATED_MISSING_FKS = (
     (
         "tenant_closure_request",
@@ -364,6 +364,72 @@ def _foreign_key_states(
 def _quote_table(connection: Connection, table_name: str) -> str:
     preparer = connection.dialect.identifier_preparer
     return f"{preparer.quote_schema('public')}.{preparer.quote(table_name)}"
+
+
+def _tenant_delete_order(plan):
+    """RESTRICT checks remain immediate even on deferrable PostgreSQL FKs."""
+    tables = {table.name: table for table in plan.tenant_tables}
+    children = {name: set() for name in tables}
+    for child in tables.values():
+        for constraint in child.foreign_key_constraints:
+            if (constraint.ondelete or "").upper() != "RESTRICT":
+                continue
+            parent = next(iter(constraint.elements)).column.table.name
+            if parent in tables:
+                children[parent].add(child.name)
+    result = []
+    remaining = set(tables)
+    while remaining:
+        ready = sorted(name for name in remaining if not children[name] & remaining)
+        if not ready:
+            raise TenantRecoveryError("restrict_foreign_key_cycle")
+        result.extend(tables[name] for name in ready)
+        remaining.difference_update(ready)
+    return tuple(result)
+
+
+_RECOVERY_DELETE_TRIGGERS = frozenset({
+    ("media_archive_event", "media_archive_event_immutable"),
+    ("media_archive_recovery_credit_allocation_event", "media_archive_recovery_credit_allocation_immutable"),
+    ("media_archive_recovery_credit_reservation", "media_archive_recovery_reservation_identity"),
+    ("media_archive_recovery_request", "media_archive_recovery_request_immutable"),
+    ("mercadopago_credit_purchase_event", "tr_credit_purchase_event_append_only"),
+    ("photo_credit_operation_event", "tr_photo_credit_operation_event_append_only"),
+    ("photographer_credit_allocation_event", "tr_photographer_credit_allocation_event_append_only"),
+    ("photographer_credit_entry", "tr_photographer_credit_entry_append_only"),
+    ("photographer_terms_acceptance", "photographer_terms_immutable"),
+    ("platform_admin_event", "platform_admin_event_immutable"),
+})
+
+
+def _user_trigger_states(connection):
+    return tuple(tuple(row) for row in connection.execute(text("""
+        SELECT c.relname, t.tgname, t.tgenabled::text,
+               (t.tgtype::int & 8) <> 0 AS handles_delete,
+               md5(pg_get_triggerdef(t.oid) || pg_get_functiondef(t.tgfoid))
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid=t.tgrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='public' AND NOT t.tgisinternal
+        ORDER BY c.relname, t.tgname
+    """)))
+
+
+def _recovery_delete_triggers(plan, states):
+    tenant_names = {table.name for table in plan.tenant_tables}
+    selected = tuple(state for state in states if state[0] in tenant_names and state[3])
+    if any((state[0], state[1]) not in _RECOVERY_DELETE_TRIGGERS or state[2] not in {"O", "D", "R", "A"}
+           for state in selected):
+        raise TenantRecoveryError("unreviewed_delete_trigger")
+    return selected
+
+
+def _set_recovery_trigger_modes(connection, states, *, suspended):
+    modes = {"O": "ENABLE", "D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}
+    for table, trigger, original_mode, _handles_delete, _digest in states:
+        quoted_trigger = connection.dialect.identifier_preparer.quote(trigger)
+        mode = "DISABLE" if suspended else modes[original_mode]
+        connection.exec_driver_sql(f"ALTER TABLE {_quote_table(connection, table)} {mode} TRIGGER {quoted_trigger}")
 
 
 def _set_constraints_deferrable(
@@ -745,6 +811,10 @@ def _recover_tenant_on_isolated_target(
                 target_signature = _database_schema_signature(target_connection, plan)
                 if source_signature != target_signature:
                     raise TenantRecoveryError("source_target_schema_differs")
+                source_triggers = _user_trigger_states(source_connection)
+                if source_triggers != _user_trigger_states(target_connection):
+                    raise TenantRecoveryError("source_target_trigger_inventory_differs")
+                recovery_triggers = _recovery_delete_triggers(plan, source_triggers)
                 target_fk_states = _foreign_key_states(target_connection, expected_fk_count)
                 if source_fk_states != target_fk_states:
                     raise TenantRecoveryError("source_target_constraint_modes_differ")
@@ -784,7 +854,8 @@ def _recover_tenant_on_isolated_target(
 
                 _set_constraints_deferrable(target_connection, target_fk_states)
                 target_connection.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED")
-                for table in plan.tenant_tables:
+                _set_recovery_trigger_modes(target_connection, recovery_triggers, suspended=True)
+                for table in _tenant_delete_order(plan):
                     target_connection.execute(
                         delete(table).where(tenant_row_scope(table, requested_tenant))
                     )
@@ -809,6 +880,9 @@ def _recover_tenant_on_isolated_target(
                     )
                 target_connection.exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
                 _restore_constraint_modes(target_connection, target_fk_states)
+                _set_recovery_trigger_modes(target_connection, recovery_triggers, suspended=False)
+                if _user_trigger_states(target_connection) != source_triggers:
+                    raise TenantRecoveryError("trigger_modes_not_restored")
                 _validate_supplemental_fks(target_connection, plan.metadata, target_signature[4])
                 if _foreign_key_states(target_connection, expected_fk_count) != target_fk_states:
                     raise TenantRecoveryError("foreign_key_modes_not_restored")

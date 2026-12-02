@@ -27,6 +27,7 @@ MIGRATION_REVISIONS = (
     "20261130_0130",
     "20261130_0131",
     "20261130_0132",
+    "20261201_0133",
 )
 EXPECTED_FINAL = MIGRATION_REVISIONS[-1]
 
@@ -43,7 +44,7 @@ def apply_backup_migration_chain(
     read_revisions: Callable[[], Sequence[str]],
     upgrade: Callable[[str], None],
 ) -> tuple[str, ...]:
-    """Aplica somente a cadeia aprovada 0127 a 0132 e confere cada fronteira.
+    """Aplica somente a cadeia revisada 0127 a 0133 e confere cada fronteira.
 
     `upgrade` Ã© chamado apenas depois de confirmar a revisÃ£o inicial exata.
     Qualquer exceÃ§Ã£o/interrupÃ§Ã£o interrompe a sequÃªncia; nÃ£o hÃ¡ downgrade ou

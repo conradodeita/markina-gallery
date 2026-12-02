@@ -24,6 +24,7 @@ from app.auth import (
     now,
 )
 from app.media_archive_executor import execute_archive_operation, execute_delete_operation
+from app.media_archive_provider_bindings import ProviderStorageRouter
 from app.media_archive_worker import (
     MediaArchiveClaim,
     begin_delete_operation,
@@ -94,15 +95,30 @@ class CorruptingDeleteStorage(TrackingDeleteStorage):
 
 def _closed_archive_fixture(
     tmp_path, monkeypatch, *, storage_type=InMemoryArchiveStorage, photo_count=1,
+    provider_routed=False,
 ):
     engine, tenant_id, _gallery_id, _folder_id, cycle_id, _archive_operation_id, _paths = (
-        _archive_fixture(tmp_path, monkeypatch, photo_count=photo_count)
+        _archive_fixture(
+            tmp_path, monkeypatch, photo_count=photo_count, provider_routed=provider_routed,
+        )
     )
     storage = storage_type()
     with Session(engine, expire_on_commit=False) as db:
         archive_claim = claim_next_operation(db)
         assert archive_claim is not None
-        assert execute_archive_operation(db, archive_claim, storage=storage).status == "completed"
+        cycle = db.get(MediaArchiveCycle, cycle_id)
+        router = (
+            ProviderStorageRouter({cycle.provider_id: storage})
+            if provider_routed and cycle is not None and cycle.provider_id is not None else None
+        )
+        assert (not provider_routed or router is not None)
+        archive_result = execute_archive_operation(
+            db,
+            archive_claim,
+            storage=storage if router is None else None,
+            storage_resolver=router.resolve if router is not None else None,
+        )
+        assert archive_result.status == "completed"
 
         _owner_tenant, _unused_tenant, owner, photographer = create_accounts(db)
         tenant = db.get(Tenant, tenant_id)
@@ -139,6 +155,22 @@ def _closed_archive_fixture(
         db.commit()
         owner_id = owner.id
     return engine, tenant_id, cycle_id, owner_id, storage
+
+
+def _recording_provider_resolver(engine, cycle_id, storage):
+    with Session(engine) as db:
+        provider_id = db.scalar(select(MediaArchiveCycle.provider_id).where(
+            MediaArchiveCycle.id == cycle_id,
+        ))
+    assert provider_id is not None
+    router = ProviderStorageRouter({provider_id: storage})
+    resolutions = []
+
+    def resolve(db, **kwargs):
+        resolutions.append((kwargs["tenant_id"], kwargs["cycle_id"], kwargs["object_id"], kwargs["action"]))
+        return router.resolve(db, **kwargs)
+
+    return resolve, resolutions
 
 
 def _request_deletion(db: Session, *, tenant_id, owner_id):
@@ -258,7 +290,10 @@ def test_deletion_verifies_every_object_then_clears_only_cpf_fingerprint(
     tmp_path, monkeypatch,
 ):
     engine, tenant_id, cycle_id, owner_id, storage = _closed_archive_fixture(
-        tmp_path, monkeypatch, storage_type=TrackingDeleteStorage,
+        tmp_path, monkeypatch, storage_type=TrackingDeleteStorage, provider_routed=True,
+    )
+    storage_resolver, provider_resolutions = _recording_provider_resolver(
+        engine, cycle_id, storage,
     )
     with Session(engine, expire_on_commit=False) as db:
         accepted = _request_deletion(db, tenant_id=tenant_id, owner_id=owner_id)
@@ -269,7 +304,7 @@ def test_deletion_verifies_every_object_then_clears_only_cpf_fingerprint(
             MediaArchiveObject.object_type == "manifest",
         ))
         claim = _start_delete(db, tenant_id=tenant_id)
-        result = execute_delete_operation(db, claim, storage=storage)
+        result = execute_delete_operation(db, claim, storage_resolver=storage_resolver)
         assert result.status == "completed", result.error_code
 
         batch = db.scalar(select(TenantClosureMediaDeletionBatch).where(
@@ -277,6 +312,16 @@ def test_deletion_verifies_every_object_then_clears_only_cpf_fingerprint(
         ))
         assert batch is not None and batch.state == "completed"
         assert batch.object_count == batch.verified_deleted_object_count > 0
+        archived_rows = list(db.scalars(select(MediaArchiveObject).where(
+            MediaArchiveObject.tenant_id == tenant_id,
+            MediaArchiveObject.cycle_id == cycle_id,
+        )))
+        assert len(provider_resolutions) == 2 * len(archived_rows)
+        assert {entry[2] for entry in provider_resolutions} == {row.id for row in archived_rows}
+        assert all(
+            entry[0] == tenant_id and entry[1] == cycle_id and entry[3] == "delete_remote"
+            for entry in provider_resolutions
+        )
         assert storage.objects == {}
         assert storage.delete_order[-1] == manifest_remote_id
         assert db.get(MediaArchiveCycle, cycle_id).state == "deleted"
@@ -353,12 +398,15 @@ def test_ambiguous_delete_requires_owner_retry_then_resumes_idempotently(
     tmp_path, monkeypatch,
 ):
     engine, tenant_id, cycle_id, owner_id, storage = _closed_archive_fixture(
-        tmp_path, monkeypatch, storage_type=AmbiguousDeleteStorage,
+        tmp_path, monkeypatch, storage_type=AmbiguousDeleteStorage, provider_routed=True,
+    )
+    storage_resolver, provider_resolutions = _recording_provider_resolver(
+        engine, cycle_id, storage,
     )
     with Session(engine, expire_on_commit=False) as db:
         _request_deletion(db, tenant_id=tenant_id, owner_id=owner_id)
         claim = _start_delete(db, tenant_id=tenant_id)
-        result = execute_delete_operation(db, claim, storage=storage)
+        result = execute_delete_operation(db, claim, storage_resolver=storage_resolver)
         assert result.status == "reconciliation_required", result.error_code
         batch = db.scalar(select(TenantClosureMediaDeletionBatch).where(
             TenantClosureMediaDeletionBatch.tenant_id == tenant_id,
@@ -382,8 +430,19 @@ def test_ambiguous_delete_requires_owner_retry_then_resumes_idempotently(
         )
         assert retry["batch"]["state"] == "queued"
         retry_claim = _start_delete(db, tenant_id=tenant_id)
-        resumed = execute_delete_operation(db, retry_claim, storage=storage)
+        provider_resolutions.clear()
+        resumed = execute_delete_operation(db, retry_claim, storage_resolver=storage_resolver)
         assert resumed.status == "completed"
+        archived_rows = list(db.scalars(select(MediaArchiveObject).where(
+            MediaArchiveObject.tenant_id == tenant_id,
+            MediaArchiveObject.cycle_id == cycle_id,
+        )))
+        assert len(provider_resolutions) == 2 * len(archived_rows)
+        assert {entry[2] for entry in provider_resolutions} == {row.id for row in archived_rows}
+        assert all(
+            entry[0] == tenant_id and entry[1] == cycle_id and entry[3] == "delete_remote"
+            for entry in provider_resolutions
+        )
         assert storage.objects == {}
         assert db.get(MediaArchiveCycle, cycle_id).state == "deleted"
         assert db.scalar(select(PhotographerBusinessProfile.cpf_fingerprint).where(

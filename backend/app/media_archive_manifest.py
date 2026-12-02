@@ -40,7 +40,7 @@ class MediaArchiveSourceError(RuntimeError):
 
 
 class MediaArchiveManifestError(ValueError):
-    """O manifesto não corresponde ao contrato canônico V1."""
+    """O manifesto não corresponde a um contrato canônico suportado."""
 
 
 _UUID_PART = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -65,6 +65,8 @@ _OBJECT_KEYS = frozenset({
     "object_id", "source_ref", "object_type", "mime_type", "size_bytes", "sha256",
     "remote_object_id",
 })
+_MANIFEST_V2_KEYS = _MANIFEST_KEYS | {"provider_id"}
+_OBJECT_V2_KEYS = _OBJECT_KEYS | {"provider_id"}
 
 
 @dataclass(frozen=True)
@@ -123,13 +125,21 @@ def _utc_timestamp(value: object) -> str:
 
 
 def canonical_manifest_bytes(manifest: object) -> tuple[bytes, str]:
-    """Valida V1, rejeita campos fora do contrato e devolve JSON canônico + SHA-256."""
-    if not isinstance(manifest, dict) or set(manifest) != _MANIFEST_KEYS:
+    """Valida V1 ou V2 estritamente e devolve JSON canônico + SHA-256."""
+    if not isinstance(manifest, dict):
         raise MediaArchiveManifestError("Formato de manifesto inválido.")
-    if type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1:
+    version = manifest.get("schema_version")
+    if type(version) is not int or version not in {1, 2}:
         raise MediaArchiveManifestError("Versão de manifesto não suportada.")
+    expected_manifest_keys = _MANIFEST_KEYS if version == 1 else _MANIFEST_V2_KEYS
+    expected_object_keys = _OBJECT_KEYS if version == 1 else _OBJECT_V2_KEYS
+    if set(manifest) != expected_manifest_keys:
+        raise MediaArchiveManifestError("Formato de manifesto inválido.")
     for field in ("tenant_id", "parent_gallery_id", "folder_id", "cycle_id", "operation_id"):
         _canonical_uuid(manifest[field])
+    provider_id = None
+    if version == 2:
+        provider_id = _canonical_uuid(manifest["provider_id"])
     _utc_timestamp(manifest["created_at"])
     objects = manifest["objects"]
     if not isinstance(objects, list):
@@ -141,8 +151,10 @@ def canonical_manifest_bytes(manifest: object) -> tuple[bytes, str]:
     ordered_ids: list[str] = []
     total_bytes = 0
     for item in objects:
-        if not isinstance(item, dict) or set(item) != _OBJECT_KEYS:
+        if not isinstance(item, dict) or set(item) != expected_object_keys:
             raise MediaArchiveManifestError("Formato de objeto inválido.")
+        if version == 2 and _canonical_uuid(item["provider_id"]) != provider_id:
+            raise MediaArchiveManifestError("Provider do objeto diverge do cabeçalho.")
         object_id = _canonical_uuid(item["object_id"])
         source_ref = _validate_source_ref(item["source_ref"])
         if object_id in seen_ids or source_ref in seen_sources:
@@ -188,7 +200,7 @@ def canonical_manifest_bytes(manifest: object) -> tuple[bytes, str]:
 
 
 def parse_canonical_manifest(raw: bytes) -> tuple[dict, str]:
-    """Analisa bytes V1 e exige que a representação recebida já seja canônica."""
+    """Analisa bytes V1/V2 e exige representação canônica exata."""
     if not isinstance(raw, bytes):
         raise MediaArchiveManifestError("Manifesto deve ser recebido como bytes.")
 
@@ -834,6 +846,11 @@ def snapshot_archive_objects(
     if set(existing_by_ref) - current_refs:
         raise MediaArchiveSourceError("O conjunto de fontes diverge do snapshot persistido.")
 
+    if cycle.provider_id is not None and any(
+        item.provider_id not in {None, cycle.provider_id} for item in existing_by_ref.values()
+    ):
+        raise MediaArchiveSourceError("Provider do snapshot diverge do binding do ciclo.")
+
     rows: list[MediaArchiveObject] = []
     for source in sources:
         row = existing_by_ref.get(source.source_ref)
@@ -845,11 +862,14 @@ def snapshot_archive_objects(
                 or row.sha256 != source.sha256
             ):
                 raise MediaArchiveSourceError("Fonte mudou após o snapshot do ciclo.")
+            if cycle.provider_id is not None:
+                row.provider_id = cycle.provider_id
         else:
             row = MediaArchiveObject(
                 id=uuid4(),
                 tenant_id=cycle.tenant_id,
                 cycle_id=cycle.id,
+                provider_id=cycle.provider_id,
                 source_ref=source.source_ref,
                 object_type=source.object_type,
                 mime_type=source.mime_type,
@@ -923,8 +943,79 @@ def build_archive_manifest(
     return manifest, encoded, checksum
 
 
+def build_archive_manifest_v2(
+    *,
+    cycle: MediaArchiveCycle,
+    operation: MediaArchiveOperation,
+    objects: Sequence[MediaArchiveObject],
+    manifest_operation_id: UUID | None = None,
+    created_at: datetime | None = None,
+) -> tuple[dict, bytes, str]:
+    """Monta V2 com um provider imutável repetido no cabeçalho e em cada item."""
+    provider_id = cycle.provider_id
+    if not isinstance(provider_id, UUID):
+        raise MediaArchiveManifestError("Binding do ciclo indisponível.")
+    if (
+        operation.operation_type != "archive"
+        or operation.tenant_id != cycle.tenant_id
+        or operation.cycle_id != cycle.id
+    ):
+        raise MediaArchiveManifestError("Operação não corresponde ao ciclo do manifesto.")
+    operation_details = operation.details if isinstance(operation.details, dict) else {}
+    if operation_details.get("provider_id") != str(provider_id):
+        raise MediaArchiveManifestError("Provider da operação diverge do ciclo.")
+    if manifest_operation_id is not None and not isinstance(manifest_operation_id, UUID):
+        raise MediaArchiveManifestError("Identidade original da operação do manifesto inválida.")
+    if created_at is not None and (created_at.tzinfo is None or created_at.utcoffset() is None):
+        raise MediaArchiveManifestError("Timestamp deve conter fuso horário UTC.")
+    timestamp = (created_at or datetime.now(timezone.utc)).astimezone(timezone.utc)  # noqa: UP017 -- Keep Python 3.10 runtime compatibility.
+    items: list[dict] = []
+    for row in objects:
+        if (
+            row.tenant_id != cycle.tenant_id
+            or row.cycle_id != cycle.id
+            or row.provider_id != provider_id
+        ):
+            raise MediaArchiveManifestError("Objeto ou provider não corresponde ao ciclo.")
+        if row.object_type == "manifest":
+            continue
+        if not row.remote_object_id:
+            raise MediaArchiveManifestError("Upload ainda não confirmou ID remoto.")
+        items.append({
+            "object_id": str(row.id),
+            "provider_id": str(provider_id),
+            "source_ref": row.source_ref,
+            "object_type": row.object_type,
+            "mime_type": row.mime_type,
+            "size_bytes": row.size_bytes,
+            "sha256": row.sha256,
+            "remote_object_id": row.remote_object_id,
+        })
+    items.sort(key=lambda item: item["object_id"])
+    manifest = {
+        "schema_version": 2,
+        "tenant_id": str(cycle.tenant_id),
+        "parent_gallery_id": str(cycle.parent_gallery_id),
+        "folder_id": str(cycle.folder_id),
+        "cycle_id": str(cycle.id),
+        "provider_id": str(provider_id),
+        "operation_id": str(manifest_operation_id or operation.id),
+        "created_at": timestamp.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+        "object_count": len(items),
+        "total_bytes": sum(item["size_bytes"] for item in items),
+        "objects": items,
+    }
+    encoded, checksum = canonical_manifest_bytes(manifest)
+    cycle.manifest_version = 2
+    cycle.manifest = manifest
+    cycle.manifest_sha256 = checksum
+    cycle.object_count = len(items)
+    cycle.total_bytes = manifest["total_bytes"]
+    return manifest, encoded, checksum
+
+
 def validate_stored_archive_manifest(cycle: MediaArchiveCycle) -> tuple[dict, bytes]:
-    """Revalida manifesto persistido e confirma contagens/hash do ciclo."""
+    """Revalida manifesto V1/V2 persistido e confirma hash/catálogo."""
     encoded, checksum = canonical_manifest_bytes(cycle.manifest)
     manifest = cycle.manifest
     if (
@@ -936,6 +1027,10 @@ def validate_stored_archive_manifest(cycle: MediaArchiveCycle) -> tuple[dict, by
         or manifest["object_count"] != cycle.object_count
         or manifest["total_bytes"] != cycle.total_bytes
         or checksum != cycle.manifest_sha256
+        or (
+            manifest["schema_version"] == 2
+            and manifest["provider_id"] != str(cycle.provider_id)
+        )
     ):
         raise MediaArchiveManifestError("Manifesto persistido diverge do catálogo.")
     return manifest, encoded

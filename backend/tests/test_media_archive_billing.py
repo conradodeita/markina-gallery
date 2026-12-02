@@ -27,7 +27,15 @@ from app.auth import (
 )
 from app.credit_history import history_page
 from app.media_archive_worker import complete_restore_operation, fail_operation
+from app.mercadopago_credit_purchases import apply_credit_order
 from tests.schema_fixtures import create_test_schema
+from tests.test_mercadopago_credit_purchases import (
+    create_purchase_context,
+    order_resource,
+)
+from tests.test_mercadopago_credit_purchases import (
+    prepare as prepare_credit_purchase,
+)
 from tests.test_photographer_credits import create_accounts, create_photo
 from tests.test_tenant_client_isolation import client_db as _client_db
 from tests.test_tenant_credit_purchase_postgres import postgres_schema as _postgres_schema
@@ -294,6 +302,74 @@ def test_recovery_reserves_fifo_and_debits_once_after_verified_restore(client_db
     ) == ledger
 
 
+def test_tenant_self_recovery_consumes_purchased_credits_after_verified_restore(client_db):
+    _owner_tenant, tenant, owner, photographer, package, _account_id = create_purchase_context(client_db)
+    cycle, _folder = _archived_cycle(client_db, tenant.id)
+    _pricing(client_db, owner.id, 2)
+    purchase = prepare_credit_purchase(client_db, tenant, photographer, package, "archive-recovery")
+    purchase.method = "credit_card"
+    purchase.state = "submitting"
+    purchase.submitted_at = now()
+    assert apply_credit_order(client_db, purchase, order_resource(purchase))
+    client_db.commit()
+
+    purchase_entry = client_db.scalar(select(PhotographerCreditEntry).where(
+        PhotographerCreditEntry.tenant_id == tenant.id,
+        PhotographerCreditEntry.entry_type == "purchase",
+        PhotographerCreditEntry.source_reference == str(purchase.id),
+    ))
+    assert purchase.state == "confirmed"
+    assert purchase_entry is not None
+    assert credits.wallet_snapshot(client_db, tenant.id)["available_credits"] == 12
+
+    result = _request(client_db, tenant, photographer, cycle)
+    client_db.commit()
+    operation_id = UUID(result["operation_id"])
+    reservation = client_db.scalar(select(MediaArchiveRecoveryCreditReservation).where(
+        MediaArchiveRecoveryCreditReservation.operation_id == operation_id,
+    ))
+    allocation = client_db.scalar(select(MediaArchiveRecoveryCreditAllocationEvent).where(
+        MediaArchiveRecoveryCreditAllocationEvent.operation_id == operation_id,
+        MediaArchiveRecoveryCreditAllocationEvent.event_type == "reserved",
+    ))
+    assert reservation.status == "reserved"
+    assert reservation.reserved_credits == 2
+    assert allocation is not None
+    assert allocation.source_entry_id == purchase_entry.id
+    assert credits.wallet_snapshot(client_db, tenant.id)["available_credits"] == 10
+    assert credits.wallet_snapshot(client_db, tenant.id)["reserved_credits"] == 2
+    assert client_db.scalar(select(PhotographerCreditEntry).where(
+        PhotographerCreditEntry.archive_operation_id == operation_id,
+        PhotographerCreditEntry.entry_type == "archive_recovery",
+    )) is None
+
+    at = datetime(2026, 11, 30, 18, 0, tzinfo=UTC)
+    lease = _queue_restore(client_db, operation_id, at=at)
+    client_db.commit()
+    complete_restore_operation(
+        client_db, operation_id=operation_id, lease_token=lease, at=at,
+    )
+
+    debit = client_db.scalar(select(PhotographerCreditEntry).where(
+        PhotographerCreditEntry.archive_operation_id == operation_id,
+        PhotographerCreditEntry.entry_type == "archive_recovery",
+    ))
+    consumed_allocation = client_db.scalar(select(MediaArchiveRecoveryCreditAllocationEvent).where(
+        MediaArchiveRecoveryCreditAllocationEvent.operation_id == operation_id,
+        MediaArchiveRecoveryCreditAllocationEvent.event_type == "consumed",
+    ))
+    client_db.refresh(purchase)
+    client_db.refresh(reservation)
+    assert purchase.state == "confirmed"
+    assert reservation.status == "consumed"
+    assert debit is not None and debit.delta == -2
+    assert consumed_allocation is not None
+    assert consumed_allocation.source_entry_id == purchase_entry.id
+    assert consumed_allocation.credit_entry_id == debit.id
+    assert consumed_allocation.quantity == 2
+    assert credits.wallet_snapshot(client_db, tenant.id)["available_credits"] == 10
+
+
 def test_existing_debit_with_held_reservation_fails_closed(client_db):
     _owner_tenant, tenant, owner, photographer = create_accounts(client_db)
     cycle, _folder = _archived_cycle(client_db, tenant.id)
@@ -350,6 +426,76 @@ def test_owner_recovery_is_exempt_from_price_and_credit_ledger(client_db):
     assert client_db.scalar(select(PhotographerCreditEntry.id).where(
         PhotographerCreditEntry.archive_operation_id == operation_id,
     )) is None
+
+
+def test_owner_recovery_snapshot_survives_wallet_conversion_and_retry(client_db):
+    owner_tenant, _tenant, owner, _photographer = create_accounts(client_db)
+    cycle, _folder = _archived_cycle(client_db, owner_tenant.id)
+    first = billing.request_recovery(
+        client_db, tenant_id=owner_tenant.id, actor_admin_id=owner.id,
+        cycle_id=cycle.id, duration_days=30, idempotency_key="legacy-owner-recovery",
+    )
+    client_db.commit()
+    first_id = UUID(first["operation_id"])
+    at = datetime(2026, 11, 9, 18, 0, tzinfo=UTC)
+    lease = _queue_restore(client_db, first_id, at=at)
+    client_db.get(MediaArchiveOperation, first_id).stage = "downloading"
+    client_db.commit()
+    fail_operation(client_db, operation_id=first_id, lease_token=lease,
+                   outcome="proven_failure", error_code="drive_timeout", at=at)
+
+    client_db.get(TenantCreditWallet, owner_tenant.id).mode = "finite"
+    client_db.commit()
+    retry = billing.request_recovery(
+        client_db, tenant_id=owner_tenant.id, actor_admin_id=owner.id,
+        cycle_id=cycle.id, duration_days=30, idempotency_key="legacy-owner-retry",
+        retry_of_operation_id=first_id,
+    )
+    client_db.commit()
+    retry_id = UUID(retry["operation_id"])
+    assert retry["owner_exempt"] is True
+    assert retry["fee_credits"] is None
+    assert billing.request_recovery(
+        client_db, tenant_id=owner_tenant.id, actor_admin_id=owner.id,
+        cycle_id=cycle.id, duration_days=30, idempotency_key="legacy-owner-retry",
+        retry_of_operation_id=first_id,
+    )["operation_id"] == str(retry_id)
+
+    lease = _queue_restore(client_db, retry_id, at=at)
+    client_db.commit()
+    complete_restore_operation(client_db, operation_id=retry_id, lease_token=lease, at=at)
+    assert client_db.scalar(select(PhotographerCreditEntry.id).where(
+        PhotographerCreditEntry.archive_operation_id == retry_id,
+    )) is None
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["available_credits"] == 0
+
+    next_cycle, _next_folder = _archived_cycle(client_db, owner_tenant.id)
+    _pricing(client_db, owner.id, 2)
+    credits.grant_credits(client_db, owner.id, owner_tenant.id, 2,
+                          "owner-finite-grant", "synthetic")
+    next_request = billing.request_recovery(
+        client_db, tenant_id=owner_tenant.id, actor_admin_id=owner.id,
+        cycle_id=next_cycle.id, duration_days=30,
+        idempotency_key="new-owner-finite-recovery",
+    )
+    client_db.commit()
+    next_id = UUID(next_request["operation_id"])
+    assert next_request["owner_exempt"] is False
+    assert next_request["fee_credits"] == 2
+    lease = _queue_restore(client_db, next_id, at=at)
+    client_db.commit()
+    complete_restore_operation(client_db, operation_id=next_id, lease_token=lease, at=at)
+    entry = client_db.scalar(select(PhotographerCreditEntry).where(
+        PhotographerCreditEntry.archive_operation_id == next_id,
+    ))
+    assert entry is not None and entry.delta == -2
+    assert credits.wallet_snapshot(client_db, owner_tenant.id)["available_credits"] == 0
+
+
+def test_owner_recovery_snapshot_postgres_after_conversion(postgres_schema):
+    create_test_schema(postgres_schema)
+    with Session(postgres_schema, expire_on_commit=False) as db:
+        test_owner_recovery_snapshot_survives_wallet_conversion_and_retry(db)
 
 
 def test_unmetered_wallet_on_non_owner_tenant_fails_closed(client_db):

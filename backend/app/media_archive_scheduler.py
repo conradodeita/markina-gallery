@@ -14,6 +14,8 @@ from app.auth import (
     MediaArchiveCycle,
     MediaArchiveEvent,
     MediaArchiveOperation,
+    MediaArchiveProviderBinding,
+    MediaArchiveProviderCredentialRef,
     ParentGallery,
     PhotoFolder,
     Tenant,
@@ -75,6 +77,26 @@ def _candidate_folder_ids(db: Session, *, at: datetime, limit: int) -> list:
             or_(latest_archive_status.is_(None), latest_archive_status == "completed"),
         ),
     )
+    active_binding_exists = select(MediaArchiveProviderBinding.id).where(
+        MediaArchiveProviderBinding.id == latest_cycle.provider_id,
+        MediaArchiveProviderBinding.tenant_id == latest_cycle.tenant_id,
+        MediaArchiveProviderBinding.status == "active",
+    ).correlate(latest_cycle).exists()
+    current_credential_exists = select(MediaArchiveProviderCredentialRef.id).where(
+        MediaArchiveProviderCredentialRef.provider_id == latest_cycle.provider_id,
+        MediaArchiveProviderCredentialRef.tenant_id == latest_cycle.tenant_id,
+        MediaArchiveProviderCredentialRef.status == "current",
+        MediaArchiveProviderCredentialRef.secret_ref != "",
+    ).correlate(latest_cycle).exists()
+    provider_selection_ready = or_(
+        latest_cycle.id.is_(None),
+        latest_cycle.archived_at.is_not(None),
+        and_(
+            latest_cycle.provider_id.is_not(None),
+            active_binding_exists,
+            current_credential_exists,
+        ),
+    )
     stmt = (
         select(PhotoFolder.id)
         .join(Tenant, Tenant.id == PhotoFolder.tenant_id)
@@ -103,6 +125,7 @@ def _candidate_folder_ids(db: Session, *, at: datetime, limit: int) -> list:
                      ).correlate(Tenant, ParentGallery).exists()),
             ),
             latest_cycle_is_discoverable,
+            provider_selection_ready,
         )
         .order_by(PhotoFolder.access_expires_at, PhotoFolder.id)
         .limit(limit)
@@ -442,6 +465,28 @@ def enqueue_eligible_archive_operations(
             db.commit()
             continue
 
+        if cycle.provider_id is None:
+            # Persist a due local cycle for explicit selection, but never publish
+            # an archive operation before a tenant-scoped binding is selected.
+            cycle.next_archive_check_at = None
+            cycle.updated_at = instant
+            db.commit()
+            continue
+
+        binding = db.scalar(select(MediaArchiveProviderBinding).where(
+            MediaArchiveProviderBinding.id == cycle.provider_id,
+            MediaArchiveProviderBinding.tenant_id == cycle.tenant_id,
+            MediaArchiveProviderBinding.status == "active",
+        ).with_for_update())
+        credentials = list(db.scalars(select(MediaArchiveProviderCredentialRef).where(
+            MediaArchiveProviderCredentialRef.provider_id == cycle.provider_id,
+            MediaArchiveProviderCredentialRef.tenant_id == cycle.tenant_id,
+            MediaArchiveProviderCredentialRef.status == "current",
+        ).with_for_update().limit(2)))
+        if binding is None or len(credentials) != 1 or not credentials[0].secret_ref.strip():
+            db.rollback()
+            continue
+
         operation = MediaArchiveOperation(
             id=uuid4(),
             tenant_id=folder.tenant_id,
@@ -450,7 +495,11 @@ def enqueue_eligible_archive_operations(
             status="queued",
             idempotency_key=f"archive:{cycle.id}",
             actor_type="system",
-            details={"trigger": "automatic_expiry", "automatic_attempt": 1},
+            details={
+                "trigger": "automatic_expiry",
+                "automatic_attempt": 1,
+                "provider_id": str(cycle.provider_id),
+            },
             attempts=0,
             created_at=instant,
             updated_at=instant,
@@ -467,7 +516,10 @@ def enqueue_eligible_archive_operations(
             cycle_state_after="local",
             operation_status_before=None,
             operation_status_after="queued",
-            details={"trigger": "automatic_expiry"},
+            details={
+                "trigger": "automatic_expiry",
+                "provider_id": str(cycle.provider_id),
+            },
             created_at=instant,
         ))
         cycle.next_archive_check_at = None

@@ -7,7 +7,13 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.auth import PhotographerCreditEntry, Tenant, TenantClosureRequest, now
+from app.auth import (
+    MediaArchiveProviderBinding,
+    PhotographerCreditEntry,
+    Tenant,
+    TenantClosureRequest,
+    now,
+)
 from app.homolog_cleanup import CONFIRMATION, execute
 from tests.test_tenant_credit_purchase_postgres import postgres_schema as _postgres_schema
 from tests.test_tenant_media_deletion_migration import _upgrade_with_owner
@@ -15,7 +21,7 @@ from tests.test_tenant_media_deletion_migration import _upgrade_with_owner
 postgres_schema = _postgres_schema
 
 
-@pytest.mark.parametrize("history", ["closure", "credit"])
+@pytest.mark.parametrize("history", ["closure", "credit", "provider"])
 def test_retained_history_blocks_cleanup_and_serializes_new_records(monkeypatch, postgres_schema, history):
     engine = postgres_schema
     _upgrade_with_owner(monkeypatch, engine, "head")
@@ -26,7 +32,11 @@ def test_retained_history_blocks_cleanup_and_serializes_new_records(monkeypatch,
         tenant_id = connection.scalar(text("SELECT tenant_id FROM tenant_admin WHERE admin_user_id=:owner"),
                                       {"owner": owner_id})
     with Session(engine) as db:
-        record = TenantClosureRequest(
+        record = MediaArchiveProviderBinding(
+            tenant_id=tenant_id, provider_kind="rclone_crypt",
+            provider_identity_fingerprint="c" * 64, fingerprint_key_version=1,
+            destination_identity="synthetic-local:retained-history", status="active",
+        ) if history == "provider" else TenantClosureRequest(
             tenant_id=tenant_id, requested_by=owner_id, request_id=uuid4(),
             terms_version="synthetic", terms_sha256="a" * 64, balance_snapshot=0,
         ) if history == "closure" else PhotographerCreditEntry(
@@ -37,7 +47,7 @@ def test_retained_history_blocks_cleanup_and_serializes_new_records(monkeypatch,
         db.add(record)
         db.commit()
         record_id = record.id
-        message = "histórico de arquivo e encerramento" if history == "closure" else "histórico de créditos"
+        message = "histórico de créditos" if history == "credit" else "histórico de arquivo e encerramento"
         with pytest.raises(RuntimeError, match=message):
             execute(db, CONFIRMATION)
         # O erro conserva a transação/locks até o caller efetuar rollback.
