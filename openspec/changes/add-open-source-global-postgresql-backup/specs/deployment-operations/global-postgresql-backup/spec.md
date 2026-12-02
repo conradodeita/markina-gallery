@@ -333,3 +333,19 @@ Antes da abertura comercial, a solução SHALL permitir recuperar dados PostgreS
 #### Scenario: Aviso tardio de resultado incerto após recibo seletivo validado
 - **WHEN** o mesmo workflow autenticado envia somente `outcome=unknown` após a persistência de recibo seletivo íntegro e validado
 - **THEN** o sistema SHALL preservar o sucesso e seu vínculo, tratando o aviso como replay; recibos conflitantes ou malformados continuam sujeitos à invalidação conservadora
+
+### Requirement: Bootstrap protegido sem dependência do Console
+
+A operação protegida de restore global SHALL aceitar operation_id vazio para ensaio independente da aplicação, preservando main, CI do SHA exato, aprovação production, fontes pinadas, alvo isolado e cleanup always. Um identificador informado MUST ser UUID válido e exigir o callback OIDC vinculado; sem identificador, o workflow SHALL omitir somente o callback e conservar recibo e resultado de cleanup. Nenhum UUID ou registro fictício SHALL ser criado para satisfazer o bootstrap.
+
+#### Scenario: Aplicação ainda sem ledger publicado
+- **WHEN** o proprietário aprova a operação protegida sem operation_id
+- **THEN** o restore e cleanup usam a identidade real do run/attempt, produzem recibo sanitizado e não consultam nem escrevem no banco ativo ou no Console
+
+#### Scenario: Restore solicitado pelo Console
+- **WHEN** operation_id é informado e válido
+- **THEN** o callback OIDC continua obrigatório após cleanup e deve corresponder ao vínculo persistido
+
+#### Scenario: Identificador inválido
+- **WHEN** operation_id é informado com formato inválido
+- **THEN** a operação é recusada antes de qualquer execução remota
