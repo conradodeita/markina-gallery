@@ -1,5 +1,8 @@
 """Static policy checks for the protected app preflight-support operations."""
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +17,29 @@ def require(condition: bool, reason: str) -> None:
 
 
 def main() -> int:
+    # Execute the actual admission guard: bootstrap has no ledger UUID, while
+    # an identified operation must retain UUID validation and its callback.
+    guard = next(line.strip() for line in WORKFLOW.splitlines()
+                 if '[[ -z "$OPERATION_ID" || "$OPERATION_ID" =~' in line)
+    bash = shutil.which("bash")
+    if os.name == "nt":
+        git_bash = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
+        if git_bash.is_file():
+            bash = str(git_bash)
+    require(bash is not None, "bootstrap_guard_requires_bash")
+    for value, accepted in (
+        ("", True),
+        ("46869261-8500-4000-8000-000000000001", True),
+        ("not-a-ledger-uuid", False),
+        ("46869261-8500-0000-0000-000000000001", False),
+    ):
+        result = subprocess.run([bash, "-c", guard],
+                                env={**os.environ, "OPERATION_ID": value},
+                                capture_output=True, check=False)
+        require((result.returncode == 0) == accepted, "bootstrap_uuid_admission_contract_failed")
+    callback = WORKFLOW.split("      - name: Informar o resultado ao Console após a limpeza", 1)[1]
+    require("if: ${{ always() && inputs.operation == 'global-postgresql-restore' && inputs.operation_id != '' }}"
+            in callback, "linked_restore_callback_must_remain_required_and_bootstrap_independent")
     operations = ("support-inventory", "prepare-support", "repair-support-backups-mode",
                   "restore-support-inventory", "restore-support", "backup-retirement-inventory",
                   "backup-capacity-inventory", "retire-backup-runtime", "global-postgresql-restore")

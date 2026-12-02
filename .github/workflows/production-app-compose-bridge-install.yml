@@ -9,7 +9,7 @@ on:
         type: choice
         options: [support-inventory, prepare-support, repair-support-backups-mode, restore-support-inventory, restore-support, backup-retirement-inventory, backup-capacity-inventory, retire-backup-runtime, global-postgresql-restore]
       operation_id:
-        description: UUID da operação persistida no ledger global; obrigatório para global-postgresql-restore
+        description: UUID do ledger para callback ao Console; vazio permite bootstrap isolado independente do SaaS
         required: false
         type: string
         default: ''
@@ -96,7 +96,7 @@ jobs:
           (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
           [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
           if [[ "$OPERATION" == global-postgresql-restore ]]; then
-            [[ "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+            [[ -z "$OPERATION_ID" || "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
           else
             [[ -z "$OPERATION_ID" ]]
           fi
@@ -201,7 +201,7 @@ jobs:
             < scripts/install-prod-app-compose-bridge.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Informar o resultado ao Console após a limpeza
-        if: ${{ always() && inputs.operation == 'global-postgresql-restore' }}
+        if: ${{ always() && inputs.operation == 'global-postgresql-restore' && inputs.operation_id != '' }}
         shell: bash
         env:
           CLEANUP_OUTCOME: ${{ steps.restore_cleanup.outcome }}
