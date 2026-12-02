@@ -157,3 +157,23 @@ A transição SHALL aceitar somente a imagem legada comprovada e bindings comple
 #### Scenario: Sinal enviado e retorno incerto
 - **WHEN** ocorre timeout ou erro após tentativa de SIGINT
 - **THEN** o recibo registra a tentativa, recusa conclusão e não repete o sinal ou reinicia o worker
+
+### Requirement: Observação protegida dos escritores e do PostgreSQL B1
+
+O adapter SHALL usar Docker local fixo, IDs/projetos/imagens aprovados e recusar inventário incompleto ou writer adicional. SQL SHALL ser fixo, somente leitura, limitado no tempo e retornar apenas contagens com visibilidade comprovada de todas as sessões cliente. Erros MUST ser sanitizados; a observação MUST NOT sinalizar processos ou modificar banco/serviços.
+
+#### Scenario: Sessão ociosa remanescente
+- **WHEN** outro client backend está conectado ao banco alvo, mesmo idle
+- **THEN** a contagem o inclui e não informa zero sessões por ausência de transação ativa
+
+#### Scenario: Visibilidade insuficiente
+- **WHEN** o usuário não possui superuser ou pg_read_all_stats
+- **THEN** o adapter recusa a prova em vez de interpretar sessões ocultas como ausentes
+
+### Requirement: Candidata privada de manutenção preserva configuração Nginx
+
+O preparador SHALL exigir hashes dos arquivos aprovados e substituir somente o include de servidor por candidato guardado HTTP503, preservando o restante. Conteúdo MUST permanecer privado em memória. Preparação MUST NOT aplicar configuração ou declarar manutenção ativa.
+
+#### Scenario: Nginx atual usa binds somente leitura
+- **WHEN** a candidata é preparada a partir dos arquivos comprovados
+- **THEN** nenhum arquivo do host/container é alterado e aplicação permanece gate separado
