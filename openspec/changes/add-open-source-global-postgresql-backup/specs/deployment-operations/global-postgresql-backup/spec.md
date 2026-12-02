@@ -361,3 +361,11 @@ A verificação SHALL drenar integralmente o dump decifrado do Restic e conferir
 #### Scenario: Listagem rejeita o archive
 - **WHEN** pg_restore --list encerra com retorno não zero
 - **THEN** a cópia não é marcada como validada mesmo que todos os bytes tenham sido relidos
+
+### Requirement: Identidade completa dos recursos temporários de restore
+
+A descoberta dos containers temporários SHALL solicitar IDs completos de64hex à CLI Docker usando --no-trunc e filtros de run/attempt. IDs abreviados ou ambíguos MUST ser recusados; cleanup SHALL manter as inspeções de nome, imagem, isolamento e ausência de mounts preexistentes antes de qualquer remoção.
+
+#### Scenario: CLI Docker usa abreviação por padrão
+- **WHEN** a operação descobre o alvo que acabou de criar ou deseja limpar
+- **THEN** a consulta solicita ID completo e a validação usa os64hex, sem relaxar para prefixos

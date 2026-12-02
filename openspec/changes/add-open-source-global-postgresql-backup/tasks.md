@@ -273,6 +273,7 @@ Em 30/11/2026 o proprietário autorizou a origem HTTPS fixa `https://markina.pic
 
 ## 6. Bootstrap operacional independente do Console
 
-- [ ] 6.1 Corrigir operation_id opcional exclusivamente para bootstrap do restore global protegido, preservando rejeição de UUID inválido, gates de ambiente/CI/main e cleanup always; callback obrigatório para operação vinculada, omitido sem vínculo. Validar os dois caminhos e recusas com regressões dirigidas, revisar diff/segredos e CI antes da integração.
+- [x] 6.1 Corrigir operation_id opcional exclusivamente para bootstrap do restore global protegido, preservando rejeição de UUID inválido, gates de ambiente/CI/main e cleanup always; callback obrigatório para operação vinculada, omitido sem vínculo. Validar os dois caminhos e recusas com regressões dirigidas, revisar diff/segredos e CI antes da integração.
 - [ ] 6.2 Executar restore isolado pelo workflow aprovado, conferir recibo/snapshot/schema/cleanup e registrar limites; não promover banco nem simular ledger.
-- [ ] 6.3 Corrigir e validar readback integral com encerramento antecipado de pg_restore --list, preservando falha do consumidor e hash/tamanho completos; recuperar a validação do snapshot já criado sem duplicar dump.
+- [x] 6.3 Corrigir e validar readback integral com encerramento antecipado de pg_restore --list, preservando falha do consumidor e hash/tamanho completos. Retomar somente do estado comprovável: o snapshot inicial permanece não validado por falta de hash original persistido; nova tentativa exige autorização explícita, preservando o anterior e sem repetir cópia já validada.
+- [ ] 6.4 Corrigir descoberta Docker para exigir IDs completos emitidos por --no-trunc, reproduzir a resposta abreviada da CLI em regressão e manter rejeição/inspeção de identidade para cleanup. CI do SHA final e nova execução protegida exigidas; reutilizar backup validado sem nova cópia.
