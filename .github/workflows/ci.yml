@@ -284,6 +284,7 @@ jobs:
           sudo env PYTHONPATH="$PWD:$PWD/scripts" PYTHONDONTWRITEBYTECODE=1
           "$(command -v python)" -m pytest -q -p no:cacheprovider
           scripts/test_global_postgresql_writer_models.py
+          scripts/test_global_postgresql_maintenance_executor.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'

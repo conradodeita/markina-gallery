@@ -209,3 +209,23 @@ O coordenador inicial SHALL drenar API e quatro consumidores compatíveis antes 
 #### Scenario: Manutenção ou identidade deixa de ser comprovada
 - **WHEN** a evidência muda em qualquer fase
 - **THEN** o coordenador interrompe novos sinais sem reiniciar processos ou enfraquecer o contrato normal
+
+### Requirement: Executor de manutenção conserva plano e tentativas
+
+O executor B1 SHALL instalar plano/modelos privados imutáveis e adquirir o lock comum real antes de operar. SHA/fingerprint e hashes MUST ser exatos. Cada comando mutável SHALL ter tentativa persistida antes da chamada. Estado incerto MUST recusar repetição automática, sem força ou alteração de provenance.
+
+#### Scenario: Processo interrompido após tentativa
+- **WHEN** o journal registra parada ou recriação tentada sem conclusão verificada
+- **THEN** nova aplicação ou reversão é recusada e os artefatos são preservados para diagnóstico
+
+### Requirement: Manutenção aplica e reverte somente o proxy comprovado
+
+O executor SHALL comprovar configuração, redes, fontes e peers antes/depois da troca exclusiva do Nginx Markina. Parada MUST ser graciosa sem fallback forçado. Sucesso SHALL exigir saúde e HTTP local/público coerentes; reversão SHALL usar o modelo original e exigir tráfego saudável. A biblioteca MUST NOT autorizar migration ou operação remota por si só.
+
+#### Scenario: Candidata saudável mas sem barreira pública
+- **WHEN** o Nginx responde saudável porém uma rota de aplicação não retorna503 no destino aprovado
+- **THEN** o executor não registra manutenção verificada nem prossegue para migration
+
+#### Scenario: Peer ou origem muda
+- **WHEN** um serviço vizinho, rede ou arquivo aprovado diverge durante a operação
+- **THEN** o executor recusa conclusão sem reparar, reiniciar ou sobrescrever recursos
