@@ -137,3 +137,23 @@ O coordenador SHALL conferir modelos, handlers e bindings dos seis escritores an
 #### Scenario: Sessão cliente remanescente
 - **WHEN** os seis escritores saíram mas existe outra sessão cliente ou não é possível conferir sessões
 - **THEN** a quiescência é recusada e nenhuma sessão é terminada automaticamente
+
+### Requirement: Pré-condição da transição do ajuste legado
+
+A transição inicial SHALL exigir manutenção confirmada, os cinco demais writers parados, binding exato do ajuste e contagens inteiras zero de fila queued/processing e transações. Dados ausentes, bool ou divergência MUST recusar elegibilidade. Validação pura MUST NOT enviar sinais ou autorizar operação remota.
+
+#### Scenario: Evidência de ociosidade incompleta
+- **WHEN** qualquer pré-condição está ausente ou há fila/transação remanescente
+- **THEN** a transição é recusada sem interromper o ajuste ou modificar jobs
+
+### Requirement: Transição inicial restrita do ajuste legado
+
+A transição SHALL aceitar somente a imagem legada comprovada e bindings completos, manutenção e cinco produtores parados. Fila e transações SHALL estar vazias em nova observação antes do único SIGINT. A saída MUST ser130 sem OOM/restart/drift; timeout ou falha SHALL recusar sem força, retry de sinal, restart ou alteração de jobs. A função local MUST NOT autorizar migration ou operar remotamente.
+
+#### Scenario: Trabalho surge durante a checagem final
+- **WHEN** fila ou transação reaparece antes do sinal
+- **THEN** o fluxo volta à espera limitada sem enviar sinal
+
+#### Scenario: Sinal enviado e retorno incerto
+- **WHEN** ocorre timeout ou erro após tentativa de SIGINT
+- **THEN** o recibo registra a tentativa, recusa conclusão e não repete o sinal ou reinicia o worker
