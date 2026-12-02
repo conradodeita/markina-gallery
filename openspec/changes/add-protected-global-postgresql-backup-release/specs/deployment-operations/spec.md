@@ -121,3 +121,19 @@ O instalador SHALL publicar os quatro modelos de consumidores B1 na raiz fixa, a
 #### Scenario: Drift, links ou destino existente
 - **WHEN** identidade/saúde/configuração diverge, há metadata insegura ou o destino existe
 - **THEN** o instalador recusa sem sobrescrever arquivos ou alterar serviços, preservando qualquer staging para diagnóstico protegido
+
+### Requirement: Parada B1 sem força e com prova de sessões
+
+O coordenador SHALL conferir modelos, handlers e bindings dos seis escritores antes de SIGTERM, parar API antes dos consumidores e exigir saídas normais sem OOM/restart. Timeout ou drift MUST bloquear migration sem kill/restart automático. Após saída, SHALL exigir zero outras sessões cliente e revalidar escritores parados. Recibos MUST ser sanitizados e não constituem autorização operacional.
+
+#### Scenario: Handler ausente antes da primeira parada
+- **WHEN** qualquer escritor não comprova saída graciosa
+- **THEN** nenhum sinal é enviado e a coordenação recusa, preservando o runtime
+
+#### Scenario: Trabalho em curso ultrapassa prazo
+- **WHEN** um escritor continua ativo após o deadline monotônico da fase
+- **THEN** o coordenador registra os papéis já sinalizados e falha sem kill, limpeza de filas ou auto-restart
+
+#### Scenario: Sessão cliente remanescente
+- **WHEN** os seis escritores saíram mas existe outra sessão cliente ou não é possível conferir sessões
+- **THEN** a quiescência é recusada e nenhuma sessão é terminada automaticamente

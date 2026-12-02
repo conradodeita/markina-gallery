@@ -93,5 +93,11 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 
 - [x] 13.1 Implementar instalação imutável dos quatro modelos com reutilização dos validadores, binding/lock/revalidação, staging privado e publicação sem sobrescrita; sem operação remota.
 - [x] 13.2 Validar preservação, permissões POSIX, recusas de links/drift/destino existente e saída sanitizada com fixtures; revisar diff e OpenSpec, CI do SHA final antes de integração.
-- [ ] 13.3 Somente após revisão operacional, provisionar raiz e instalar modelos no host por canal protegido; confirmar recibo e runtime intacto. Esta task não é autorizada pelo aceite local/CI.
-- [ ] 13.4 Corrigir raiz fixa para /var/lib/markina-gallery/b1-writer-models, validar contrato e CI antes de13.3; preservar deploy-state e suas permissões. Alteração e instalação restrita após gates autorizadas em02/12/2026.
+- [x] 13.3 Somente após revisão operacional, provisionar raiz e instalar modelos no host por canal protegido; confirmar recibo e runtime intacto. Esta task não é autorizada pelo aceite local/CI.
+- [x] 13.4 Corrigir raiz fixa para /var/lib/markina-gallery/b1-writer-models, validar contrato e CI antes de13.3; preservar deploy-state e suas permissões. Alteração e instalação restrita após gates autorizadas em02/12/2026.
+
+## 14. Coordenador local de parada sem força
+
+- [x] 14.1 Implementar coordenador dos seis writers com pré-validação de modelo/handler, SIGTERM API antes dos consumidores, deadlines sem kill, saída normal e ausência de outras sessões; recibos sanitizados em falha parcial, sem operações remotas.
+- [ ] 14.2 Validar ordem, drift, falta de handler, timeout, falha de sinal, OOM/exit e sessões remanescentes com fixtures; registrar evidência e CI final.
+- [ ] 14.3 Preparar transição compatível do ajuste legado, manutenção e adapter de observação/sessões protegido. Operação de parada/migration/publicação requer inventário e autorização próprios.
