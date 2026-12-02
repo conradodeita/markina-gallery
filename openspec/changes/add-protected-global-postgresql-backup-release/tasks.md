@@ -120,3 +120,8 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 17.1 Preparar par original/candidato em memória com modelos resolvidos e runtime comprovados, alterando somente a origem do bind nginx.conf; preservar originais e guardas API/web. Evidência:19cenários próprios e resolução Compose real em memória no host, com provenance autenticada e todos os bindings de containers inalterados; ver maintenance-window-plan.md/validation.md.
 - [ ] 17.2 Validar preservação/recusas e integração CI proporcionalmente ao recorte; registrar plano de aplicação/reversão e limites operacionais.
 - [ ] 17.3 Aplicar/reverter somente após inventário atualizado, CI/SHA exatos, instalação privada e aprovação operacional próprios; a preparação não autoriza recriação do Nginx.
+
+## 18. Ligação local da sequência inicial com o ajuste legado
+
+- [x] 18.1 Reutilizar drenagem normal para os cinco produtores compatíveis e ligar à transição legada, exigindo manutenção, modelos completos e sessões finais zero; preservar contrato normal dos seis writers. Evidência:17cenários novos/71aprovações com os coordenadores existentes, sem sinal real; CI final pendente em18.2.
+- [ ] 18.2 Validar sequência, bloqueios e recibos sanitizados com os coordenadores existentes; integrar CI e registrar limites sem sinais reais.
