@@ -1,4 +1,10 @@
-## 1. Revisão de arquitetura e escopo
+## 12. Transição coordenada autorizada em 01/12/2026
+
+- [x] 12.1 Reconciliar lista exata B1 com a candidata conjunta, preservando base e gate API/web, sem dispatch ou escrita no servidor. Lista de 216 paths explícitos, base ad2e7ec1 mantida, diff completo sem paths externos; decisão substitutiva registrada em proposal/design/specs.
+- [x] 12.2 Validar aceitação dos paths aprovados e recusa de arquivo extra/blob adulterado no contrato de manifesto; executar testes dirigidos, OpenSpec, Ruff e revisão de segredos. Módulo de release: 88 passed; gates API/web e workflow inalterados. Evidência em validation.md.
+- [ ] 12.3 Publicar a candidata de contrato em PR e comprovar CI do SHA final; merge e operação continuam sujeitos a aprovações próprias.
+
+## 1. Revisão de arquitetura e escopo (histórico)
 
 - [x] 1.1 Revisar e aprovar a separação entre o release API/web e o canal protegido B1 antes de qualquer implementação; manter o gate atual inalterado até decisão explícita.
   - Evidência: em 29/11/2026 o proprietário autorizou decisões e tasks do roadmap. A decisão documentada em `design.md` mantém B1 em canal protegido próprio, preserva o gate API/web sem ampliar sua allowlist e mantém o bridge apenas para inventário de leitura. Nenhum workflow, código ou gate foi alterado nesta task. OpenSpec estrito e `git diff --check` passaram após o registro.

@@ -409,6 +409,45 @@ def test_b1_allowlist_reads_only_exact_entries_inside_its_section(tmp_path: Path
     }) | CONTROL_PATHS
 
 
+def test_coordinated_b1_scope_accepts_approved_components_and_rejects_extra_file(tmp_path: Path) -> None:
+    """A autorização conjunta continua exata; não autoriza outro módulo."""
+    allowlist = Path(__file__).resolve().parents[1] / "openspec/changes/add-protected-global-postgresql-backup-release/path-allowlists.md"
+    allowed = load_b1_allowlist(allowlist)
+    assert load_b1_base_sha(allowlist) == "ad2e7ec171657862b6293be5260c912c47a5c815"
+    root, _, base = repository(tmp_path)
+    components = (
+        "backend/app/media.py",  # hotfix upload
+        "backend/app/owner_wallet_conversion.py",
+        "backend/app/rclone_media_archive_storage.py",
+        "backend/migrations/versions/20261201_0133_media_archive_provider_binding.py",
+        "frontend/app/admin/payments/page.tsx",  # hotfix financeiro
+        "frontend/app/admin/platform/page.tsx",
+    )
+    for name in components:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("synthetic coordinated component\n", encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "synthetic coordinated scope")
+    target = git(root, "rev-parse", "HEAD")
+    manifest = create_release_manifest(root, base_sha=base, target_sha=target,
+                                       run_id=7, ci_run_id=70, ci_run_attempt=1, allowed_paths=allowed)
+    assert {entry["path"] for entry in manifest["paths"]} == set(components)
+    verify_release_manifest(root, manifest, target_sha=target, run_id=7,
+                            ci_run_id=70, ci_run_attempt=1, allowed_paths=allowed)
+    manifest["paths"][0]["git_blob"] = "f" * 40
+    with pytest.raises(ReleaseScopeError, match="blob_mismatch"):
+        verify_release_manifest(root, manifest, target_sha=target, run_id=7,
+                                ci_run_id=70, ci_run_attempt=1, allowed_paths=allowed)
+    extra = "backend/app/unapproved_scope_expansion.py"
+    (root / extra).write_text("synthetic unapproved file\n", encoding="utf-8")
+    git(root, "add", extra)
+    git(root, "commit", "-qm", "synthetic rejected expansion")
+    with pytest.raises(ReleaseScopeError, match="outside_allowlist"):
+        create_release_manifest(root, base_sha=base, target_sha=git(root, "rev-parse", "HEAD"),
+                                run_id=7, ci_run_id=70, ci_run_attempt=1, allowed_paths=allowed)
+
+
 def test_release_manifest_binds_exact_paths_blobs_sha_and_run(tmp_path: Path) -> None:
     root, base, target = repository(tmp_path)
     manifest = create_release_manifest(
