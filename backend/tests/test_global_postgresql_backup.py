@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+
 from app import global_postgresql_backup as backup
 
 
