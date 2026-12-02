@@ -193,3 +193,19 @@ O preparador B1 SHALL comprovar o modelo privado contra o runtime aprovado e alt
 #### Scenario: Par preparado para revisão
 - **WHEN** modelos, hashes, identidade e diferença exclusiva são comprovados
 - **THEN** o resultado mantém conteúdo privado e informa somente hashes e estado não aplicado
+
+### Requirement: Sequência inicial B1 conserva a exceção legada restrita
+
+O coordenador inicial SHALL drenar API e quatro consumidores compatíveis antes de usar a transição legada existente. Manutenção, modelos e identidades dos seis MUST ser comprovados e revalidados. Somente após saída0 dos cinco e saída130 do ajuste legado SHALL exigir zero sessões cliente. O contrato normal dos seis MUST permanecer estrito; recibos MUST NOT autorizar migration ou executar recuperação automática.
+
+#### Scenario: Ajuste ainda está processando
+- **WHEN** os cinco produtores pararam e a fila ou uma transação permanece ativa
+- **THEN** a transição legada aguarda dentro do prazo existente, sem enviar SIGINT antecipadamente
+
+#### Scenario: Sessão residual após todas as saídas
+- **WHEN** os seis pararam mas outra sessão cliente permanece ou não pode ser contada
+- **THEN** a quiescência é recusada, preservando recibo das tentativas e sem migration
+
+#### Scenario: Manutenção ou identidade deixa de ser comprovada
+- **WHEN** a evidência muda em qualquer fase
+- **THEN** o coordenador interrompe novos sinais sem reiniciar processos ou enfraquecer o contrato normal

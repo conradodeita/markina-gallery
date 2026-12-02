@@ -23,6 +23,18 @@ def quiesce_writers(
     send_term: Callable[[str], None], other_client_sessions: Callable[[], int],
     timeout_seconds: int, monotonic: Callable[[], float], sleep: Callable[[float], None],
 ) -> dict:
+    """Normal contract: all six writers require graceful handlers and exit0."""
+    return _quiesce_roles(
+        expected, roles=WRITERS, observe=observe, verify_models=verify_models,
+        send_term=send_term, other_client_sessions=other_client_sessions,
+        timeout_seconds=timeout_seconds, monotonic=monotonic, sleep=sleep,
+    )
+
+
+def _quiesce_roles(
+    expected: dict, *, roles, observe, verify_models, send_term, other_client_sessions,
+    timeout_seconds, monotonic, sleep,
+) -> dict:
     """Caller must hold release lock, authenticate inputs and persist failures.
 
     Observation fields: container_id/image_id/configuration/running/healthy/
@@ -40,7 +52,8 @@ def quiesce_writers(
             raise QuiescenceError("quiescence_boundary_failed", signaled) from None
 
     expected = deepcopy(expected)
-    if (not isinstance(expected, dict) or set(expected) != WRITERS
+    if (roles not in (WRITERS, WRITERS - {"preview-adjustment-worker"})
+            or not isinstance(expected, dict) or set(expected) != roles
             or type(timeout_seconds) is not int or not 0 < timeout_seconds <= 1800):
         refuse("quiescence_scope_invalid")
     for binding in expected.values():
@@ -51,7 +64,7 @@ def quiesce_writers(
                 or not re.fullmatch(r"sha256:[a-f0-9]{64}", binding["image_id"])
                 or not re.fullmatch(r"[a-f0-9]{64}", binding["configuration"])):
             refuse("quiescence_binding_invalid")
-    if len({x["container_id"] for x in expected.values()}) != len(WRITERS):
+    if len({x["container_id"] for x in expected.values()}) != len(roles):
         refuse("quiescence_binding_ambiguous")
     baseline: dict = {}
     stopped: set[str] = set()
@@ -68,7 +81,7 @@ def quiesce_writers(
 
     def snapshot(initial=False) -> dict:
         observed = deepcopy(boundary(observe))
-        if not isinstance(observed, dict) or set(observed) != WRITERS:
+        if not isinstance(observed, dict) or set(observed) != roles:
             refuse("quiescence_inventory_changed")
         for role, item in observed.items():
             if (not isinstance(item, dict)
@@ -102,7 +115,7 @@ def quiesce_writers(
         if boundary(verify_models, deepcopy(first)) is not True:
             refuse("quiescence_models_unverified")
         snapshot(initial=True)  # Recheck all preconditions after external validation.
-        for phase in (("api",), tuple(sorted(WRITERS - {"api"}))):
+        for phase in (("api",), tuple(sorted(roles - {"api"}))):
             deadline = now() + timeout_seconds
             for role in phase:
                 snapshot()
@@ -121,13 +134,16 @@ def quiesce_writers(
                 if now() >= deadline:
                     refuse("quiescence_timeout")
                 boundary(sleep, min(1.0, max(0.0, deadline - now())))
-        sessions = boundary(other_client_sessions)
-        if type(sessions) is not int or sessions != 0:
-            refuse("quiescence_sessions_remain_or_unverified")
+        if roles == WRITERS:
+            sessions = boundary(other_client_sessions)
+            if type(sessions) is not int or sessions != 0:
+                refuse("quiescence_sessions_remain_or_unverified")
         snapshot()
-        return {"status": "verified", "writers": sorted(stopped),
+        return {"status": "verified" if roles == WRITERS else "producers_stopped",
+                "writers": sorted(stopped),
                 "bindings": expected,
-                "signaled": signaled, "other_client_sessions": 0,
+                "signaled": signaled,
+                **({"other_client_sessions": 0} if roles == WRITERS else {}),
                 "migration_authorized": False}
     except QuiescenceError:
         raise

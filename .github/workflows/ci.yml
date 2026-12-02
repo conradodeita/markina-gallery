@@ -278,6 +278,7 @@ jobs:
           scripts/test_global_postgresql_host_observation.py
           scripts/test_global_postgresql_maintenance.py
           scripts/test_global_postgresql_maintenance_model.py
+          scripts/test_global_postgresql_initial_quiescence.py
       - name: Contratos POSIX do instalador privado B1 com fixtures
         run: >-
           sudo env PYTHONPATH="$PWD:$PWD/scripts" PYTHONDONTWRITEBYTECODE=1
