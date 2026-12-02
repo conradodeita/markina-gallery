@@ -429,7 +429,9 @@ def _receipt_timing(started_at: datetime, started_monotonic: float) -> dict[str,
 
 
 def _owned_container_ids(run_id: str, attempt: str) -> list[str]:
-    output = _docker_text(["container", "ls", "--all", "--quiet", *_label_filters(run_id, attempt)])
+    output = _docker_text([
+        "container", "ls", "--all", "--quiet", "--no-trunc", *_label_filters(run_id, attempt),
+    ])
     ids = [line for line in output.splitlines() if line]
     if any(not HEX64.fullmatch(item) for item in ids) or len(ids) > 1:
         raise RestoreError("restore_container_identity_ambiguous")

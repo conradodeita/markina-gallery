@@ -22,6 +22,23 @@ SHA = "d" * 40
 ARCHIVE_SHA256 = "e" * 64
 
 
+def test_owned_container_discovery_requests_full_docker_ids() -> None:
+    calls: list[list[str]] = []
+
+    def docker_output(args: list[str]) -> str:
+        calls.append(args)
+        # Docker abbreviates container IDs unless explicitly asked otherwise.
+        return CONTAINER_ID if "--no-trunc" in args else CONTAINER_ID[:12]
+
+    with patch.object(restore, "_docker_text", side_effect=docker_output):
+        assert restore._owned_container_ids(RUN_ID, ATTEMPT) == [CONTAINER_ID]
+    assert calls == [[
+        "container", "ls", "--all", "--quiet", "--no-trunc",
+        "--filter", f"label={restore.RESTORE_LABEL_PREFIX}.run_id={RUN_ID}",
+        "--filter", f"label={restore.RESTORE_LABEL_PREFIX}.attempt={ATTEMPT}",
+    ]]
+
+
 def _validated_snapshot() -> SimpleNamespace:
     return SimpleNamespace(
         snapshot_id=SNAPSHOT_ID,
@@ -541,7 +558,7 @@ def test_cleanup_removes_actual_synthetic_resources_idempotently(tmp_path: Path)
         del timeout
         if args[:4] == ["container", "ls", "--all", "--quiet"]:
             container["list_calls"] += 1
-            assert args[4:] == restore._label_filters(RUN_ID, ATTEMPT)
+            assert args[4:] == ["--no-trunc", *restore._label_filters(RUN_ID, ATTEMPT)]
             return CONTAINER_ID if container["exists"] else ""
         if args[:2] == ["inspect", "--format"]:
             assert args[-1] == CONTAINER_ID
