@@ -422,6 +422,8 @@ def test_coordinated_b1_scope_accepts_approved_components_and_rejects_extra_file
         "backend/migrations/versions/20261201_0133_media_archive_provider_binding.py",
         "frontend/app/admin/payments/page.tsx",  # hotfix financeiro
         "frontend/app/admin/platform/page.tsx",
+        "scripts/global_postgresql_maintenance_executor.py",  # manutenção B1 restrita
+        "scripts/global_postgresql_host_drain.py",  # drenagem B1 com journal
     )
     for name in components:
         path = root / name
