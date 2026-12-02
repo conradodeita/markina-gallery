@@ -109,3 +109,15 @@ O validador SHALL vincular o modelo preparado ao runtime revalidado e exigir res
 #### Scenario: Limite de memória e swap existente
 - **WHEN** o runtime possui limite total MemorySwap suportado
 - **THEN** a tradução SHALL preservar esse valor em memswap_limit e a prova SHALL recusar divergência, quantidade inválida ou limite total positivo menor que a memória, sem alterar o host ou ignorar o campo
+
+### Requirement: Instalação imutável dos modelos privados B1
+
+O instalador SHALL publicar os quatro modelos de consumidores B1 na raiz fixa, atomicamente e sem sobrescrita, exigindo SHA, bindings e resolução revalidados sob lock. Diretórios SHALL ser root:root0700 e arquivos regulares root:root0600 sem links. Dados privados MUST permanecer no host, com recibo sanitizado. A instalação MUST NOT alterar runtime, ponte API/web, Env ou serviços.
+
+#### Scenario: Publicação de modelos comprovados
+- **WHEN** os quatro modelos resolvidos correspondem aos bindings aprovados e o runtime permanece estável
+- **THEN** o instalador grava staging privado e publica atomicamente o conjunto imutável por SHA/runtime digest, sem conteúdo privado no recibo
+
+#### Scenario: Drift, links ou destino existente
+- **WHEN** identidade/saúde/configuração diverge, há metadata insegura ou o destino existe
+- **THEN** o instalador recusa sem sobrescrever arquivos ou alterar serviços, preservando qualquer staging para diagnóstico protegido

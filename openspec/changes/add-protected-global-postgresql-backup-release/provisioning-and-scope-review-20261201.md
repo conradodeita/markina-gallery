@@ -28,3 +28,11 @@ Antes de provisionar, ausência de diretório é estado conhecido e não falha a
 ## Estado desta preparação
 
 Lista exata e plano concluídos; decisão de transição conjunta recebida, permitindo a alteração local da lista B1. Workflows/gate API-web e produção permanecem inalterados. Implementação/CI da lista continuam necessárias antes da revisão final. Provisionamento, OAuth, manipulação de segredos, publicação, migrations e ativação continuam exigindo autorização específica posterior, com materiais verificáveis.
+
+## Etapa mínima pronta para autorização — 02/12/2026
+
+Custódia encerrada e verificada; não repetir OAuth, senha ou ensaio age. Primeiro provisionamento proposto: somente criar /etc/pyp-global-postgresql-backup (root:root 0700) e instalar repository, restic-password e rclone.conf (arquivos regulares root:root 0600) a partir dos três arquivos privados já custodiados. Transporte autenticado SSH, conteúdo somente por canal privado, sem valores em logs/argv/Git. Antes da escrita, revalidar identidade do host e ausência do diretório/arquivos; se qualquer estado preexistente for encontrado, abortar sem substituir. Criar em staging privado no mesmo filesystem e publicar somente após conferir conteúdo e metadados; falha preserva material e produz recibo sanitizado.
+
+Impacto desta etapa: nenhuma porta/subdomínio novo; nenhum serviço parado, reiniciado ou recriado; nenhuma migration, escrita no banco, inicialização Restic, agendamento, retenção ou envio de dump. Nenhum recurso de terceiros será alterado. Apenas três arquivos novos protegidos no host. Nenhuma remoção automática de configuração em caso de falha.
+
+selective-ledger-dsn fica explicitamente fora desta primeira escrita: requer usuário de leitura e grants aprovados, sem reutilizar por inferência credencial administrativa ou de outro projeto. A ausência desse arquivo mantém o launcher seletivo indisponível e não será mascarada. GitHub App/chave e deployment também ficam fora. A autorização solicitada é estritamente para este provisionamento mínimo; o plano não concede a si próprio autorização.
