@@ -99,5 +99,11 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 14. Coordenador local de parada sem força
 
 - [x] 14.1 Implementar coordenador dos seis writers com pré-validação de modelo/handler, SIGTERM API antes dos consumidores, deadlines sem kill, saída normal e ausência de outras sessões; recibos sanitizados em falha parcial, sem operações remotas.
-- [ ] 14.2 Validar ordem, drift, falta de handler, timeout, falha de sinal, OOM/exit e sessões remanescentes com fixtures; registrar evidência e CI final.
+- [x] 14.2 Validar ordem, drift, falta de handler, timeout, falha de sinal, OOM/exit e sessões remanescentes com fixtures; registrar evidência e CI final.
 - [ ] 14.3 Preparar transição compatível do ajuste legado, manutenção e adapter de observação/sessões protegido. Operação de parada/migration/publicação requer inventário e autorização próprios.
+
+## 15. Transição inicial do ajuste legado
+
+- [x] 15.1 Implementar fluxo local separado, reaproveitando pré-condição de ociosidade e exigindo imagem legada exata, rechecagem, um único SIGINT e exit130, sem força/restart/migration.
+- [ ] 15.2 Validar fila ativa, transações, drift, timeout, reaparecimento de trabalho, retorno inesperado e erros sanitizados; CI final e revisão antes da integração.
+- [ ] 15.3 Completar manutenção e adapters de observação/sessões vinculados ao host, apresentar janela e impacto antes de operar. Nenhuma execução remota autorizada por esse contrato local.
