@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-
 from app import global_postgresql_backup as backup
 
 
@@ -72,6 +72,65 @@ def _make_config(tmp_path: Path) -> backup.GlobalPostgreSQLBackupConfig:
         rclone_config_file=rclone,
         repository_root=repository_root,
     )
+
+
+@pytest.mark.parametrize("consumer_status", [0, 1])
+@pytest.mark.parametrize("close_also_breaks", [False, True])
+def test_readback_drains_full_archive_after_list_consumer_exits(
+    tmp_path: Path, consumer_status: int, close_also_breaks: bool,
+) -> None:
+    archive = b"synthetic-archive-block" * 100000
+
+    class EarlyExitInput:
+        def write(self, _value: bytes) -> int:
+            raise BrokenPipeError("list consumer already exited")
+
+        def close(self) -> None:
+            if close_also_breaks:
+                raise BrokenPipeError("buffered close after consumer exit")
+
+    class Producer(_FakeProcess):
+        def wait(self) -> int:
+            # Waiting before draining a live producer can block on pipe_write.
+            assert self.stdout.closed, "producer must be drained before waiting"
+            return 0
+
+    producer = Producer(stdout=archive)
+    consumer = _FakeProcess(returncode=consumer_status)
+    consumer.stdin = EarlyExitInput()
+    with patch.object(backup, "_start", side_effect=[producer, consumer]):
+        digest, size, status = backup._readback_archive(
+            config=_make_config(tmp_path), restic_env={}, snapshot_id="a" * 64,
+        )
+    assert digest == backup.hashlib.sha256(archive).hexdigest()
+    assert size == len(archive)
+    assert status == consumer_status
+
+
+def test_readback_drains_real_pipe_after_consumer_reads_only_header(tmp_path: Path) -> None:
+    archive = b"synthetic-pipe-block" * 300000
+    producer = subprocess.Popen(
+        [sys.executable, "-c",
+         ("import os,sys,threading; threading.Timer(10, lambda: os._exit(99)).start(); "
+         "sys.stdout.buffer.write(b'synthetic-pipe-block'*300000); "
+          "sys.stdout.buffer.flush(); os._exit(0)")],
+        stdout=subprocess.PIPE,
+    )
+    consumer = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+        stdin=subprocess.PIPE,
+    )
+    try:
+        with patch.object(backup, "_start", side_effect=[producer, consumer]):
+            digest, size, status = backup._readback_archive(
+                config=_make_config(tmp_path), restic_env={}, snapshot_id="a" * 64,
+            )
+        assert (digest, size, status) == (backup.hashlib.sha256(archive).hexdigest(), len(archive), 0)
+    finally:
+        for child in (producer, consumer):
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=10)
 
 
 def test_rejects_non_rclone_or_traversal_repository(tmp_path: Path) -> None:

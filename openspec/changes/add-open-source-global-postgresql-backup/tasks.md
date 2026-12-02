@@ -275,3 +275,4 @@ Em 30/11/2026 o proprietário autorizou a origem HTTPS fixa `https://markina.pic
 
 - [ ] 6.1 Corrigir operation_id opcional exclusivamente para bootstrap do restore global protegido, preservando rejeição de UUID inválido, gates de ambiente/CI/main e cleanup always; callback obrigatório para operação vinculada, omitido sem vínculo. Validar os dois caminhos e recusas com regressões dirigidas, revisar diff/segredos e CI antes da integração.
 - [ ] 6.2 Executar restore isolado pelo workflow aprovado, conferir recibo/snapshot/schema/cleanup e registrar limites; não promover banco nem simular ledger.
+- [ ] 6.3 Corrigir e validar readback integral com encerramento antecipado de pg_restore --list, preservando falha do consumidor e hash/tamanho completos; recuperar a validação do snapshot já criado sem duplicar dump.

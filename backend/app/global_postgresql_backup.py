@@ -696,12 +696,22 @@ def _readback_archive(
         raise GlobalPostgreSQLBackupError("snapshot_readback_failed")
     digest = hashlib.sha256()
     size = 0
+    list_consumer_open = True
     try:
         while chunk := restic_dump.stdout.read(1024 * 1024):
             digest.update(chunk)
             size += len(chunk)
-            pg_restore.stdin.write(chunk)
-        pg_restore.stdin.close()
+            if list_consumer_open:
+                try:
+                    pg_restore.stdin.write(chunk)
+                except BrokenPipeError:
+                    # --list may finish after the TOC. Drain the complete Restic
+                    # stream before waiting; its hash still covers every byte.
+                    list_consumer_open = False
+        try:
+            pg_restore.stdin.close()
+        except BrokenPipeError:
+            pass  # The consumer's exit status remains mandatory below.
         restic_dump.stdout.close()
         restic_status = restic_dump.wait()
         restore_status = pg_restore.wait()

@@ -349,3 +349,15 @@ A operação protegida de restore global SHALL aceitar operation_id vazio para e
 #### Scenario: Identificador inválido
 - **WHEN** operation_id é informado com formato inválido
 - **THEN** a operação é recusada antes de qualquer execução remota
+
+### Requirement: Releitura integral independente da listagem do archive
+
+A verificação SHALL drenar integralmente o dump decifrado do Restic e conferir hash/tamanho com o dump original mesmo quando pg_restore --list encerra antecipadamente após ler cabeçalho/TOC. Um pipe encerrado por esse consumidor não SHALL interromper a drenagem. Retorno não zero de qualquer processo ou divergência de conteúdo MUST impedir validação.
+
+#### Scenario: Listagem encerra antes do último bloco de dados
+- **WHEN** pg_restore --list encerra com sucesso antes de consumir todos os bytes
+- **THEN** a verificação continua até EOF do Restic e confere hash/tamanho completos sem aguardar um produtor bloqueado por pipe cheio
+
+#### Scenario: Listagem rejeita o archive
+- **WHEN** pg_restore --list encerra com retorno não zero
+- **THEN** a cópia não é marcada como validada mesmo que todos os bytes tenham sido relidos
