@@ -16,6 +16,7 @@ from pathlib import Path
 
 from scripts import global_postgresql_writer_models as private_files
 from scripts import production_app_compose_bridge as bridge
+from scripts.global_postgresql_backup_runtime import WRITERS
 from scripts.global_postgresql_host_observation import lifecycle_configuration
 from scripts.global_postgresql_maintenance_model import (
     ROOT_TARGET,
@@ -121,13 +122,14 @@ class MaintenanceExecutor:
                  and (actual.st_dev, actual.st_ino) == (named.st_dev, named.st_ino))
 
     @contextmanager
-    def _guard(self, operation, approval):
+    def _guard(self, operation, approval, *, authorization_fingerprint=None):
         descriptor = None
         try:
             _require(sys.platform == "linux" and os.geteuid() == os.getegid() == 0)
-            _require(approval == self.fingerprint)
+            expected_approval = authorization_fingerprint or self.fingerprint
+            _require(approval == expected_approval)
             try:
-                authorized = self._authorize(operation, self._plan["sha"], self.fingerprint)
+                authorized = self._authorize(operation, self._plan["sha"], expected_approval)
             except Exception:  # noqa: BLE001 - authorization errors may contain private context
                 authorized = False
             _require(authorized is True)
@@ -164,7 +166,7 @@ class MaintenanceExecutor:
             _require(len(value) == actual.st_size)
             return value
 
-    def _collect(self):
+    def _collect(self, *, changing_writers=None):
         ids = self._docker(["container", "ls", "--all", "--quiet", "--no-trunc"]).split()
         _require(ids and len(ids) <= 256 and len(set(ids)) == len(ids)
                  and all(re.fullmatch(r"[a-f0-9]{64}", cid) for cid in ids))
@@ -175,7 +177,20 @@ class MaintenanceExecutor:
         _require(len(targets) == 1)
         target = targets[0]
         peers = {item["Id"]: _binding(item) for item in items if item["Id"] != target["Id"]}
-        _require(peers == self._plan["peers"])
+        ignored = set()
+        if changing_writers is not None:
+            _require(set(changing_writers) == WRITERS and len(set(changing_writers.values())) == len(WRITERS)
+                     and set(changing_writers.values()) <= set(self._plan["peers"]))
+            for role, cid in changing_writers.items():
+                selected = [item for item in items if item["Id"] == cid]
+                _require(len(selected) == 1)
+                labels = selected[0]["Config"]["Labels"]
+                _require(labels.get("com.docker.compose.service") == role
+                         and re.fullmatch(r"markina-gallery(?:-[a-z0-9-]+)?",
+                                          labels.get("com.docker.compose.project", "")))
+            ignored = set(changing_writers.values())
+        _require(set(peers) == set(self._plan["peers"])
+                 and all(peers[cid] == expected for cid, expected in self._plan["peers"].items() if cid not in ignored))
         for name, ident in self._plan["networks"].items():
             network = json.loads(self._docker(["network", "inspect", name]))
             _require(len(network) == 1 and network[0]["Name"] == name and network[0]["Id"] == ident)
@@ -302,6 +317,21 @@ class MaintenanceExecutor:
                 actual = self._run(["/usr/bin/curl", "--silent", "--show-error", "--max-time", "15",
                                     "--output", "/dev/null", "--write-out", "%{http_code}", origin + path])
                 _require(actual == str(code))
+
+    def _active_for_writers(self, writer_ids):
+        """Only the host drain adapter may use this scoped peer transition.
+
+        That adapter must revalidate every changing writer through HostObservation;
+        this is never a replacement approval for new containers or reverse().
+        """
+        files, journal = self._load()
+        _require(self.phase == "maintenance_verified")
+        item = self._collect(changing_writers=writer_ids)
+        _require(_binding(item) == journal["binding"])
+        self._verify(item, files["candidate.compose.json"],
+                     {**self._plan["files"], ROOT_TARGET: self._plan["models"]["candidate_sha256"]})
+        self._http(True)
+        return True
 
     def _replace(self, maintenance, approval, timeout_seconds):
         operation = "apply" if maintenance else "reverse"

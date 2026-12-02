@@ -131,3 +131,8 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 19.1 Implementar instalação privada imutável e journal B1 vinculados a SHA/fingerprint/modelos/bytes, com lock comum real e sem alterar provenance/bridge. Evidência: testes POSIX em root Linux conferiram publicação sem sobrescrita,0600/0700, links/hashes/lock ocupado ou substituído e erros sanitizados.
 - [x] 19.2 Implementar aplicação/reversão restrita ao Nginx comprovado, parada graciosa sem força, recriação exclusiva e verificação de configuração/HTTP/peers; persistir tentativas antes de comandos e recusar repetição incerta. Evidência: roundtrip por fronteiras Docker/HTTP sintéticas e teste de sintaxe Docker real isolado,45aprovações no recorte. CI final permanece19.3; operação remota não executada.
 - [ ] 19.3 Validar fronteiras e roundtrip em ambiente sintético isolado, revisar diff/segredos/OpenSpec e CI; manter instalação/operação no servidor sujeitas a autorização própria.
+
+## 20. Adapter de drenagem do host
+
+- [x] 20.1 Ligar observador/modelos instalados e manutenção autenticada aos coordenadores existentes, mantendo lock comum e journal separado de sinais antes de cada envio. Evidência:8cenários integrados próprios e rodada121passed com os componentes existentes antes de duas regressões finais; nenhuma chamada mutável no host.
+- [ ] 20.2 Validar conexão e recusas com fixtures integradas e CI; preservar gates de migration/publicação e aprovação operacional.

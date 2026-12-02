@@ -229,3 +229,19 @@ O executor SHALL comprovar configuração, redes, fontes e peers antes/depois da
 #### Scenario: Peer ou origem muda
 - **WHEN** um serviço vizinho, rede ou arquivo aprovado diverge durante a operação
 - **THEN** o executor recusa conclusão sem reparar, reiniciar ou sobrescrever recursos
+
+### Requirement: Adapter B1 persiste sinais sob manutenção e lock
+
+O adapter SHALL vincular planos/handlers/modelos/maintenance a fingerprint aprovado, adquirir o lock comum e reutilizar os coordenadores existentes. Cada sinal explícito SHALL ter tentativa durável anterior. Manutenção503 e observações de lifecycle MUST permanecer comprovadas; nova execução com journal existente MUST ser recusada. Sucesso MUST NOT autorizar migration/publicação.
+
+#### Scenario: Fonte de modelo muda antes da drenagem
+- **WHEN** um dos seis modelos privados não corresponde ao hash/plano aprovado
+- **THEN** o adapter recusa antes de sinalizar qualquer writer
+
+#### Scenario: Writer parado libera IP dinâmico
+- **WHEN** somente campos dinâmicos conhecidos mudam nos mesmos seis containers comprovados
+- **THEN** a drenagem continua pela prova de lifecycle sem ignorar alteração de configuração ou dos demais peers
+
+#### Scenario: Tentativa de sinal já registrada
+- **WHEN** uma execução anterior deixou journal de drenagem para o fingerprint
+- **THEN** o adapter preserva o estado e recusa nova execução sem reenviar sinais
