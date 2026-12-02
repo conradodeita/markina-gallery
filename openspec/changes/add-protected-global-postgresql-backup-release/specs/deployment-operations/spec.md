@@ -177,3 +177,19 @@ O preparador SHALL exigir hashes dos arquivos aprovados e substituir somente o i
 #### Scenario: Nginx atual usa binds somente leitura
 - **WHEN** a candidata é preparada a partir dos arquivos comprovados
 - **THEN** nenhum arquivo do host/container é alterado e aplicação permanece gate separado
+
+### Requirement: Modelo de manutenção Nginx preserva runtime aprovado
+
+O preparador B1 SHALL comprovar o modelo privado contra o runtime aprovado e alterar somente a origem do bind nginx.conf para caminho derivado do hash da candidata. Imagem, ambiente, políticas, redes, porta127.0.0.1:8080 e outros binds MUST permanecer iguais. Preparação MUST NOT instalar arquivos, recriar serviços ou declarar manutenção ativa. A guarda API/web MUST permanecer inalterada.
+
+#### Scenario: Modelo tenta mudar outro atributo
+- **WHEN** a resolução candidata muda imagem, ambiente, porta, rede ou outro bind
+- **THEN** o preparador recusa sem retornar um par aprovado
+
+#### Scenario: Proxy muda durante a preparação
+- **WHEN** o binding integral observado diverge antes ou depois da resolução
+- **THEN** o preparador recusa e não instala nem aplica o modelo
+
+#### Scenario: Par preparado para revisão
+- **WHEN** modelos, hashes, identidade e diferença exclusiva são comprovados
+- **THEN** o resultado mantém conteúdo privado e informa somente hashes e estado não aplicado

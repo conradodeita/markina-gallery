@@ -112,5 +112,11 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 
 - [x] 16.1 Implementar adapter Docker/SQL somente leitura e identidade/lifecycle/handlers vinculados a plano aprovado, sem sinal ou operação remota.
 - [x] 16.2 Preparar candidata de manutenção preservando hashes/configuração comprovados e binds somente leitura; sem aplicar/recarregar proxy.
-- [ ] 16.3 Validar contratos de contagens, identidades, drift, erros sanitizados e configuração Nginx com fixtures; integrar CI e registrar limites.
+- [x] 16.3 Validar contratos de contagens, identidades, drift, erros sanitizados e configuração Nginx com fixtures; integrar CI e registrar limites. Evidência: PR481/head3f1b16c4, CI46974780065 completed/success; merge7764f0d9. Sem operação de manutenção no servidor.
 - [ ] 16.4 Conectar manutenção ativa/reversão e observação ao executor operacional após plano de impacto/aprovação próprios; não considerar biblioteca isolada executor6.4 concluído.
+
+## 17. Modelo privado da manutenção Nginx — preparação local
+
+- [x] 17.1 Preparar par original/candidato em memória com modelos resolvidos e runtime comprovados, alterando somente a origem do bind nginx.conf; preservar originais e guardas API/web. Evidência:19cenários próprios e resolução Compose real em memória no host, com provenance autenticada e todos os bindings de containers inalterados; ver maintenance-window-plan.md/validation.md.
+- [ ] 17.2 Validar preservação/recusas e integração CI proporcionalmente ao recorte; registrar plano de aplicação/reversão e limites operacionais.
+- [ ] 17.3 Aplicar/reverter somente após inventário atualizado, CI/SHA exatos, instalação privada e aprovação operacional próprios; a preparação não autoriza recriação do Nginx.
