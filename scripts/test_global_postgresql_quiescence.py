@@ -190,3 +190,29 @@ def test_consumer_timeout_preserves_running_work_without_retrying_signals():
     assert h.signals == ["api", *sorted(WRITERS - {"api"})]
     assert len(set(error.value.receipt["signaled"])) == 6
     assert all(h.items[role]["running"] for role in WRITERS - {"api"})
+
+
+def test_callback_cannot_smuggle_secret_using_coordinator_exception_type():
+    h = Harness()
+
+    def signal(_cid):
+        raise QuiescenceError("synthetic-secret", ["untrusted-role"])
+
+    with pytest.raises(QuiescenceError) as error:
+        h.run(send_term=signal)
+    assert error.value.receipt == {
+        "status": "refused", "error_code": "quiescence_boundary_failed",
+        "signaled": ["api"], "migration_authorized": False,
+    }
+
+
+def test_interruption_preserves_attempted_signal_receipt_without_more_actions():
+    h = Harness()
+
+    def signal(_cid):
+        raise KeyboardInterrupt
+
+    with pytest.raises(QuiescenceError, match="interrupted") as error:
+        h.run(send_term=signal)
+    assert error.value.receipt["signaled"] == ["api"]
+    assert h.signals == []

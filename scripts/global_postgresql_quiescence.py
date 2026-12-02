@@ -33,6 +33,12 @@ def quiesce_writers(
     def refuse(code: str) -> None:
         raise QuiescenceError(code, signaled)
 
+    def boundary(function, *args):
+        try:
+            return function(*args)
+        except Exception:  # noqa: BLE001 - even callback exception types are untrusted
+            raise QuiescenceError("quiescence_boundary_failed", signaled) from None
+
     expected = deepcopy(expected)
     if (not isinstance(expected, dict) or set(expected) != WRITERS
             or type(timeout_seconds) is not int or not 0 < timeout_seconds <= 1800):
@@ -53,7 +59,7 @@ def quiesce_writers(
 
     def now() -> float:
         nonlocal last_time
-        value = monotonic()
+        value = boundary(monotonic)
         if (type(value) not in (int, float) or not math.isfinite(value)
                 or (last_time is not None and value < last_time)):
             refuse("quiescence_clock_invalid")
@@ -61,7 +67,7 @@ def quiesce_writers(
         return value
 
     def snapshot(initial=False) -> dict:
-        observed = deepcopy(observe())
+        observed = deepcopy(boundary(observe))
         if not isinstance(observed, dict) or set(observed) != WRITERS:
             refuse("quiescence_inventory_changed")
         for role, item in observed.items():
@@ -93,7 +99,7 @@ def quiesce_writers(
 
     try:
         first = snapshot(initial=True)
-        if verify_models(deepcopy(first)) is not True:
+        if boundary(verify_models, deepcopy(first)) is not True:
             refuse("quiescence_models_unverified")
         snapshot(initial=True)  # Recheck all preconditions after external validation.
         for phase in (("api",), tuple(sorted(WRITERS - {"api"}))):
@@ -104,7 +110,7 @@ def quiesce_writers(
                     refuse("quiescence_timeout")
                 # A lost signal acknowledgement is uncertain; never send twice.
                 signaled.append(role)
-                send_term(expected[role]["container_id"])
+                boundary(send_term, expected[role]["container_id"])
             while True:
                 current = snapshot()
                 if now() >= deadline:
@@ -114,8 +120,8 @@ def quiesce_writers(
                     break
                 if now() >= deadline:
                     refuse("quiescence_timeout")
-                sleep(min(1.0, max(0.0, deadline - now())))
-        sessions = other_client_sessions()
+                boundary(sleep, min(1.0, max(0.0, deadline - now())))
+        sessions = boundary(other_client_sessions)
         if type(sessions) is not int or sessions != 0:
             refuse("quiescence_sessions_remain_or_unverified")
         snapshot()
@@ -125,5 +131,7 @@ def quiesce_writers(
                 "migration_authorized": False}
     except QuiescenceError:
         raise
+    except (KeyboardInterrupt, SystemExit):
+        raise QuiescenceError("quiescence_interrupted", signaled) from None
     except Exception:  # noqa: BLE001 - private callback errors must not leave the boundary
         raise QuiescenceError("quiescence_boundary_failed", signaled) from None
