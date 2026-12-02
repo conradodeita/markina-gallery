@@ -9,6 +9,12 @@ A publicação do backup PostgreSQL global SHALL usar fluxo protegido e allowlis
 - **WHEN** o candidato inclui as migrations ou o target de worker do backup global
 - **THEN** o release API/web o recusa e somente o fluxo protegido específico pode avaliar sua publicação
 
+#### Scenario: Transição conjunta autorizada em 01/12/2026
+- **WHEN** o canal B1 prepara a candidata conjunta com hotfixes, carteira finita, bindings/Rclone e backup global
+- **THEN** SHALL aceitar somente paths explicitamente revisados na lista B1 e registrar os blobs do SHA final no manifesto
+- **AND** SHALL preservar o gate API/web convencional sem ampliação e recusar arquivos extras, CI/SHA/run ou fingerprint divergentes
+- **AND** preparação local/CI MUST NOT autorizar provisionamento, migrations operacionais, deploy, conversão da carteira real ou ativação de providers/rotinas
+
 ### Requirement: Código e artefatos de release pertencem ao mesmo SHA
 O fluxo específico SHALL exigir SHA completo alcançável em `main`, CI verde para esse SHA, diff dentro da allowlist exata e bundles imutáveis vinculados ao mesmo run; inventário e aprovação SHALL ser vinculados ao SHA e fingerprint correspondentes.
 
@@ -21,14 +27,14 @@ O fluxo específico SHALL exigir SHA completo alcançável em `main`, CI verde p
 - **THEN** o SHA-256 dos bytes canônicos gravados SHALL ser idêntico ao digest verificado, sem newline/BOM acrescentado pelo criador
 
 ### Requirement: Migrations do backup são explícitas e ordenadas
-O fluxo SHALL aplicar somente a cadeia aprovada `20261127_0127` → `20261128_0128` → `20261128_0129` → `20261130_0130` → `20261130_0131` → `20261130_0132`, com a imagem `migrate` do mesmo SHA, e confirmar a revisão `20261130_0132` antes de iniciar os binários compatíveis de `api`, `web` e `worker`.
+O fluxo SHALL aplicar somente a cadeia aprovada `20261127_0127` → `20261128_0128` → `20261128_0129` → `20261130_0130` → `20261130_0131` → `20261130_0132` → `20261201_0133`, com a imagem `migrate` do mesmo SHA, e confirmar a revisão `20261201_0133` antes de iniciar os binários compatíveis de `api`, `web` e `worker`.
 
 #### Scenario: Migração compatível
-- **WHEN** o preflight confirma a revisão inicial exata, backup validado e aprovação do inventário, e as seis migrations concluem na ordem
+- **WHEN** o preflight confirma a revisão inicial exata, backup validado e aprovação do inventário, e as sete migrations concluem na ordem
 - **THEN** o fluxo verifica a revisão final antes de iniciar somente os serviços incluídos no bundle aprovado
 
 #### Scenario: Revisão inicial, migration ou revisão final diverge
-- **WHEN** o schema não corresponde ao ponto de partida, uma migration falha ou a revisão final não é `20261130_0132`
+- **WHEN** o schema não corresponde ao ponto de partida, uma migration falha ou a revisão final não é `20261201_0133`
 - **THEN** o fluxo interrompe a publicação, preserva dados e evidências e não inicia binários incompatíveis
 
 ### Requirement: Rollback de código preserva o schema expandido

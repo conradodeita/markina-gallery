@@ -6,6 +6,8 @@ O fluxo vigente de produção é API/web-only e recusa migrations, alterações 
 
 ## What Changes
 
+Atualização autorizada em 01/12/2026: implementar localmente a transição coordenada da candidata conjunta pelo canal B1, incluindo os hotfixes, carteira finita e bindings/Rclone da main fb404f89, com lista exata de paths e manifesto de blobs do SHA final. Substitui somente a vedação de pacote misto para esta transição; o gate API/web convencional permanece intacto. Cadeia explícita candidata 0127–0133. Implementação local e CI autorizadas; sem autorização de provisionamento, migration, deploy ou ativação.
+
 - Propor uma unidade de release protegida, vinculada a SHA/CI/inventário, para publicar a capacidade de backup global sem ampliar o release API/web existente.
 - Definir a ordem explícita das migrations `20261127_0127` → `20261128_0128` → `20261128_0129`, das imagens imutáveis e do target `backup-worker`, incluindo compatibilidade e recuperação sem downgrade inseguro.
 - Manter a rotina de backup inativa até que os gates próprios de destino, custódia, capacidade e ensaio estejam satisfeitos; separar publicação de código de ativação operacional.

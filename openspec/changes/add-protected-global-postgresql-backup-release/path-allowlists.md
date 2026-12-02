@@ -9,7 +9,7 @@ Revisão de 29/11/2026. Este artefato fixa paths por referência e SHA de origem
 | W1: #458 Stitch | `origin/codex/stitch-photographer-overview` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `56488485a4ccf8f8d24eed50ce934a7fab147fc4` | 113 |
 | W1: #460 Termos | `origin/codex/terms-before-upload-guidance` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `4d9f410469b36d025c65f4dc7483718078e9fbb0` | 14 |
 | W1: carteira finita do proprietário | `origin/codex/owner-finite-credits` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `a0582467ab7ab150344fc80d2823dc64fec3ec1a` | 19 |
-| B1: #443 backup global | `main integrada + controles B1` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `cf8f9d88a8d2750ce1471b0c3507d78cc5960b51` | 104 |
+| B1: #443 backup global | `main coordenada + controles B1` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `fb404f891499a7689b61c1b2b26364e82c5407a8` | 216 |
 
 `origin/main` foi consultada remotamente em 29/11/2026 e respondeu `ad2e7ec171657862b6293be5260c912c47a5c815`. Os três insumos W1 usam essa mesma base; B1 #443 usa a merge-base anterior `f3a7f04f8b5f992ddc57d25027788326f3bcf89b`. As referências remotas foram revalidadas com `git ls-remote`. Os PRs #443, #458 e #460 estavam Draft na consulta pública de 29/11; os checks de CI não foram consultados nesta revisão. A ref da carteira finita foi observada localmente/remotamente, mas nenhum PR correspondente foi confirmado nesta revisão.
 
@@ -169,7 +169,7 @@ União deduplicada de #458, #460 e carteira finita: 141 paths. Excluem-se os doi
 
 ## B1 — backup global
 
-Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta change; base ad2e7ec1. O manifesto final fixa os blobs do commit candidato e não estes paths locais. As referências W1 e snapshots operacionais anteriores permanecem históricos, sem serem fontes de runtime atual. Nenhum hunk do hotfix upload foi portado.
+Transição coordenada autorizada em 01/12/2026. Fonte de produto: main fb404f891499a7689b61c1b2b26364e82c5407a8, CI 46783570600 success; o novo SHA de contrato deverá receber CI própria. Base preservada ad2e7ec171657862b6293be5260c912c47a5c815. Inclui hotfixes, carteira finita, arquivo frio e controles B1; não amplia o gate API/web. Blobs do candidato final são fixados pelo manifesto existente; esta lista não é autorização operacional. Referências W1 e snapshots anteriores abaixo são históricos.
 
 - `.github/workflows/ci.yml`
 - `.github/workflows/global-postgresql-backup-release.yml`
@@ -189,8 +189,22 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `backend/app/global_postgresql_tenant_recovery_run.py`
 - `backend/app/homolog_cleanup.py`
 - `backend/app/main.py`
+- `backend/app/media.py`
+- `backend/app/media_archive_billing.py`
+- `backend/app/media_archive_executor.py`
+- `backend/app/media_archive_manifest.py`
+- `backend/app/media_archive_provider_bindings.py`
+- `backend/app/media_archive_scheduler.py`
+- `backend/app/media_archive_worker.py`
+- `backend/app/mercadopago_credit_purchases.py`
+- `backend/app/owner_wallet_conversion.py`
 - `backend/app/ownership_schema.py`
+- `backend/app/payment_availability.py`
+- `backend/app/photographer_credits.py`
+- `backend/app/photographer_onboarding.py`
 - `backend/app/platform_console.py`
+- `backend/app/preview_adjustment/worker.py`
+- `backend/app/rclone_media_archive_storage.py`
 - `backend/app/worker.py`
 - `backend/backup-tools.lock`
 - `backend/licenses/backup-tools/rclone-COPYING`
@@ -201,6 +215,10 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `backend/migrations/versions/20261130_0130_global_postgresql_backup_workflow_link.py`
 - `backend/migrations/versions/20261130_0131_global_postgresql_backup_restore_receipt.py`
 - `backend/migrations/versions/20261130_0132_global_postgresql_selective_binding.py`
+- `backend/migrations/versions/20261201_0133_media_archive_provider_binding.py`
+- `backend/tests/fixtures/media_archive_rclone_sidecar/duplicate_key.json`
+- `backend/tests/fixtures/media_archive_rclone_sidecar/truncated.json`
+- `backend/tests/fixtures/media_archive_rclone_sidecar/valid_v1.json`
 - `backend/tests/test_backup_tools_packaging.py`
 - `backend/tests/test_global_postgresql_backup.py`
 - `backend/tests/test_global_postgresql_backup_callback.py`
@@ -213,20 +231,57 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `backend/tests/test_global_postgresql_tenant_recovery.py`
 - `backend/tests/test_global_postgresql_tenant_recovery_inventory.py`
 - `backend/tests/test_global_postgresql_tenant_recovery_run.py`
+- `backend/tests/test_google_drive_media_archive_storage.py`
 - `backend/tests/test_homolog_cleanup.py`
+- `backend/tests/test_homolog_cleanup_retained_history_postgres.py`
+- `backend/tests/test_media_archive_billing.py`
+- `backend/tests/test_media_archive_catalog.py`
 - `backend/tests/test_media_archive_dispatcher.py`
+- `backend/tests/test_media_archive_executor.py`
+- `backend/tests/test_media_archive_provider_binding_migration.py`
+- `backend/tests/test_media_archive_provider_bindings.py`
+- `backend/tests/test_media_archive_rclone_binding_contract.py`
+- `backend/tests/test_media_archive_rclone_sidecar_contract.py`
+- `backend/tests/test_media_archive_scheduler.py`
+- `backend/tests/test_media_archive_worker.py`
+- `backend/tests/test_mercadopago_credit_purchases.py`
+- `backend/tests/test_owner_wallet_conversion.py`
+- `backend/tests/test_payment_filter_methods.py`
+- `backend/tests/test_payment_status_visual_groups.py`
+- `backend/tests/test_photographer_credits.py`
 - `backend/tests/test_platform_console.py`
+- `backend/tests/test_preview_adjustment_worker_shutdown.py`
+- `backend/tests/test_rclone_media_archive_storage.py`
+- `backend/tests/test_tenant_commerce.py`
+- `backend/tests/test_tenant_domain.py`
+- `backend/tests/test_tenant_media_deletion.py`
+- `backend/tests/test_tenant_media_deletion_migration.py`
+- `backend/tests/test_tenant_media_jobs.py`
 - `backend/tests/test_tenant_migration.py`
 - `backend/tests/test_tenant_owner_reset.py`
 - `backend/tests/test_tenant_ownership_schema.py`
 - `backend/tests/test_tenant_photographer_migration.py`
+- `backend/tests/test_upload_media_transaction.py`
 - `backend/tests/test_worker_global_backup_schedule.py`
 - `backend/tests/test_worker_global_backup_schedule_runtime.py`
 - `docker/docker-compose.yml`
 - `docs/RELEASE-DEPENDENCIES.md`
+- `frontend/app/admin/credits/credit-shortfall-notice.tsx`
+- `frontend/app/admin/credits/credit-upload-status.test.tsx`
+- `frontend/app/admin/credits/credit-upload-status.tsx`
+- `frontend/app/admin/credits/page.test.tsx`
+- `frontend/app/admin/credits/page.tsx`
+- `frontend/app/admin/galleries/folder-upload-progress.tsx`
+- `frontend/app/admin/galleries/gallery-editor.test.tsx`
+- `frontend/app/admin/galleries/sources/[sourceId]/edit/gallery-editor.tsx`
+- `frontend/app/admin/page.test.tsx`
+- `frontend/app/admin/page.tsx`
+- `frontend/app/admin/payments/page.tsx`
+- `frontend/app/admin/payments/redesign.test.tsx`
 - `frontend/app/admin/platform/page.test.tsx`
 - `frontend/app/admin/platform/page.tsx`
 - `frontend/app/admin/platform/platform-console.module.css`
+- `frontend/app/library/mercadopago-product.test.tsx`
 - `openspec/changes/add-open-source-global-postgresql-backup/.openspec.yaml`
 - `openspec/changes/add-open-source-global-postgresql-backup/capacity-inventory-plan.md`
 - `openspec/changes/add-open-source-global-postgresql-backup/design.md`
@@ -241,20 +296,74 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `openspec/changes/add-open-source-global-postgresql-backup/tasks.md`
 - `openspec/changes/add-open-source-global-postgresql-backup/validation-results.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/.openspec.yaml`
+- `openspec/changes/add-protected-global-postgresql-backup-release/candidate-path-reconciliation-20261201.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/compose-model-validation.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/design.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/host-model-proof-20261201.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/model-adoption-local-validation.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/path-allowlists.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/proposal.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/provisioning-and-scope-review-20261201.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/release-reconciliation-queue.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/specs/deployment-operations/spec.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/tasks.md`
 - `openspec/changes/add-protected-global-postgresql-backup-release/validation.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/writer-model-reconciliation-20261201.md`
+- `openspec/changes/add-protected-global-postgresql-backup-release/writer-runtime-inventory-20261201.md`
+- `openspec/changes/fix-production-sales-financial-filters/.openspec.yaml`
+- `openspec/changes/fix-production-sales-financial-filters/design.md`
+- `openspec/changes/fix-production-sales-financial-filters/proposal.md`
+- `openspec/changes/fix-production-sales-financial-filters/specs/gallery-sales/payment-operations-dashboard/spec.md`
+- `openspec/changes/fix-production-sales-financial-filters/tasks.md`
+- `openspec/changes/fix-production-sales-financial-filters/validation.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/.openspec.yaml`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/design.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/proposal.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/specs/billing/photographer-credit-wallet/spec.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/specs/deployment-operations/spec.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/specs/media-storage/protected-previews/spec.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/tasks.md`
+- `openspec/changes/fix-production-upload-worker-and-owner-feedback/validation.md`
+- `openspec/changes/integrate-rclone-media-archive-storage/.openspec.yaml`
+- `openspec/changes/integrate-rclone-media-archive-storage/design.md`
+- `openspec/changes/integrate-rclone-media-archive-storage/proposal.md`
+- `openspec/changes/integrate-rclone-media-archive-storage/specs/media-storage/gallery-media-archive/spec.md`
+- `openspec/changes/integrate-rclone-media-archive-storage/specs/media-storage/rclone-media-archive-storage/spec.md`
+- `openspec/changes/integrate-rclone-media-archive-storage/tasks.md`
+- `openspec/changes/integrate-rclone-media-archive-storage/validation.md`
+- `openspec/changes/prove-open-source-backup-and-recovery/design.md`
+- `openspec/changes/prove-open-source-backup-and-recovery/local-integrated-validation.md`
+- `openspec/changes/prove-open-source-backup-and-recovery/local-integration-plan.md`
+- `openspec/changes/prove-open-source-backup-and-recovery/operational-inventory-20261201.md`
+- `openspec/changes/prove-open-source-backup-and-recovery/specs/media-storage/open-source-backup-recovery-proof/spec.md`
+- `openspec/changes/prove-open-source-backup-and-recovery/tasks.md`
+- `openspec/changes/reconcile-production-hotfixes-into-saas/.openspec.yaml`
+- `openspec/changes/reconcile-production-hotfixes-into-saas/design.md`
+- `openspec/changes/reconcile-production-hotfixes-into-saas/proposal.md`
+- `openspec/changes/reconcile-production-hotfixes-into-saas/specs/hotfix-reconciliation/spec.md`
+- `openspec/changes/reconcile-production-hotfixes-into-saas/tasks.md`
+- `openspec/changes/reconcile-production-hotfixes-into-saas/validation.md`
+- `openspec/changes/use-finite-owner-credits/conversion-preflight.md`
+- `openspec/changes/use-finite-owner-credits/design.md`
+- `openspec/changes/use-finite-owner-credits/inventory.md`
+- `openspec/changes/use-finite-owner-credits/proposal.md`
+- `openspec/changes/use-finite-owner-credits/specs/billing/photographer-credit-wallet/spec.md`
+- `openspec/changes/use-finite-owner-credits/specs/media-storage/media-archive/spec.md`
+- `openspec/changes/use-finite-owner-credits/tasks.md`
 - `scripts/dependency_release.py`
+- `scripts/deploy-prod-app-services.sh`
 - `scripts/global_postgresql_backup_release.py`
+- `scripts/global_postgresql_backup_runtime.py`
 - `scripts/install-prod-app-compose-bridge.sh`
 - `scripts/inventory-dependency-runtimes.py`
+- `scripts/production-preflight-ssh-wrapper.sh`
+- `scripts/production_app_compose_bridge.py`
 - `scripts/production_app_preflight_support.py`
 - `scripts/prove_global_postgresql_backup.py`
 - `scripts/prove_global_postgresql_backup_retention.py`
 - `scripts/prove_global_postgresql_tenant_recovery.py`
+- `scripts/prove_integrated_backup_media.py`
+- `scripts/prove_rclone_media_archive_local_copy.py`
 - `scripts/reset_homolog_owner.py`
 - `scripts/restore_global_postgresql_backup.py`
 - `scripts/run-selective-postgresql-handoff.sh`
@@ -265,7 +374,9 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `scripts/send_selective_postgresql_receipt.py`
 - `scripts/smoke_backup_worker_tools.sh`
 - `scripts/test_dependency_release.py`
+- `scripts/test_global_postgresql_backup_adoption.py`
 - `scripts/test_global_postgresql_backup_release.py`
+- `scripts/test_global_postgresql_backup_runtime.py`
 - `scripts/test_production_app_preflight_support.py`
 - `scripts/test_production_app_preflight_support_workflow.py`
 - `scripts/test_production_release_workflow_policy.py`
@@ -275,16 +386,7 @@ Reconciliado em 01/12/2026: fonte integrada cf8f9d88 mais os controles B1 desta 
 - `scripts/test_selective_postgresql_handoff.py`
 - `scripts/test_selective_postgresql_host.py`
 - `scripts/test_selective_postgresql_isolator.py`
-
-- `scripts/global_postgresql_backup_runtime.py`
-- `scripts/test_global_postgresql_backup_runtime.py`
-- `scripts/production_app_compose_bridge.py`
-- `scripts/deploy-prod-app-services.sh`
-- `backend/app/preview_adjustment/worker.py`
-- `backend/tests/test_preview_adjustment_worker_shutdown.py`
-- `openspec/changes/add-protected-global-postgresql-backup-release/writer-runtime-inventory-20261201.md`
-
-- `scripts/production-preflight-ssh-wrapper.sh`
+- `scripts/test_upload_lock_postgres.py`
 
 ## Paths compartilhados resolvidos
 
