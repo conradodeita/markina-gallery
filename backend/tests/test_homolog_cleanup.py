@@ -162,6 +162,15 @@ def test_execute_blocks_retained_history_before_media_or_deletes(monkeypatch):
     db.commit.assert_not_called()
 
 
+def test_provider_bindings_and_credential_references_block_cleanup_as_retained_history():
+    from app.homolog_cleanup import SAAS_RETAINED_HISTORY_TABLES
+
+    for table in ("media_archive_provider_binding", "media_archive_provider_credential_ref"):
+        assert table in SAAS_RETAINED_HISTORY_TABLES
+        assert table in PRESERVED_TABLES
+        assert table not in OPERATIONAL_TABLES
+
+
 def test_execute_blocks_credit_wallet_history_before_media_or_deletes(monkeypatch):
     from types import SimpleNamespace
 

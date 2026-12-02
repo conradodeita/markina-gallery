@@ -61,6 +61,7 @@ SAAS_RETAINED_HISTORY_TABLES = frozenset({
     "facial_search_consent_proof",
     "media_archive_cycle", "media_archive_event", "media_archive_notice",
     "media_archive_object", "media_archive_operation",
+    "media_archive_provider_binding", "media_archive_provider_credential_ref",
     "media_archive_recovery_credit_allocation_event", "media_archive_recovery_credit_reservation",
     "media_archive_recovery_request", "media_archive_space_reservation",
     "tenant_closure_identity_verification", "tenant_closure_media_deletion_batch",

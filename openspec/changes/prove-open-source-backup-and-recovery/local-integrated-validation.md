@@ -44,6 +44,12 @@ Comando do runner: imagem de ferramentas `sha256:af0d0d6e2d8f69ebeac03dc9c7c352c
 
 ## Limites e próxima etapa
 
+### Correção da CI da PR 473 — 01/12/2026
+
+Run `46774852006`, SHA `ace7b1aa`, falhou em inventários/fixtures após a adição das tabelas. Os gates homolog-inventory-policy/gemma-runtime apenas propagaram a falha backend; não houve runtime Gemma executado. Corrigido: bindings e referências entram no conjunto compartilhado de histórico preservado, usado também pelo reset; catálogo SQLite cria suas duas dependências; teste do head espera 0133; teste histórico 0122 insere ciclo/objeto por tabelas refletidas, sem levar colunas atuais a um schema antigo ou alterar a revisão testada.
+
+Validação focada: **54 passed, 25 skipped** no grupo local sem URL PostgreSQL (limpeza/reset/catálogo/monitor); **5 passed** em PostgreSQL para migration histórica, upgrades/downgrades de carteira e bloqueios de histórico; **1 passed** no novo cenário PostgreSQL de binding preservado, com bloqueio de inserção concorrente até rollback e ausência de acesso à mídia; **31 passed, 2 skipped** em reset/migrations de tenant com PostgreSQL exclusivo (237,55 s). Os dois skips são limites do host/fixtures, sem declarar aprovação Linux. Ruff e OpenSpec estrito passaram. Nenhum código de transporte, carteira ou frontend mudou nesta correção; os resultados integrados anteriores continuam válidos. A CI do novo SHA permanece necessária.
+
 Marcos locais 1 e 2 implementados e demonstrados, sujeitos à revisão/CI da candidata conjunta. O fluxo HTTP foi exercitado sem navegador; não é prova visual, carga de JPEG pelo navegador nem reprodução de lotes de produção. A fixture usa bytes artificiais, sem fotos ou dados reais. A chave sintética fica separada do repositório Restic; recuperação/custódia off-host real não foi demonstrada por este ensaio.
 
 Marco 3 permanece aberto: revisão da candidata, nova allowlist/recibo B1 para o SHA final, reconciliação com runtime/hotfixes efetivos, inventário/drenagem/adopção dos modelos, custódia independente, conta/raiz/OAuth e credenciais antigas Drive, ativação autorizada, migrations/deploy e conversão real da carteira. Nenhum desses gates foi marcado concluído por prova local. Nenhuma produção, segredo, .env, domínio ou recurso de outro projeto foi alterado. Changes de origem não estão integralmente encerradas nem arquivadas; suas pendências operacionais continuam explícitas.

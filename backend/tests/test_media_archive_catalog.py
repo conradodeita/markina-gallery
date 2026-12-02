@@ -51,6 +51,8 @@ def _engine_with_catalog_schema():
     catalog_tables = [
         Base.metadata.tables[name]
         for name in (
+            "media_archive_provider_binding",
+            "media_archive_provider_credential_ref",
             "media_archive_cycle",
             "media_archive_operation",
             "media_archive_object",
