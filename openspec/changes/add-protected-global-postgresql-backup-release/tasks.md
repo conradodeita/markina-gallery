@@ -2,7 +2,7 @@
 
 - [x] 12.1 Reconciliar lista exata B1 com a candidata conjunta, preservando base e gate API/web, sem dispatch ou escrita no servidor. Lista de 216 paths explícitos, base ad2e7ec1 mantida, diff completo sem paths externos; decisão substitutiva registrada em proposal/design/specs.
 - [x] 12.2 Validar aceitação dos paths aprovados e recusa de arquivo extra/blob adulterado no contrato de manifesto; executar testes dirigidos, OpenSpec, Ruff e revisão de segredos. Módulo de release: 88 passed; gates API/web e workflow inalterados. Evidência em validation.md.
-- [ ] 12.3 Publicar a candidata de contrato em PR e comprovar CI do SHA final; merge e operação continuam sujeitos a aprovações próprias.
+- [x] 12.3 Publicar a candidata de contrato em PR e comprovar CI do SHA final; merge e operação continuam sujeitos a aprovações próprias. PR 474, head f8b21c1e, CI 46788543950 success; merge autorizado autonomamente pelo proprietário em 9e687ef2f518d5ab86274cf7f57a96adf08b1362, CI main 46791816012 success. Operação continua dependente dos gates de 6.4.
 
 ## 1. Revisão de arquitetura e escopo (histórico)
 
@@ -88,3 +88,9 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 11.2 Preparar/resolver/conferir propostas dos quatro consumers somente em memória com Compose config, sem instalação/mutação e com revalidação do runtime após resolução. Evidência: host-model-proof-20261201.md; quatro propostas verified/review_required/not_performed, runtime estável.
   - Primeira prova com main e7ff07f3 recusou MemorySwap; implementar/testar representação exata memswap_limit e repetir a prova sem alterações no host, distinguindo código local da main aprovada.
 - [x] 11.3 Registrar somente resultados sanitizados, fingerprints e limites; manter bloqueios/instalação/drenagem de 6.4 separados e revisar OpenSpec/segredos. Evidência: host-model-proof-20261201.md; CI run 46759750144 aprovado no SHA 5ffc8ea3fa345d22eaa6578dadad1333fbb24105. PR #472 pronta para revisão; sem instalação de modelos ou autorização de merge/deploy nesta etapa.
+
+## 13. Instalador privado dos modelos B1
+
+- [x] 13.1 Implementar instalação imutável dos quatro modelos com reutilização dos validadores, binding/lock/revalidação, staging privado e publicação sem sobrescrita; sem operação remota.
+- [ ] 13.2 Validar preservação, permissões POSIX, recusas de links/drift/destino existente e saída sanitizada com fixtures; revisar diff e OpenSpec, CI do SHA final antes de integração.
+- [ ] 13.3 Somente após revisão operacional, provisionar raiz e instalar modelos no host por canal protegido; confirmar recibo e runtime intacto. Esta task não é autorizada pelo aceite local/CI.
