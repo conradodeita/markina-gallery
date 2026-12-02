@@ -33,3 +33,5 @@ A change está em implementação local aprovada, incluindo o executor fixo e a 
 Correção operacional de 02/12/2026: permitir o bootstrap isolado já previsto sem UUID de ledger quando o SaaS ainda não foi publicado. Preservar o callback obrigatório no caminho vinculado ao Console e todos os gates existentes; sem alteração de engine, alvo, schema, infraestrutura ou autorização de promoção.
 
 Ajuste operacional de 02/12/2026: solicitar IDs Docker completos na descoberta do alvo isolado, preservando a validação e cleanup estritos. A correção permite reconhecer o próprio container criado pelo helper; não altera formato/engine do backup e reutiliza o snapshot verificado.
+
+Na mesma correção, compatibilizar o timestamp RFC3339Nano com o Python 3.10 do host, mantendo a precisão de microssegundos já utilizada pela engine moderna. O snapshot e sua verificação anterior continuam válidos; o ensaio de restore utilizará o helper/engine pinados do novo SHA aprovado.

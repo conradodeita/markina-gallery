@@ -756,6 +756,13 @@ def _parse_restic_snapshots(stdout: str) -> list[_ResticSnapshot]:
             normalized_timestamp = (
                 f"{timestamp[:-1]}+00:00" if timestamp.endswith("Z") else timestamp
             )
+            fractional = re.fullmatch(
+                r"(.+T\d{2}:\d{2}:\d{2})\.(\d+)([+-]\d{2}:\d{2})", normalized_timestamp,
+            )
+            if fractional is not None:
+                # Go emits RFC3339Nano; Python 3.10 accepts only 3 or 6 fractional digits.
+                micros = fractional.group(2)[:6].ljust(6, "0")
+                normalized_timestamp = f"{fractional.group(1)}.{micros}{fractional.group(3)}"
             created_at = datetime.fromisoformat(normalized_timestamp)
         except ValueError:
             raise GlobalPostgreSQLBackupError("retention_inventory_invalid") from None

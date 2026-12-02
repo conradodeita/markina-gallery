@@ -210,6 +210,31 @@ def test_child_environment_preserves_platform_paths_but_omits_credentials(
     assert "RESTIC_PASSWORD" not in child_environment
 
 
+@pytest.mark.parametrize("fraction,microsecond", [
+    ("1", 100000), ("123", 123000), ("123456", 123456), ("123456789", 123456),
+])
+@pytest.mark.parametrize("zone,utc_hour", [("Z", 8), ("-03:00", 11)])
+def test_restic_timestamp_matches_microsecond_precision_on_python310(
+    fraction: str, microsecond: int, zone: str, utc_hour: int,
+) -> None:
+    class Python310DateTime:
+        @staticmethod
+        def fromisoformat(value: str) -> datetime:
+            # Observed on Python 3.10.12: fractions must have 3 or 6 digits.
+            match = backup.re.search(r"\.(\d+)(?=[+-]\d{2}:\d{2}$)", value)
+            if match and len(match.group(1)) not in (3, 6):
+                raise ValueError("Python3.10 fractional precision")
+            return datetime.fromisoformat(value)
+
+    payload = json.dumps([{
+        "id": "a" * 64, "time": f"2026-12-02T08:33:39.{fraction}{zone}",
+        "tags": ["global-postgresql"],
+    }])
+    with patch.object(backup, "datetime", Python310DateTime):
+        snapshots = backup._parse_restic_snapshots(payload)
+    assert snapshots[0].created_at == datetime(2026, 12, 2, utc_hour, 33, 39, microsecond, tzinfo=UTC)
+
+
 def test_validates_exact_pinned_tool_versions() -> None:
     config = backup.GlobalPostgreSQLBackupConfig(
         repository="rclone:local:synthetic-global-backup",

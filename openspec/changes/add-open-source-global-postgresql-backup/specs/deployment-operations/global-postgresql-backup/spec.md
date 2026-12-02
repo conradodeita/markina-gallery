@@ -369,3 +369,11 @@ A descoberta dos containers temporários SHALL solicitar IDs completos de64hex �
 #### Scenario: CLI Docker usa abreviação por padrão
 - **WHEN** a operação descobre o alvo que acabou de criar ou deseja limpar
 - **THEN** a consulta solicita ID completo e a validação usa os64hex, sem relaxar para prefixos
+
+### Requirement: Timestamp Restic compatível com runtime de recuperação
+
+O parser de snapshots SHALL aceitar timestamps RFC3339Nano emitidos pelo Restic no Python3.10 do host, normalizando frações dos segundos para a precisão de microssegundos do datetime. A conversão SHALL preservar o instante UTC nessa precisão e MUST rejeitar data inválida ou ausência de timezone.
+
+#### Scenario: Snapshot emitido com fração nanosegundo
+- **WHEN** o Restic retorna uma fração de1a9dígitos e timezone explícito
+- **THEN** o host interpreta o snapshot na mesma precisão de microssegundos da engine moderna, sem recusar uma cópia válida por diferença de runtime
