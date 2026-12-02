@@ -16,6 +16,7 @@ def fixture():
                            "Env": ["PRIVATE=synthetic-secret"]},
                 "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}, "Mounts": [],
                 "NetworkSettings": {"Networks": {"internal": {"Aliases": [role],
+                                                              "NetworkID": "f" * 64,
                                                               "IPAddress": "172.20.0.5"}}},
                 "State": {"Running": True, "Status": "running", "Paused": False,
                           "Restarting": False, "Health": {"Status": "healthy"},
@@ -249,3 +250,11 @@ def test_methods_require_preflight_and_cannot_leak_raw_plan():
     with pytest.raises(host.ObservationError, match="^b1_database_observation_failed$"):
         observer.database_counts()
     assert "synthetic-secret" not in repr(observer)
+
+
+def test_endpoint_cannot_claim_approved_name_with_different_network_id():
+    observer, items, _, _ = fixture()
+    observer.preflight()
+    items["worker"]["NetworkSettings"]["Networks"]["internal"]["NetworkID"] = "d" * 64
+    with pytest.raises(host.ObservationError):
+        observer.observe()

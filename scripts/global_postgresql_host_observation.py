@@ -142,8 +142,14 @@ class HostObservation:
                     or observed[0].get("Name") != name or observed[0].get("Id") != ident):
                 raise ObservationError("b1_network_identity_changed")
         for item in selected.values():
-            if not set(item["NetworkSettings"]["Networks"]).issubset(self._networks):
+            endpoints = item["NetworkSettings"]["Networks"]
+            if not set(endpoints).issubset(self._networks):
                 raise ObservationError("b1_network_unapproved")
+            for name, endpoint in endpoints.items():
+                ident = endpoint.get("NetworkID")
+                if (ident != self._networks[name]
+                        and (item["State"]["Running"] or ident != "")):
+                    raise ObservationError("b1_container_network_identity_changed")
         return selected
 
     @staticmethod
