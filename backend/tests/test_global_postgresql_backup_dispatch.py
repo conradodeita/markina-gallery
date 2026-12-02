@@ -364,7 +364,7 @@ def test_worker_persists_sanitized_dispatch_outcome_without_retry(
     assert calls == [operation_id]
 
 
-def test_workflow_requires_operation_id_only_for_restore():
+def test_workflow_keeps_linked_restore_validation_and_allows_independent_bootstrap():
     workflow = (
         Path(__file__).resolve().parents[2]
         / ".github/workflows/production-app-compose-bridge-install.yml"
@@ -372,8 +372,10 @@ def test_workflow_requires_operation_id_only_for_restore():
 
     assert "operation_id:" in workflow
     assert "OPERATION_ID: ${{ inputs.operation_id }}" in workflow
-    assert '[[ "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-' in workflow
+    assert '[[ -z "$OPERATION_ID" || "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-' in workflow
     assert '[[ -z "$OPERATION_ID" ]]' in workflow
+    callback = workflow.split("      - name: Informar o resultado ao Console após a limpeza", 1)[1]
+    assert "inputs.operation == 'global-postgresql-restore' && inputs.operation_id != ''" in callback
 
 
 def test_workflow_link_migration_locks_before_guard_and_preserves_persisted_link():
