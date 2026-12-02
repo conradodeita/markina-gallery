@@ -105,5 +105,12 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 15. Transição inicial do ajuste legado
 
 - [x] 15.1 Implementar fluxo local separado, reaproveitando pré-condição de ociosidade e exigindo imagem legada exata, rechecagem, um único SIGINT e exit130, sem força/restart/migration.
-- [ ] 15.2 Validar fila ativa, transações, drift, timeout, reaparecimento de trabalho, retorno inesperado e erros sanitizados; CI final e revisão antes da integração.
+- [x] 15.2 Validar fila ativa, transações, drift, timeout, reaparecimento de trabalho, retorno inesperado e erros sanitizados; CI final e revisão antes da integração.
 - [ ] 15.3 Completar manutenção e adapters de observação/sessões vinculados ao host, apresentar janela e impacto antes de operar. Nenhuma execução remota autorizada por esse contrato local.
+
+## 16. Observação real e candidata privada de manutenção
+
+- [x] 16.1 Implementar adapter Docker/SQL somente leitura e identidade/lifecycle/handlers vinculados a plano aprovado, sem sinal ou operação remota.
+- [x] 16.2 Preparar candidata de manutenção preservando hashes/configuração comprovados e binds somente leitura; sem aplicar/recarregar proxy.
+- [ ] 16.3 Validar contratos de contagens, identidades, drift, erros sanitizados e configuração Nginx com fixtures; integrar CI e registrar limites.
+- [ ] 16.4 Conectar manutenção ativa/reversão e observação ao executor operacional após plano de impacto/aprovação próprios; não considerar biblioteca isolada executor6.4 concluído.
