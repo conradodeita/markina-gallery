@@ -4,10 +4,13 @@ import os
 import stat
 import sys
 from copy import deepcopy
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from scripts import global_postgresql_maintenance_executor as maintenance_module
+from scripts import global_postgresql_publication_executor as publication_module
 from scripts import production_app_compose_bridge as bridge
 from scripts.global_postgresql_host_drain import HostDrain
 from scripts.global_postgresql_host_observation import HostObservation
@@ -46,6 +49,10 @@ def sources():
     # NetworkIDs enter the binding. Recreate the proof from the completed
     # synthetic snapshot, never mutate a verified binding to make it match.
     for role, item in snapshots.items():
+        dsn = "postgresql+psycopg://synthetic:synthetic%24value@db:5432/pyp_fixture"
+        item["Config"]["Env"] = ["DATABASE_URL=" + dsn if value.startswith("DATABASE_URL=") else value
+                                  for value in item["Config"]["Env"]]
+        originals[role]["document"]["services"][role]["environment"]["DATABASE_URL"] = dsn
         originals[role]["item"] = item
         expected[role] = {**bridge.adoption_runtime_binding({role: item})[role], "project": expected[role]["project"]}
     models = prepare_publication_models(receipt, images, originals, expected)
@@ -85,34 +92,72 @@ def test_program_refuses_incomplete_or_enabled_context(kind):
         program(values, **({"restore_evidence_digest": ""} if kind == "evidence_missing" else {}))
 
 
-@pytest.mark.skipif(sys.platform != "linux" or os.geteuid() != 0, reason="root Linux staging")
-def test_stage_publishes_private_program_once_and_never_changes_services(host, monkeypatch):
+@pytest.fixture
+def staged_publication(host, monkeypatch):
+    if sys.platform != "linux" or os.geteuid() != 0:
+        pytest.skip("root Linux staging")
     values = sources()
     receipt, images, _models, snapshots, facials = values
     peers = {**snapshots, **facials}
+    db = deepcopy(snapshots["worker"]); db["Id"] = "9" * 64
+    db["Name"] = "/markina-gallery-db-1"
+    db["Config"]["Labels"]["com.docker.compose.service"] = "db"
+    db["Config"]["Env"] = ["POSTGRES_DB=pyp_fixture", "POSTGRES_USER=synthetic"]
+    db["NetworkSettings"]["Networks"]["markina-gallery_internal"]["Aliases"] = ["db"]
+    peers["db"] = db
     host.plan["peers"] = {item["Id"]: maintenance_module._binding(item) for item in peers.values()}
     maintenance = MaintenanceExecutor(host.plan, authorize=lambda *_: True)
     host.executor = maintenance
     original = host.run
     by_id = {item["Id"]: item for item in peers.values()}
+    state = {"schema": "20261113_0126", "oneoffs": {}, "created": [], "events": [],
+             "bad_exit": False, "wrong_schema": False, "bad_identity": False}
 
     def run(args, input_text=None, timeout=45):
         command = args[3:]
         if args[:3] == maintenance_module.DOCKER:
             if command[:2] == ["container", "ls"]:
-                return "\n".join([host.item["Id"], *by_id])
+                if "--filter" in command:
+                    cid = command[-1].removeprefix("id=")
+                    return cid if cid in state["oneoffs"] else ""
+                return "\n".join([host.item["Id"], *by_id, *state["oneoffs"]])
             if command[0] == "inspect":
-                all_items = {host.item["Id"]: host.item, **by_id}
-                return json.dumps([all_items[cid] for cid in command[1:]])
+                all_items = {host.item["Id"]: host.item, **by_id, **state["oneoffs"]}
+                if all(cid in all_items for cid in command[1:]):
+                    return json.dumps([all_items[cid] for cid in command[1:]])
             if command[:2] == ["image", "inspect"]:
                 for metadata in images.values():
                     if metadata[0]["Id"] == command[2]: return json.dumps(metadata)
+            if command[:2] == ["exec", "-i"]:
+                assert input_text == publication_module.SCHEMA_SQL
+                return json.dumps([state["schema"]])
+            if command[0] == "compose" and "config" in command:
+                document = bridge._decode_compose_literals(json.loads(input_text))
+                if set(document["services"]) <= set(publication_module.TARGETS):
+                    return json.dumps(document)
+            if command[0] == "start" and command[-1] in state["oneoffs"]:
+                item = state["oneoffs"][command[-1]]
+                kind = item["Config"]["Labels"]["io.pickyourpic.b1.kind"]
+                current = executor._load()[1]
+                assert current["phase"] == kind + "_start_attempted"
+                state["events"].append(kind)
+                item["State"].update(Status="exited", Running=False, ExitCode=1 if state["bad_exit"] else 0)
+                if state["bad_exit"]: raise ValueError("synthetic-private-failure")
+                if kind == "migrate":
+                    assert current["backup"]["snapshot_id"] == "a" * 64
+                    if not state["wrong_schema"]: state["schema"] = "20261201_0133"
+                    return "schema_revision=20261201_0133\n"
+                assert json.loads(input_text)["database_url"].startswith("postgresql+psycopg://synthetic:")
+                return json.dumps({"snapshot_id": "a" * 64, "archive_size_bytes": 100,
+                                   "archive_sha256": "b" * 64, "validated_at": datetime.now(timezone.utc).isoformat()})
+            if command[0] == "rm" and command[1] in state["oneoffs"]:
+                assert "--force" not in command
+                state["oneoffs"].pop(command[1])
+                return command[1]
         return original(args, input_text=input_text, timeout=timeout)
     monkeypatch.setattr(maintenance, "_run", run)
     # Only the sealed plan is used by stage; no observer/preflight or model
     # source is bypassed in an operational run by this test of file staging.
-    db = deepcopy(snapshots["worker"]); db["Id"] = "9" * 64
-    db["Config"]["Labels"]["com.docker.compose.service"] = "db"
     observer_items = {role: item for role, item in peers.items() if role != "web"} | {"db": db}
     observer = HostObservation({role: {**bridge.adoption_runtime_binding({role: item})[role],
         "project": item["Config"]["Labels"]["com.docker.compose.project"]} for role, item in observer_items.items()},
@@ -120,13 +165,254 @@ def test_stage_publishes_private_program_once_and_never_changes_services(host, m
     model_sources = {role: {"path": str(host.base / (role + ".json")), "sha256": "c" * 64}
                      for role in observer_items if role != "db"}
     drain = HostDrain(maintenance, observer, model_sources, mode="normal")
-    plan = program(values, maintenance_fingerprint=maintenance.fingerprint, drain_fingerprint=drain.fingerprint)
+    config = host.base / "backup-config"; config.mkdir(mode=0o700)
+    monkeypatch.setattr(publication_module, "CONFIG_ROOT", config)
+    digests = {}
+    for filename in ("repository", "restic-password", "rclone.conf"):
+        content = b"synthetic-fixture-only"
+        path = config / filename; path.write_bytes(content); path.chmod(0o600)
+        import hashlib
+        digests[filename] = hashlib.sha256(content).hexdigest()
+    compatibility = {"status": "validated", "schema_head": "20261201_0133",
+                     "images": {role: item["Image"] for role, item in facials.items()}}
+    restore = {"status": "validated", "schema_head": "20261113_0126", "cleanup": "verified"}
+    plan = program(values, maintenance_fingerprint=maintenance.fingerprint, drain_fingerprint=drain.fingerprint,
+                   backup_config_fingerprint=bridge.digest(digests), compatibility_digest=bridge.digest(compatibility),
+                   restore_evidence_digest=bridge.digest(restore))
     host.install()
     executor = PublicationExecutor(plan, maintenance, drain, receipt)
     result = executor.stage(approval=plan.fingerprint)
+    def create(name, body):
+        kind = body["Labels"]["io.pickyourpic.b1.kind"]
+        assert executor._load()[1]["phase"] == kind + "_create_attempted"
+        cid = f"{len(state['created']) + 300:064x}"
+        state["created"].append(deepcopy(body))
+        env = bridge.environment_map(body["Env"])
+        assert "FACIAL_PROCESSING_ENABLED" not in env
+        assert "synthetic%24value" not in json.dumps(body["Cmd"])
+        item = {"Id": cid, "Name": "/" + name, "Image": body["Image"], "Config": deepcopy(body),
+                "HostConfig": deepcopy(body["HostConfig"]), "RestartCount": 0,
+                "State": {"Status": "created", "Running": False, "ExitCode": 0, "OOMKilled": False},
+                "Mounts": [{"Type": "bind", "Source": str(config), "Destination": "/run/pyp-backup", "RW": False}]
+                          if kind == "backup" else []}
+        if state["bad_identity"]: item["Image"] = "sha256:" + "f" * 64
+        state["oneoffs"][cid] = item
+        return cid
+    monkeypatch.setattr(executor, "_create", create)
+    return SimpleNamespace(executor=executor, plan=plan, host=host, result=result,
+                           maintenance=maintenance, drain=drain, state=state, peers=by_id,
+                           compatibility=compatibility, restore=restore)
+
+
+def test_stage_publishes_private_program_once_and_never_changes_services(staged_publication):
+    setup = staged_publication
+    executor, host, plan, result = setup.executor, setup.host, setup.plan, setup.result
     assert result["phase"] == "prepared" and result["services_modified"] is False
     for path in executor.directory.iterdir():
         assert stat.S_IMODE(path.stat().st_mode) == 0o600 and path.stat().st_uid == 0
     assert executor._load()[0] == plan.payload
     with pytest.raises(MaintenanceExecutionError): executor.stage(approval=plan.fingerprint)
     assert not any(call[3:4] in (["stop"], ["create"], ["kill"], ["start"]) for call in host.calls)
+
+
+def data_phase(setup, monkeypatch, **overrides):
+    def maintenance(**_):
+        setup.state["events"].append("maintenance")
+        return {"maintenance_verified": True}
+    def drain(**_):
+        setup.state["events"].append("drain")
+        return {"phase": "quiescence_verified", "result": {"status": "verified", "migration_authorized": False}}
+    monkeypatch.setattr(setup.maintenance, "apply", maintenance)
+    monkeypatch.setattr(setup.drain, "run", drain)
+    monkeypatch.setattr(setup.drain._observer, "database_counts", lambda: {
+        "queued_or_processing": 0, "open_transactions": 0, "other_client_sessions": 0})
+    args = {"approval": setup.plan.fingerprint, "compatibility_evidence": setup.compatibility,
+            "restore_evidence": setup.restore, "authenticate": lambda *_: True}
+    return setup.executor.expand_schema(**(args | overrides))
+
+
+def test_data_phase_orders_existing_components_backup_then_migration(staged_publication, monkeypatch):
+    setup = staged_publication
+    result = data_phase(setup, monkeypatch)
+    assert setup.state["events"] == ["maintenance", "drain", "backup", "migrate"]
+    assert result["phase"] == "schema_expanded" and result["schema_revision"] == "20261201_0133"
+    assert setup.state["oneoffs"] == {}
+    assert result["migration_authorized"] is False
+    with pytest.raises(MaintenanceExecutionError): data_phase(setup, monkeypatch)
+    assert len(setup.state["events"]) == 4
+    assert setup.executor._load()[1]["phase"] == "schema_expanded"
+
+
+@pytest.mark.parametrize("kind", ["authentication", "evidence_hash", "source_config", "source_name"])
+def test_data_preflight_failure_never_enters_maintenance(staged_publication, monkeypatch, kind):
+    setup = staged_publication
+    overrides = {"authenticate": lambda *_: False} if kind == "authentication" else {}
+    if kind == "evidence_hash": setup.compatibility["schema_head"] = "unapproved"
+    if kind == "source_config": (publication_module.CONFIG_ROOT / "repository").write_bytes(b"changed")
+    if kind == "source_name": setup.peers[setup.plan.payload["sources"]["api"]["item"]["Id"]]["Name"] += "-changed"
+    with pytest.raises(MaintenanceExecutionError): data_phase(setup, monkeypatch, **overrides)
+    assert setup.state["events"] == [] and setup.executor._load()[1]["phase"] == "prepared"
+
+
+@pytest.mark.parametrize("kind", ["backup_exit", "identity", "schema"])
+def test_data_failure_preserves_oneoff_and_refuses_without_rollback(staged_publication, monkeypatch, kind):
+    setup = staged_publication
+    setup.state["bad_exit"] = kind == "backup_exit"
+    setup.state["bad_identity"] = kind == "identity"
+    setup.state["wrong_schema"] = kind == "schema"
+    with pytest.raises(MaintenanceExecutionError) as error: data_phase(setup, monkeypatch)
+    assert "synthetic-private" not in str(error.value)
+    assert setup.executor._load()[1]["phase"] == "refused"
+    assert len(setup.state["oneoffs"]) == 1
+    assert setup.state["schema"] == "20261113_0126"
+    if kind != "schema": assert "migrate" not in setup.state["events"]
+
+
+@pytest.fixture
+def ready_publication(staged_publication, monkeypatch):
+    setup = staged_publication
+    apply = setup.maintenance.apply
+    data_phase(setup, monkeypatch)
+    # Exercise the real maintenance executor over its existing Docker/HTTP
+    # fixture. Only the already-covered drain boundary is synthesized here.
+    apply(approval=setup.maintenance.fingerprint)
+    for role in {"api", "worker", "preview-adjustment-worker"} | FACIALS:
+        item = setup.peers[setup.plan.payload["sources" if role in publication_module.TARGETS else "facials"][role]["item"]["Id"]]
+        item["State"].update(Running=False, Status="exited", ExitCode=0)
+    wire_publication_runtime(setup, monkeypatch)
+    return setup
+
+
+def wire_publication_runtime(setup, monkeypatch):
+    setup.state.update(service_commands=[], bad_service=None, bad_web_exit=False)
+    prior_run = setup.maintenance._run
+    prior_create = setup.executor._create
+
+    def run(args, input_text=None, timeout=45):
+        command = args[3:]
+        if args[:3] == maintenance_module.DOCKER:
+            if command[0] == "rename":
+                assert setup.executor._load()[1]["phase"].endswith("_rename_attempted")
+                setup.peers[command[1]]["Name"] = "/" + command[2]
+                setup.state["service_commands"].append(command)
+                return ""
+            if command[0] == "stop" and command[-1] in setup.peers:
+                assert command[1:3] == ["--timeout", "-1"]
+                assert setup.executor._load()[1]["phase"] == "web_stop_attempted"
+                setup.peers[command[-1]]["State"].update(Running=False, Status="exited",
+                                                        ExitCode=137 if setup.state["bad_web_exit"] else 143)
+                setup.state["service_commands"].append(command)
+                return ""
+            if command[0] == "start" and command[-1] in setup.peers:
+                item = setup.peers[command[-1]]
+                role = item["Config"]["Labels"]["com.docker.compose.service"]
+                phase = setup.executor._load()[1]["phase"]
+                assert phase == role + ("_resume_attempted" if role in FACIALS else "_start_attempted")
+                item["State"].update(Running=True, Status="running", ExitCode=0, Health={"Status": "healthy"})
+                if setup.state["bad_service"] == role: item["State"].update(Running=False, Status="exited", ExitCode=1)
+                setup.state["service_commands"].append(command)
+                return ""
+        return prior_run(args, input_text=input_text, timeout=timeout)
+    monkeypatch.setattr(setup.maintenance, "_run", run)
+
+    def create(name, body):
+        if "io.pickyourpic.b1.kind" in body["Labels"]:
+            return prior_create(name, body)
+        role = body["Labels"]["com.docker.compose.service"]
+        assert setup.executor._load()[1]["phase"] == role + "_create_attempted"
+        cid = f"{400 + len(setup.state['service_commands']):064x}"
+        config = {key: deepcopy(value) for key, value in body.items() if key not in {"HostConfig", "NetworkingConfig"}}
+        config["Hostname"] = config.get("Hostname") or cid[:12]
+        original = setup.plan.payload["sources"][role]["item"]
+        networks = deepcopy(original["NetworkSettings"])
+        for network, options in body["NetworkingConfig"]["EndpointsConfig"].items():
+            networks["Networks"][network].update(options)
+        setup.peers[cid] = {"Id": cid, "Name": "/" + name, "Image": body["Image"], "Config": config,
+            "HostConfig": deepcopy(body["HostConfig"]), "Mounts": deepcopy(original["Mounts"]),
+            "NetworkSettings": networks, "RestartCount": 0,
+            "State": {"Running": False, "Status": "created", "Paused": False, "Restarting": False, "OOMKilled": False}}
+        setup.state["service_commands"].append(["create", role, cid])
+        return cid
+    monkeypatch.setattr(setup.executor, "_create", create)
+
+
+def test_publication_preserves_originals_and_reopens_only_exact_final_inventory(ready_publication):
+    setup = ready_publication
+    result = setup.executor.publish_services(approval=setup.plan.fingerprint)
+    assert result["phase"] == "services_verified" and setup.host.maintenance is True
+    assert list(result["services"]) == sorted(publication_module.TARGETS)  # canonical JSON journal
+    creates = [command[1] for command in setup.state["service_commands"] if command[0] == "create"]
+    assert creates == ["api", "web", "worker", "preview-adjustment-worker"]
+    for source in setup.plan.payload["sources"].values():
+        original = setup.peers[source["item"]["Id"]]
+        assert original["Name"] == "/" + source["retained_name"] and original["State"]["Running"] is False
+        assert original["Config"] == source["item"]["Config"]
+    for source in setup.plan.payload["facials"].values():
+        item = setup.peers[source["item"]["Id"]]
+        assert item["Image"] == source["item"]["Image"] and item["State"]["Running"] is True
+    with pytest.raises(MaintenanceExecutionError): setup.maintenance.reverse(approval=setup.maintenance.fingerprint)
+    result = setup.executor.reopen(approval=setup.plan.fingerprint)
+    assert result["phase"] == "published_verified" and setup.host.maintenance is False
+    assert result["peer_digest"] == bridge.digest(result["final_peers"])
+    with pytest.raises(MaintenanceExecutionError): setup.executor.publish_services(approval=setup.plan.fingerprint)
+    with pytest.raises(MaintenanceExecutionError): setup.executor.reopen(approval=setup.plan.fingerprint)
+    assert setup.executor._load()[1]["phase"] == "published_verified"
+
+
+@pytest.mark.parametrize("kind", ["candidate_exit", "web_abnormal", "extra_peer"])
+def test_failed_publication_retains_sources_and_never_reopens(ready_publication, kind):
+    setup = ready_publication
+    if kind == "candidate_exit": setup.state["bad_service"] = "api"
+    if kind == "web_abnormal": setup.state["bad_web_exit"] = True
+    if kind == "extra_peer":
+        item = deepcopy(next(iter(setup.peers.values())))
+        item["Id"] = "8" * 64
+        setup.peers[item["Id"]] = item
+    with pytest.raises(MaintenanceExecutionError): setup.executor.publish_services(approval=setup.plan.fingerprint)
+    assert setup.executor._load()[1]["phase"] == "refused" and setup.host.maintenance is True
+    assert all(source["item"]["Id"] in setup.peers for source in setup.plan.payload["sources"].values())
+    assert not any(command[0] in {"rm", "restart", "kill"} for command in setup.state["service_commands"])
+    if kind == "extra_peer": assert setup.state["service_commands"] == []
+
+
+def test_reopen_refuses_unrecorded_duplicate_and_preserves_maintenance(ready_publication):
+    setup = ready_publication
+    setup.executor.publish_services(approval=setup.plan.fingerprint)
+    before = setup.host.item["Id"]
+    extra = deepcopy(next(iter(setup.peers.values()))); extra["Id"] = "8" * 64
+    setup.peers[extra["Id"]] = extra
+    with pytest.raises(MaintenanceExecutionError): setup.executor.reopen(approval=setup.plan.fingerprint)
+    assert setup.executor._load()[1]["phase"] == "refused"
+    assert setup.host.maintenance is True and setup.host.item["Id"] == before
+
+
+def test_protected_entry_point_keeps_one_lock_for_data_services_and_reopen(staged_publication, monkeypatch):
+    setup = staged_publication
+    wire_publication_runtime(setup, monkeypatch)
+    descriptors = []
+    def authorize(*_):
+        descriptors.append(setup.maintenance._lock_descriptor)
+        return True
+    def drain(**_):
+        for role in {"api", "worker", "preview-adjustment-worker"} | FACIALS:
+            item = setup.peers[setup.plan.payload["sources" if role in publication_module.TARGETS else "facials"][role]["item"]["Id"]]
+            item["State"].update(Running=False, Status="exited", ExitCode=0)
+        return {"phase": "quiescence_verified", "result": {"status": "verified"}}
+    monkeypatch.setattr(setup.maintenance, "_authorize", authorize)
+    monkeypatch.setattr(setup.drain, "run", drain)
+    monkeypatch.setattr(setup.drain._observer, "database_counts", lambda: {
+        "queued_or_processing": 0, "open_transactions": 0, "other_client_sessions": 0})
+    result = setup.executor.execute(approval=setup.plan.fingerprint, compatibility_evidence=setup.compatibility,
+                                    restore_evidence=setup.restore, authenticate=lambda *_: True)
+    assert result["phase"] == "published_verified" and setup.state["events"] == ["backup", "migrate"]
+    assert descriptors[0] is None and descriptors[1:] and len(set(descriptors[1:])) == 1
+    assert descriptors[1] is not None and setup.maintenance._lock_descriptor is None
+    assert setup.host.maintenance is False and setup.state["schema"] == "20261201_0133"
+
+
+def test_invalid_later_phase_deadline_is_refused_before_data_changes(staged_publication):
+    setup = staged_publication
+    with pytest.raises(MaintenanceExecutionError):
+        setup.executor.execute(approval=setup.plan.fingerprint, compatibility_evidence=setup.compatibility,
+                               restore_evidence=setup.restore, authenticate=lambda *_: True, proxy_timeout_seconds=0)
+    assert setup.state["events"] == [] and setup.executor._load()[1]["phase"] == "prepared"
