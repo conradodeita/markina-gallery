@@ -145,6 +145,7 @@ class MaintenanceExecutor:
     @contextmanager
     def _guard(self, operation, approval, *, authorization_fingerprint=None):
         descriptor = None
+        owns_lock = self._lock_descriptor is None
         try:
             _require(sys.platform == "linux" and os.geteuid() == os.getegid() == 0)
             expected_approval = authorization_fingerprint or self.fingerprint
@@ -154,6 +155,10 @@ class MaintenanceExecutor:
             except Exception:  # noqa: BLE001 - authorization errors may contain private context
                 authorized = False
             _require(authorized is True)
+            if not owns_lock:
+                self._check_lock()
+                yield
+                return
             import fcntl
             bridge._validate_tree_no_symlink(LOCK)
             metadata = LOCK.lstat()
@@ -171,7 +176,8 @@ class MaintenanceExecutor:
         except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - sanitize every operational boundary
             raise MaintenanceExecutionError("b1_maintenance_execution_refused", self.phase) from None
         finally:
-            self._lock_descriptor = None
+            if owns_lock:
+                self._lock_descriptor = None
             if descriptor is not None:
                 os.close(descriptor)
 
@@ -360,13 +366,28 @@ class MaintenanceExecutor:
         self._http(True)
         return True
 
-    def _replace(self, maintenance, approval, timeout_seconds):
+    def _replace(self, maintenance, approval, timeout_seconds, *, publication=None):
         operation = "apply" if maintenance else "reverse"
-        with self._guard(operation, approval):
+        fingerprint = None
+        collect = self._collect
+        if publication is not None:
+            from scripts.global_postgresql_publication_executor import (
+                PublicationExecutor,
+            )
+            _require(not maintenance and isinstance(publication, PublicationExecutor)
+                     and publication._maintenance is self
+                     and publication._load()[1]["phase"] == "reopen_attempted")
+            operation = "reverse-publication"
+            fingerprint = publication._program.fingerprint
+            def collect():
+                target, peers = publication._publication_inventory(final=True)
+                _require(peers == publication._load()[1]["final_peers"])
+                return target
+        with self._guard(operation, approval, authorization_fingerprint=fingerprint):
             _require(type(timeout_seconds) is int and 0 < timeout_seconds <= 300)
             files, journal = self._load()
             _require(self.phase == ("prepared" if maintenance else "maintenance_verified"))
-            item = self._collect()
+            item = collect()
             expected = self._plan["binding"] if maintenance else journal["binding"]
             _require(_binding(item) == expected)
             old = files["original.compose.json" if maintenance else "candidate.compose.json"]
@@ -382,22 +403,24 @@ class MaintenanceExecutor:
                 _require(bridge.digest(self._resolve(files[name])) == self._plan["models"][key])
             if maintenance:
                 self._syntax()
-            _require(_binding(self._collect()) == expected)
+            _require(_binding(collect()) == expected)
             stable = lifecycle_configuration(item)
-            self._record(operation + "_stop_attempted", binding=expected)
+            # Preserve the maintenance journal's existing phase vocabulary.
+            journal_operation = "apply" if maintenance else "reverse"
+            self._record(journal_operation + "_stop_attempted", binding=expected)
             self._docker(["stop", "--timeout", "-1", item["Id"]], timeout=timeout_seconds)
-            stopped = self._collect()
+            stopped = collect()
             _require(stopped["Id"] == item["Id"] and lifecycle_configuration(stopped) == stable
                      and not stopped["State"]["Running"] and stopped["State"]["Status"] == "exited"
                      and stopped["State"]["ExitCode"] == 0 and not stopped["State"]["OOMKilled"]
                      and stopped["RestartCount"] == item["RestartCount"])
-            self._record(operation + "_recreate_attempted", binding=expected)
+            self._record(journal_operation + "_recreate_attempted", binding=expected)
             self._docker(["compose", "-p", "markina-gallery", "--project-directory", "/opt/markina-gallery",
                           "-f", "-", "up", "-d", "--no-deps", "--no-build", "--pull", "never",
                           "--force-recreate", "nginx"], input_text=new.decode(), timeout=timeout_seconds)
             deadline, previous = time.monotonic() + timeout_seconds, None
             while True:
-                current = self._collect()
+                current = collect()
                 now = time.monotonic()
                 _require(math.isfinite(now) and (previous is None or now >= previous) and now < deadline)
                 previous = now
@@ -410,7 +433,7 @@ class MaintenanceExecutor:
                 time.sleep(min(1.0, deadline - now))
             self._verify(current, new, candidate_hashes if maintenance else original_hashes)
             self._http(maintenance)
-            _require(_binding(self._collect()) == _binding(current))
+            _require(_binding(collect()) == _binding(current))
             return self._record("maintenance_verified" if maintenance else "restored_verified",
                                 binding=_binding(current), maintenance_verified=maintenance)
 
@@ -419,3 +442,7 @@ class MaintenanceExecutor:
 
     def reverse(self, *, approval, timeout_seconds=120):
         return self._replace(False, approval, timeout_seconds)
+
+    def _reverse_for_publication(self, publication, *, approval, timeout_seconds=120):
+        """Normal reverse stays strict; only this staged publication may replace peers."""
+        return self._replace(False, approval, timeout_seconds, publication=publication)

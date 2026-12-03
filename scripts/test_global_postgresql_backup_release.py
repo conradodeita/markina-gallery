@@ -772,7 +772,8 @@ def test_imported_cli_verifies_bundle_before_accepting_inspection_evidence(impor
     assert not captured.out and captured.err.strip() == "global_postgresql_backup_release_evidence_invalid"
 
 
-@pytest.mark.parametrize("raw", [b"\xff", b'{"api":[],"api":[]}', b" " * (1024 * 1024 + 1)])
+@pytest.mark.parametrize("raw", [b"\xff", b'{"api":[],"api":[]}', b" " * (1024 * 1024 + 1)],
+                         ids=["invalid-utf8", "duplicate-key", "oversized"])
 def test_imported_cli_sanitizes_malformed_duplicate_or_oversized_inspections(
     imported_bundle, tmp_path, capsys, raw,
 ):

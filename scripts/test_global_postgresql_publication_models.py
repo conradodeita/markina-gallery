@@ -71,7 +71,8 @@ def test_model_candidates_keep_runtime_configuration_and_fix_image_and_version()
     assert "synthetic-private" not in repr(result) + json.dumps(result.summary)
 
 
-@pytest.mark.parametrize("kind", ["image", "revision", "target", "env", "port", "volume", "binding", "extra"])
+@pytest.mark.parametrize("kind", ["image", "revision", "target", "env", "port", "volume", "binding", "extra",
+                                  "label", "user", "health_default"])
 def test_candidate_refuses_unapproved_image_defaults_or_scope(kind):
     receipt, images, originals, expected = fixture()
     image = images["api"][0]
@@ -81,8 +82,18 @@ def test_candidate_refuses_unapproved_image_defaults_or_scope(kind):
     if kind == "env": image["Config"]["Env"].append("NEW_DEFAULT=synthetic-private")
     if kind == "port": image["Config"]["ExposedPorts"] = {"9999/tcp": {}}
     if kind == "volume": image["Config"]["Volumes"] = {"/new-volume": {}}
+    if kind == "label": image["Config"]["Labels"]["unreviewed-default"] = "new"
+    if kind == "user": image["Config"]["User"] = "new-user"
+    if kind == "health_default": image["Config"]["Healthcheck"] = {"Timeout": 9000000000}
     if kind == "binding": expected["worker"]["configuration"] = "f" * 64
     if kind == "extra": originals["face-index-worker"] = deepcopy(originals["worker"])
     with pytest.raises(PublicationModelError) as error:
         prepare_publication_models(receipt, images, originals, expected)
     assert "synthetic-private" not in str(error.value)
+
+
+def test_default_stop_signal_is_pinned_even_if_image_changes_it():
+    values = fixture()
+    values[1]["api"][0]["Config"]["StopSignal"] = "SIGQUIT"
+    result = prepare_publication_models(*values)
+    assert result.documents["api"]["services"]["api"]["stop_signal"] == "SIGTERM"

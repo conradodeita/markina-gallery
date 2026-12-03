@@ -130,14 +130,22 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 
 - [x] 19.1 Implementar instalação privada imutável e journal B1 vinculados a SHA/fingerprint/modelos/bytes, com lock comum real e sem alterar provenance/bridge. Evidência: testes POSIX em root Linux conferiram publicação sem sobrescrita,0600/0700, links/hashes/lock ocupado ou substituído e erros sanitizados.
 - [x] 19.2 Implementar aplicação/reversão restrita ao Nginx comprovado, parada graciosa sem força, recriação exclusiva e verificação de configuração/HTTP/peers; persistir tentativas antes de comandos e recusar repetição incerta. Evidência: roundtrip por fronteiras Docker/HTTP sintéticas e teste de sintaxe Docker real isolado,45aprovações no recorte. CI final permanece19.3; operação remota não executada.
-- [ ] 19.3 Validar fronteiras e roundtrip em ambiente sintético isolado, revisar diff/segredos/OpenSpec e CI; manter instalação/operação no servidor sujeitas a autorização própria.
+- [x] 19.3 Validar fronteiras e roundtrip em ambiente sintético isolado, revisar diff/segredos/OpenSpec e CI; manter instalação/operação no servidor sujeitas a autorização própria. Evidência: CI47001504386/head1deabf68 completo/success e merge486da8381e2, sem operação remota. Extensões locais da task22 ainda exigem CI própria.
 
 ## 20. Adapter de drenagem do host
 
 - [x] 20.1 Ligar observador/modelos instalados e manutenção autenticada aos coordenadores existentes, mantendo lock comum e journal separado de sinais antes de cada envio. Evidência:8cenários integrados próprios e rodada121passed com os componentes existentes antes de duas regressões finais; nenhuma chamada mutável no host.
-- [ ] 20.2 Validar conexão e recusas com fixtures integradas e CI; preservar gates de migration/publicação e aprovação operacional.
+- [x] 20.2 Validar conexão e recusas com fixtures integradas e CI; preservar gates de migration/publicação e aprovação operacional. Evidência: conteúdo485 incorporado integralmente na486/head1deabf68, CI47001504386success, ancestralidade54eb3477→mainda8381e2 comprovada. Reforço local de fingerprint na task22 ainda exige CI própria.
 
 ## 21. Modelos candidatos dos serviços da publicação B1
 
 - [x] 21.1 Reutilizar tradução/prova/replacement existentes para preparar modelos privados de API/web/worker/ajuste, vinculados às quatro imagens do bundle, sem aplicar serviços ou alterar consumidores faciais/DB. Evidência:9cenários próprios/25aprovações com a prova de runtime existente, nenhum I/O; resolução/compatibilidade permanecem pendentes no resultado.
 - [ ] 21.2 Validar pins, defaults herdados, preservação de configuração e recusas; reconciliar paths e CI antes do executor de publicação.
+
+## 22. Execução coordenada da publicação inicial B1
+
+- [x] 22.1 Preparar programa privado e imutável de publicação vinculado a bundle/modelos/manutenção/drenagem/compatibilidade, preservando containers e modelos anteriores para recuperação. Evidência local:6casos do programa/staging, root0700/0600/NOREPLACE e revalidação de sources/imagens; programa permanece review_required e hashes de evidência ainda precisam autenticação pelo caller. Execução22.2–22.4 e CI22.5 pendentes.
+- [x] 22.2 Ligar programa ao lock/journal, backup recuperável e cadeia migrate existente; recusar retorno incerto sem downgrade/restore/retry automático. Evidência local:13contratos POSIX de programa/dados, incluindo autenticação de evidências, ordem backup→migration e preservação em falha. Fronteiras Docker/externas sintéticas; não equivale a operação remota.
+- [x] 22.3 Publicar somente API/web/worker/ajuste pelos IDs verificados e retomar faciais comprovadamente compatíveis, conferindo saúde/versão/flags inativas e preservando demais recursos. Evidência local: fluxo integrado e recusas de saída anormal/novo serviço/peer extra; originais retidos e faciais com mesmos IDs/imagens. CI e caller em22.5; nenhuma publicação real.
+- [x] 22.4 Reabrir tráfego somente com inventário final reconciliado ao programa aprovado, sem reutilizar a exceção de peers da drenagem nem alterar manifests históricos. Evidência local: roundtrip real de lock/arquivos com Docker/HTTP sintéticos, reverse comum continua recusando peers alterados e reabertura dedicada recusa duplicata não registrada;18contratos aprovados no conjunto programa/publicação.
+- [ ] 22.5 Validar fluxo/falhas com fronteiras sintéticas e gates existentes, revisar paths/segredos/OpenSpec e CI; preparar caller protegido antes de qualquer janela operacional.

@@ -31,13 +31,16 @@ class HostDrain:
                      and isinstance(entry["sha256"], str) and re.fullmatch(r"[a-f0-9]{64}", entry["sha256"]))
         self._maintenance, self._observer = maintenance, observer
         self._sources, self._mode = deepcopy(model_sources), mode
-        self.fingerprint = bridge.digest({"maintenance": maintenance.fingerprint,
-            "observer": observer._plan, "networks": observer._networks, "handlers": observer._handlers,
-            "models": model_sources, "mode": mode})
+        self.fingerprint = self._current_fingerprint()
         self._journal = maintenance.directory / ("writers-" + self.fingerprint + ".json")
 
     def __repr__(self):
         return "HostDrain(private_plan=True)"
+
+    def _current_fingerprint(self):
+        return bridge.digest({"maintenance": self._maintenance.fingerprint,
+            "observer": self._observer._plan, "networks": self._observer._networks,
+            "handlers": self._observer._handlers, "models": self._sources, "mode": self._mode})
 
     def _model_proof(self, _observed):
         items = self._observer._collect()
@@ -71,6 +74,7 @@ class HostDrain:
     def run(self, *, approval, timeout_seconds=300):
         maintenance, observer = self._maintenance, self._observer
         with maintenance._guard("quiesce", approval, authorization_fingerprint=self.fingerprint):
+            _require(self._current_fingerprint() == self.fingerprint)
             writer_ids = {role: observer._plan[role]["container_id"] for role in WRITERS}
             maintenance._active_for_writers(writer_ids)
             attempts = []
