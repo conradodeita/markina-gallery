@@ -30,6 +30,8 @@ class HostDrain:
                      and ".." not in Path(entry["path"]).parts
                      and isinstance(entry["sha256"], str) and re.fullmatch(r"[a-f0-9]{64}", entry["sha256"]))
         self._maintenance, self._observer = maintenance, observer
+        for cid, snapshot in observer._retained.items():
+            _require(maintenance._plan["peers"].get(cid) == snapshot["binding"])
         self._sources, self._mode = deepcopy(model_sources), mode
         self.fingerprint = self._current_fingerprint()
         self._journal = maintenance.directory / ("writers-" + self.fingerprint + ".json")
@@ -42,9 +44,13 @@ class HostDrain:
 
     @property
     def private_context(self):
-        return deepcopy({"maintenance": self._maintenance.fingerprint,
+        context = {"maintenance": self._maintenance.fingerprint,
             "observer": self._observer._plan, "networks": self._observer._networks,
-            "handlers": self._observer._handlers, "models": self._sources, "mode": self._mode})
+            "handlers": self._observer._handlers, "models": self._sources, "mode": self._mode}
+        # Empty inventories preserve legacy context bytes and fingerprints.
+        if self._observer._retained:
+            context["retained_peers"] = self._observer._retained
+        return deepcopy(context)
 
     def _model_proof(self, _observed):
         items = self._observer._collect()

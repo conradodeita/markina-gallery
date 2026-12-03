@@ -141,7 +141,7 @@ def test_program_refuses_incomplete_or_enabled_context(kind):
 
 
 @pytest.fixture
-def staged_publication(host, monkeypatch):
+def staged_publication(host, monkeypatch, request):
     if sys.platform != "linux" or os.geteuid() != 0:
         pytest.skip("root Linux staging")
     values = sources()
@@ -153,6 +153,14 @@ def staged_publication(host, monkeypatch):
     db["Config"]["Env"] = ["POSTGRES_DB=pyp_fixture", "POSTGRES_USER=synthetic"]
     db["NetworkSettings"]["Networks"]["markina-gallery_internal"]["Aliases"] = ["db"]
     peers["db"] = db
+    retained = {}
+    if getattr(request, "param", False):
+        from scripts.global_postgresql_host_observation import retained_peer_snapshot
+        historical = deepcopy(snapshots["api"])
+        historical.update(Id="8" * 64, Name="/preserved-api", RestartCount=2)
+        historical["State"].update(Status="exited", Running=False, ExitCode=143)
+        peers["historical"] = historical
+        retained[historical["Id"]] = retained_peer_snapshot(historical)
     host.plan["peers"] = {item["Id"]: maintenance_module._binding(item) for item in peers.values()}
     maintenance = MaintenanceExecutor(host.plan, authorize=lambda *_: True)
     host.executor = maintenance
@@ -206,10 +214,10 @@ def staged_publication(host, monkeypatch):
     monkeypatch.setattr(maintenance, "_run", run)
     # Only the sealed plan is used by stage; no observer/preflight or model
     # source is bypassed in an operational run by this test of file staging.
-    observer_items = {role: item for role, item in peers.items() if role != "web"} | {"db": db}
+    observer_items = {role: item for role, item in peers.items() if role not in {"web", "historical"}} | {"db": db}
     observer = HostObservation({role: {**bridge.adoption_runtime_binding({role: item})[role],
         "project": item["Config"]["Labels"]["com.docker.compose.project"]} for role, item in observer_items.items()},
-        {"markina-gallery_internal": "1" * 64}, {})
+        {"markina-gallery_internal": "1" * 64}, {}, retained_peers=retained)
     model_sources = {role: {"path": str(host.base / (role + ".json")), "sha256": "c" * 64}
                      for role in observer_items if role != "db"}
     drain = HostDrain(maintenance, observer, model_sources, mode="normal")
