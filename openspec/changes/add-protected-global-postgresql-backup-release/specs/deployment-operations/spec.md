@@ -375,3 +375,14 @@ O validador isolado Nginx B1 SHALL conseguir ler os arquivos privados montados s
 #### Scenario: Configuração pertence ao usuário operacional com modo0600
 - **WHEN** o probe valida uma configuração privada legível pelo runtime original
 - **THEN** SHALL ler o arquivo sem chmod/chown, mantendo mountsreadonly e recusando sintaxe inválida antes de qualquer parada do proxy
+
+### Requirement: Ordem de MaskedPaths não altera a proteção comprovada
+A projeção Nginx B1 SHALL comparar MaskedPaths por valores únicos em ordem canônica, mantendo a prova semântica do conjunto fechado de proteções e a comparação exata dos demais campos. MUST recusar lista inválida, duplicatas ou alteração do conjunto. Hashes brutos do inventário e planos históricos SHALL permanecer intactos.
+
+#### Scenario: Docker reordena os mesmos caminhos ao recriar
+- **WHEN** a recriação preserva todos os caminhos protegidos e somente muda sua ordem
+- **THEN** a projeção SHALL ser equivalente sem alterar runtime ou histórico
+
+#### Scenario: Caminho é removido, acrescentado ou duplicado
+- **WHEN** MaskedPaths deixa de corresponder aos valores únicos comprovados
+- **THEN** a validação SHALL recusar sem liberar publicação ou reabertura

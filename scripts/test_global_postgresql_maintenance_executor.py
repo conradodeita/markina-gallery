@@ -27,6 +27,35 @@ def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
+def test_masked_paths_permutation_preserves_legacy_plan_and_raw_binding(host):
+    host.install()
+    legacy = deepcopy(host.plan["projection"])
+    legacy["host"]["MaskedPaths"].reverse()
+    host.executor._plan["projection"] = legacy
+    original = deepcopy(legacy)
+    item = deepcopy(host.item)
+    before = execution._binding(item)
+    item["HostConfig"]["MaskedPaths"].reverse()
+    assert execution._binding(item) != before  # inventory proof stays byte-sensitive
+    with host.executor._guard("readonly", host.executor.fingerprint):
+        host.executor._verify(item, host.models.original_payload, host.plan["files"])
+    assert host.executor._plan["projection"] == original
+    assert not any(call[3:4] in (["stop"], ["create"], ["start"]) for call in host.calls)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "duplicate", "invalid"])
+def test_masked_path_changes_still_refuse_semantic_verification(host, change):
+    host.install()
+    item = deepcopy(host.item)
+    paths = item["HostConfig"]["MaskedPaths"]
+    if change == "missing": paths.pop()
+    if change == "extra": paths.append("/synthetic-extra")
+    if change == "duplicate": paths.append(paths[0])
+    if change == "invalid": item["HostConfig"]["MaskedPaths"] = None
+    with host.executor._guard("readonly", host.executor.fingerprint), pytest.raises((ValueError, TypeError)):
+        host.executor._verify(item, host.models.original_payload, host.plan["files"])
+
+
 def test_syntax_literal_upstreams_are_private_loopback_mappings_only():
     candidate = b"upstream backend { server api:8000; server 127.0.0.1:8001; } server { location / { proxy_pass http://web:3000; } }"
     before = bytes(candidate)
@@ -40,6 +69,11 @@ class Host:
         self.authorized, self.http_bad, self.stop_error, self.peer_changed = True, False, False, False
         self.abnormal_exit, self.syntax_error, self.replace_lock = None, False, False
         document, self.item, self.image, self.candidate = fixture()
+        self.item["HostConfig"]["MaskedPaths"] = [
+            "/proc/asound", "/proc/acpi", "/proc/interrupts", "/proc/kcore", "/proc/keys",
+            "/proc/latency_stats", "/proc/timer_list", "/proc/timer_stats", "/proc/sched_debug",
+            "/proc/scsi", "/sys/firmware", "/sys/devices/virtual/powercap",
+        ]
         self.item.update(RestartCount=0)
         self.item["State"].update(Status="running", Paused=False, Restarting=False, OOMKilled=False, ExitCode=0)
         self.item["NetworkSettings"]["Networks"]["markina-gallery_internal"]["NetworkID"] = "1" * 64
