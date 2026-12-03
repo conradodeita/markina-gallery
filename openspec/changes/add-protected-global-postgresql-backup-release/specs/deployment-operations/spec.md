@@ -345,3 +345,11 @@ A prova SHALL aplicar baseline0126 e a cadeia0133 num PostgreSQL sintético isol
 #### Scenario: Cleanup próprio não pode ser comprovado
 - **WHEN** um ID próprio continua ativo ou não corresponde às labels esperadas
 - **THEN** o recibo não indica validação e nenhum recurso preexistente é alterado
+
+### Requirement: Exit SSH zero não substitui recibo verificado
+
+O workflow SHALL chamar explicitamente o wrapper B1 e verificar recibo único do tipo esperado, vinculado aos seletores/proveniência e ao resultado completo. Recibo ausente, duplicado ou divergente MUST recusar mesmo com exit0.
+
+#### Scenario: Shell apenas atribui variável
+- **WHEN** SSH retorna0 sem executar o caller e sem emitir recibo
+- **THEN** o job falha e nenhuma compatibilidade é declarada validada

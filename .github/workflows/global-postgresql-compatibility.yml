@@ -66,12 +66,14 @@ jobs:
           [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
           umask 077
           b1_temp="$(mktemp -d "$RUNNER_TEMP/pyp-b1.XXXXXX")"
-          trap 'rm -f -- "$b1_temp/request.json" "$b1_temp/key" "$b1_temp/known_hosts"; rmdir -- "$b1_temp"' EXIT
+          trap 'rm -f -- "$b1_temp/request.json" "$b1_temp/receipt.txt" "$b1_temp/key" "$b1_temp/known_hosts"; rmdir -- "$b1_temp"' EXIT
           printf '%s\n' "$SSH_KEY" > "$b1_temp/key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$b1_temp/known_hosts"
           python -m scripts.render_global_postgresql_publication_request "$b1_temp/request.json"
           [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
           ssh -i "$b1_temp/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$b1_temp/known_hosts" -o ConnectTimeout=15 \
-            "$SSH_USER@$SSH_HOST" "MARKINA_B1_TARGET_SHA=$GITHUB_SHA" \
-            < "$b1_temp/request.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            "$SSH_USER@$SSH_HOST" "SSH_ORIGINAL_COMMAND=MARKINA_B1_TARGET_SHA=$GITHUB_SHA /usr/local/sbin/markina-gallery-preflight-ssh-wrapper" \
+            < "$b1_temp/request.json" | tee "$b1_temp/receipt.txt"
+          python -m scripts.render_global_postgresql_publication_request --verify-receipt "$b1_temp/receipt.txt"
+          cat "$b1_temp/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
