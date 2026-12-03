@@ -286,3 +286,14 @@ def test_journal_write_failure_prevents_command(host, monkeypatch):
     with pytest.raises(MaintenanceExecutionError):
         host.executor.apply(approval=host.executor.fingerprint)
     assert not any(call[3:4] in (["create"], ["stop"]) for call in host.calls)
+
+
+def test_same_executor_nested_guard_preserves_outer_lock_through_roundtrip(host):
+    with host.executor._guard("publication", host.executor.fingerprint):
+        descriptor = host.executor._lock_descriptor
+        host.install()
+        host.executor.apply(approval=host.executor.fingerprint)
+        host.executor.reverse(approval=host.executor.fingerprint)
+        assert host.executor._lock_descriptor == descriptor
+        host.executor._check_lock()
+    assert host.executor._lock_descriptor is None

@@ -145,6 +145,7 @@ class MaintenanceExecutor:
     @contextmanager
     def _guard(self, operation, approval, *, authorization_fingerprint=None):
         descriptor = None
+        owns_lock = self._lock_descriptor is None
         try:
             _require(sys.platform == "linux" and os.geteuid() == os.getegid() == 0)
             expected_approval = authorization_fingerprint or self.fingerprint
@@ -154,6 +155,10 @@ class MaintenanceExecutor:
             except Exception:  # noqa: BLE001 - authorization errors may contain private context
                 authorized = False
             _require(authorized is True)
+            if not owns_lock:
+                self._check_lock()
+                yield
+                return
             import fcntl
             bridge._validate_tree_no_symlink(LOCK)
             metadata = LOCK.lstat()
@@ -171,7 +176,8 @@ class MaintenanceExecutor:
         except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - sanitize every operational boundary
             raise MaintenanceExecutionError("b1_maintenance_execution_refused", self.phase) from None
         finally:
-            self._lock_descriptor = None
+            if owns_lock:
+                self._lock_descriptor = None
             if descriptor is not None:
                 os.close(descriptor)
 

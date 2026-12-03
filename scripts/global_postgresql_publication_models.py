@@ -87,7 +87,16 @@ def prepare_publication_models(receipt, imported_images, originals, expected):
             new_image = imported_images[target][0]["Config"]
             require(set(bridge.environment_map(new_image.get("Env") or [])) <= set(old_env)
                     and set(new_image.get("ExposedPorts") or {}) <= set(item["Config"].get("ExposedPorts") or {})
-                    and not new_image.get("Volumes"))
+                    and not new_image.get("Volumes")
+                    and not (set(new_image["Labels"]) - set(item["Config"].get("Labels") or {}) - MANAGED_LABELS)
+                    and (bool(item["Config"].get("User")) or not new_image.get("User"))
+                    and (bool(item["Config"].get("WorkingDir")) or not new_image.get("WorkingDir")))
+            old_health = item["Config"].get("Healthcheck") or {}
+            require(all(bool(old_health.get(key)) or not value
+                        for key, value in (new_image.get("Healthcheck") or {}).items()))
+            # Docker treats an omitted stop signal as SIGTERM. Pin the effective
+            # old default explicitly so a new image cannot introduce SIGQUIT.
+            model["stop_signal"] = item["Config"].get("StopSignal") or "SIGTERM"
             if role in {"worker", "preview-adjustment-worker"} and "APP_VERSION" in old_env:
                 model["environment"]["APP_VERSION"] = receipt.target_sha
             for label in MANAGED_LABELS:

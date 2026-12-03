@@ -181,3 +181,10 @@ def test_failed_attempt_persistence_prevents_the_first_signal(host, monkeypatch)
         drain.run(approval=drain.fingerprint)
     assert signals == [] and "synthetic-private" not in str(error.value)
     assert json.loads(drain._journal.read_text())["phase"] == "preflight"
+
+
+def test_observer_plan_cannot_change_after_approval_fingerprint_was_prepared(host, monkeypatch):
+    drain, observer, _, signals, _ = connected(host, monkeypatch)
+    observer._handlers["worker"] = "f" * 64
+    with pytest.raises(MaintenanceExecutionError): drain.run(approval=drain.fingerprint)
+    assert signals == [] and not drain._journal.exists()

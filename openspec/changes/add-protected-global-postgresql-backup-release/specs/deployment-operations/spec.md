@@ -261,3 +261,19 @@ O preparador SHALL comprovar bundle/imagens e bindings dos quatro serviços perm
 #### Scenario: Nova imagem introduz default não explicado
 - **WHEN** há variável, porta exposta ou volume não presentes no runtime aprovado
 - **THEN** a preparação recusa até revisão explícita desse delta
+
+### Requirement: Publicação B1 preserva recuperação e sequência protegida
+
+O programa SHALL vincular bundle/modelos/manutenção/drenagem e compatibilidade ao fingerprint aprovado, com tentativas duráveis e lock comum. Backup recuperável MUST preceder a cadeia migrate existente. Containers/modelos anteriores MUST ser preservados; falha MUST interromper sem downgrade, restore ativo ou repetição automática. Novos serviços e reabertura MUST exigir identidade, saúde e inventário final reconciliados.
+
+#### Scenario: Migration retorna estado incerto
+- **WHEN** a cadeia não termina com revisão0133 comprovada
+- **THEN** novos serviços não são iniciados e schema/artefatos são preservados para diagnóstico
+
+#### Scenario: Serviço candidato falha após retenção do original
+- **WHEN** a publicação não consegue provar saúde/configuração do novo ID
+- **THEN** o original permanece retido e parado, sem restart ou rollback automático
+
+#### Scenario: Inventário de reabertura contém container adicional
+- **WHEN** um peer não pertence aos originais preservados ou aos novos IDs do journal
+- **THEN** o tráfego continua em manutenção e a liberação é recusada
