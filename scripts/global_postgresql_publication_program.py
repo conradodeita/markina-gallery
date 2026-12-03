@@ -7,7 +7,11 @@ from dataclasses import dataclass, field
 from scripts import production_app_compose_bridge as bridge
 from scripts.global_postgresql_backup_release import verify_imported_bundle_images
 from scripts.global_postgresql_host_observation import lifecycle_configuration
-from scripts.global_postgresql_publication_models import TARGETS, PublicationModels
+from scripts.global_postgresql_publication_models import (
+    TARGETS,
+    PublicationModels,
+    publication_environment,
+)
 
 SCHEMA_START = "20261113_0126"
 SCHEMA_FINAL = "20261201_0133"
@@ -75,7 +79,7 @@ def prepare_publication_program(receipt, imported, models, *, maintenance_finger
                     and item["State"].get("Health", {}).get("Status") == "healthy")
             document = bridge._decode_compose_literals(documents[role])
             model = document["services"][role]
-            env = bridge.environment_map(model["environment"])
+            env, _unset = publication_environment(role, model, item)
             require(all(env.get(flag, "false").lower() in {"false", "0", "off", ""} for flag in FLAGS)
                     and model["image"] == verified[TARGETS[role]]
                     and not item["HostConfig"].get("AutoRemove"))

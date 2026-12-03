@@ -80,6 +80,54 @@ def test_program_retains_exact_originals_and_does_not_declare_approval():
     assert "synthetic-private" not in repr(result) + json.dumps(result.summary)
 
 
+@pytest.mark.parametrize("resolved_lang", [None, "from-operator", "missing"])
+def test_worker_engine_unset_is_bare_key_and_compose_must_preserve_null(resolved_lang):
+    values = sources()
+    receipt, images, _models, snapshots, facials = values
+    images["backup-worker"][0]["Config"]["Env"].append("LANG=C.UTF-8")
+    # Regenerate candidates from the original snapshots and protected model fixture.
+    from scripts.global_postgresql_publication_models import PublicationModels
+    documents = values[2].documents
+    for role in ("worker", "preview-adjustment-worker"):
+        documents[role]["services"][role]["environment"]["LANG"] = None
+    models = PublicationModels(documents, values[2].summary)
+    executor = PublicationExecutor.__new__(PublicationExecutor)
+    executor._program = program((receipt, images, models, snapshots, facials))
+
+    def docker(args, input_text=None):
+        if args[:2] == ["image", "inspect"]:
+            return json.dumps(images["backup-worker"])
+        if args[0] == "compose":
+            assert args[1:3] == ["--env-file", "/dev/null"]
+            document = bridge._decode_compose_literals(json.loads(input_text))
+            env = document["services"]["worker"]["environment"]
+            if resolved_lang == "missing":
+                env.pop("LANG")
+            else:
+                env["LANG"] = resolved_lang
+            return json.dumps(document)
+        assert args[:2] == ["network", "inspect"]
+        return json.dumps([{"Id": "1" * 64, "Name": args[2]}])
+
+    executor._maintenance = SimpleNamespace(_docker=docker)
+    if resolved_lang is not None:
+        with pytest.raises(ValueError):
+            executor._service_request("worker")
+    else:
+        _name, body = executor._service_request("worker")
+        assert "LANG" in body["Env"]
+        assert not any(value.startswith("LANG=") for value in body["Env"])
+        assert bridge.environment_map([value for value in body["Env"] if value != "LANG"])["APP_VERSION"] == receipt.target_sha
+
+
+@pytest.mark.parametrize("role,key", [("api", "LANG"), ("worker", "DATABASE_URL"), ("web", "PATH")])
+def test_program_refuses_other_environment_unsets(role, key):
+    values = sources()
+    values[2]._documents[role]["services"][role]["environment"][key] = None
+    with pytest.raises(PublicationProgramError):
+        program(values)
+
+
 @pytest.mark.parametrize("kind", ["backup_enabled", "wrong_binding", "missing_facial", "evidence_missing"])
 def test_program_refuses_incomplete_or_enabled_context(kind):
     values = sources()

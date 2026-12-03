@@ -176,15 +176,24 @@ def memory_swap_limit(value, memory: int) -> int:
     return total if total else 2 * memory
 
 
-def _prove_service_model_fields(service: str, model: dict, document: dict, item: dict, image: dict) -> str:
+def _prove_service_model_fields(service: str, model: dict, document: dict, item: dict, image: dict,
+                                *, unset_environment=frozenset()) -> str:
     """Comparação pura; cada caller deve impor sua própria guarda de escopo."""
     if not isinstance(model, dict) or set(model) - MODEL_FIELDS:
         raise BridgeError("semantic_service_field_unsupported")
     config, host = item.get("Config", {}), item.get("HostConfig", {})
     defaults = image.get("Config", {})
     _equal(image.get("Id"), item.get("Image"), "image")
-    expected_env = {**environment_map(defaults.get("Env") or []),
-                    **environment_map(model.get("environment") or {})}
+    raw_env = model.get("environment") or {}
+    model_env = dict(raw_env) if isinstance(raw_env, dict) else environment_map(raw_env)
+    image_env = environment_map(defaults.get("Env") or [])
+    removed = {key for key, value in model_env.items() if value is None}
+    if not removed <= set(unset_environment) or not removed <= set(image_env):
+        raise BridgeError("environment_contract_invalid")
+    expected_env = {**image_env,
+                    **environment_map({key: value for key, value in model_env.items() if key not in removed})}
+    for key in removed:
+        expected_env.pop(key)
     _equal(environment_map(config.get("Env") or []), expected_env, "environment")
     for field, docker_field in (("command", "Cmd"), ("entrypoint", "Entrypoint"),
                                 ("user", "User"), ("working_dir", "WorkingDir")):
@@ -352,7 +361,8 @@ def adoption_document(service: str, item: dict, image: dict) -> dict:
     return _adoption_document_fields(service, item, image, project=PROJECT)
 
 
-def _adoption_document_fields(service: str, item: dict, image: dict, *, project: str) -> dict:
+def _adoption_document_fields(service: str, item: dict, image: dict, *, project: str,
+                               unset_environment=frozenset()) -> dict:
     """Pure translation; callers must enforce their own scope/identity guards."""
     config, host = item["Config"], item["HostConfig"]
     labels = config.get("Labels") or {}
@@ -458,8 +468,13 @@ def _adoption_document_fields(service: str, item: dict, image: dict, *, project:
         model["volumes"].append(entry)
     if host.get("Tmpfs"):
         model["tmpfs"] = [path + (":" + value if value else "") for path, value in sorted(host["Tmpfs"].items())]
+    # Explicit internal opt-in only; public adoption retains its strict default.
+    for key in unset_environment:
+        if key in model["environment"] or key not in environment_map(image["Config"].get("Env") or []):
+            raise BridgeError("environment_contract_invalid")
+        model["environment"][key] = None
     # Pure validation is necessary, but callers must ALSO resolve via Compose.
-    _prove_service_model_fields(service, model, document, item, image)
+    _prove_service_model_fields(service, model, document, item, image, unset_environment=unset_environment)
     return document
 
 
