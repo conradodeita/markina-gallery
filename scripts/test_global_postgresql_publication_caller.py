@@ -98,6 +98,25 @@ def test_phase_binding_requires_completed_approved_bundle_run(approved):
     with pytest.raises(caller.CallerError): setup.auth.bind(executor)
 
 
+def test_compatibility_approval_cannot_authorize_publication(approved, monkeypatch):
+    setup = approved
+    value = {key: entry for key, entry in request().items() if key not in {"candidate", "program"}}
+    value["compatibility"] = "f" * 64
+    assert caller.parse_request(json.dumps(value).encode()) == value
+    auth = caller.GitHubApproval(value)
+    monkeypatch.setattr(auth, "get", setup.auth.get)
+    setup.run.update(path=caller.COMPATIBILITY_WORKFLOW, display_title="B1 compatibility " + SHA + " " + "f" * 64)
+    auth.validate()
+    setup.responses["/actions/runs/9"] = dict(setup.run, path=".github/workflows/global-postgresql-backup-release.yml",
+                                            status="completed", conclusion="success")
+    setup.responses["/actions/runs/9/approvals"] = setup.review
+    proof = SimpleNamespace(plan={"sha": SHA}, fingerprint="e" * 64)
+    auth.bind_compatibility(proof, 9)
+    assert auth.authorize("prove-compatibility", SHA, "e" * 64) is True
+    with pytest.raises(caller.CallerError): auth.authorize("execute-publication", SHA, "e" * 64)
+    with pytest.raises(caller.CallerError): caller.parse_request(json.dumps(value | {"program": "c" * 64}).encode())
+
+
 def test_restore_reuses_parser_and_refuses_engine_or_tool_drift(approved, monkeypatch):
     from scripts import production_app_preflight_support as support
     setup = approved; setup.auth.validate()
@@ -171,3 +190,16 @@ def test_workflow_keeps_dispatch_review_and_stdin_boundaries():
     assert 'python -m scripts.render_global_postgresql_publication_request' in text
     assert '< "$b1_temp/request.sh"' in text
     assert "workflow_run:" not in text and "pull_request:" not in text
+
+
+def test_compatibility_workflow_and_renderer_use_only_compatibility_selector(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / caller.COMPATIBILITY_WORKFLOW).read_text(encoding="utf-8")
+    assert "b1-facial-schema-compatibility:" in workflow and "environment: global-backup-release" in workflow
+    assert "run-name: B1 compatibility" in workflow and "github.run_attempt == 1" in workflow
+    env = {"GITHUB_SHA": SHA, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_TOKEN": TOKEN,
+           "B1_COMPATIBILITY": "d" * 64}
+    destination = tmp_path / "compatibility.sh"
+    renderer.render(destination, env)
+    value = json.loads(destination.read_text(encoding="utf-8").split("<<'PYP_B1_REQUEST'\n")[1].splitlines()[0])
+    assert value["compatibility"] == "d" * 64 and "program" not in value and "candidate" not in value

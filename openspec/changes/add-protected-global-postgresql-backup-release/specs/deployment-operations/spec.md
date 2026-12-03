@@ -301,3 +301,15 @@ O caller SHALL importar somente módulos enumerados do SHA main aprovado e confe
 #### Scenario: Compatibilidade não tem execução dedicada comprovada
 - **WHEN** o recibo não aponta a um job dedicado concluído no sourceSHA informado
 - **THEN** a publicação recusa antes da manutenção, preservando o programa preparado
+
+### Requirement: Schema novo preserva consultas dos faciais antigos
+
+A prova SHALL aplicar baseline0126 e a cadeia0133 num PostgreSQL sintético isolado e consultar o schema pelas três imagens faciais originais. SELECT LIMIT0 dos modelos antigos e claim_next vazio por classe MUST passar. Probes MUST NOT usar entrypoints de worker, fotos, Redis ou configuração do DB ativo. Sucesso SHALL exigir limpeza comprovada dos recursos próprios e peers intactos.
+
+#### Scenario: Campo antigo ou consulta de seleção incompatível
+- **WHEN** uma imagem antiga não consegue consultar seus modelos ou selecionar trabalho vazio no schema0133
+- **THEN** o gate é recusado sem publicar serviços nem migrar o banco ativo
+
+#### Scenario: Cleanup próprio não pode ser comprovado
+- **WHEN** um ID próprio continua ativo ou não corresponde às labels esperadas
+- **THEN** o recibo não indica validação e nenhum recurso preexistente é alterado

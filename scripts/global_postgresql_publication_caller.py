@@ -19,6 +19,7 @@ ROOT = Path("/opt/markina-gallery")
 REPOSITORY = "conradodeita/markina-gallery"
 API = "https://api.github.com/repos/" + REPOSITORY
 WORKFLOW = ".github/workflows/global-postgresql-publication.yml"
+COMPATIBILITY_WORKFLOW = ".github/workflows/global-postgresql-compatibility.yml"
 OWNER = 132176760
 MODULES = (
     "production_app_compose_bridge", "nginx_compose_provenance", "production_app_preflight_support",
@@ -28,6 +29,7 @@ MODULES = (
     "global_postgresql_maintenance", "global_postgresql_maintenance_model", "global_postgresql_maintenance_executor",
     "global_postgresql_publication_models", "global_postgresql_publication_program",
     "global_postgresql_publication_executor", "global_postgresql_publication_state",
+    "global_postgresql_facial_compatibility",
 )
 TOOLS = ("backend/app/global_postgresql_backup.py", "backend/backup-tools.lock", "backend/Dockerfile",
          "backend/requirements.txt", "scripts/smoke_backup_worker_tools.sh")
@@ -105,7 +107,7 @@ class GitHubApproval:
         from scripts import verify_main_ci_evidence as ci
         self._ci, self._request = ci, request
         self._deadline = time.monotonic() + 3600
-        self._fingerprints = {"load-publication": request["program"]}
+        self._fingerprints = {} if "compatibility" in request else {"load-publication": request["program"]}
         self._sha = request["sha"]
         self._validated = False
 
@@ -139,18 +141,19 @@ class GitHubApproval:
         request = self._request
         self._ci.verify_remote(self._sha, request["token"])
         run = self.get(f"/actions/runs/{request['run_id']}")
+        compatibility = "compatibility" in request
+        workflow = COMPATIBILITY_WORKFLOW if compatibility else WORKFLOW
+        title = ("B1 compatibility " + self._sha + " " + request["compatibility"]) if compatibility else (
+            "B1 apply " + self._sha + " " + request["candidate"] + " " + request["program"])
         require(run.get("head_sha") == self._sha and run.get("head_branch") == "main"
                 and run.get("head_repository", {}).get("full_name") == REPOSITORY
-                and run.get("path") == WORKFLOW and run.get("event") == "workflow_dispatch"
+                and run.get("path") == workflow and run.get("event") == "workflow_dispatch"
                 and run.get("run_attempt") == 1 and run.get("status") == "in_progress"
-                and run.get("display_title") == "B1 apply " + self._sha + " " + request["candidate"] + " " + request["program"])
+                and run.get("display_title") == title)
         self._review(request["run_id"], "global-backup-release")
         self._validated = True
 
-    def bind(self, executor):
-        require(self._validated and executor._program.fingerprint == self._request["program"]
-                and executor._program.payload["sha"] == self._sha)
-        bundle_run = executor._program.payload["run_id"]
+    def _bundle(self, bundle_run):
         require(type(bundle_run) is int and bundle_run > 0)
         run = self.get(f"/actions/runs/{bundle_run}")
         require(run.get("head_sha") == self._sha and run.get("head_branch") == "main"
@@ -159,11 +162,21 @@ class GitHubApproval:
                 and run.get("event") == "workflow_dispatch" and run.get("run_attempt") == 1
                 and run.get("status") == "completed" and run.get("conclusion") == "success")
         self._review(bundle_run, "global-backup-release")
+
+    def bind(self, executor):
+        require(self._validated and executor._program.fingerprint == self._request["program"]
+                and executor._program.payload["sha"] == self._sha)
+        self._bundle(executor._program.payload["run_id"])
         fp = executor._program.fingerprint
         self._fingerprints.update(dict.fromkeys(("execute-publication", "apply-schema", "publish-services",
                                                 "reopen-publication", "reverse-publication"), fp))
         self._fingerprints["apply"] = executor._maintenance.fingerprint
         self._fingerprints["quiesce"] = executor._drain.fingerprint
+
+    def bind_compatibility(self, proof, bundle_run):
+        require(self._validated and "compatibility" in self._request and proof.plan["sha"] == self._sha)
+        self._bundle(bundle_run)
+        self._fingerprints = dict.fromkeys(("prepare-compatibility", "prove-compatibility"), proof.fingerprint)
 
     def authorize(self, operation, sha, fingerprint):
         require(self._validated and sha == self._sha and self._fingerprints.get(operation) == fingerprint
@@ -212,8 +225,13 @@ def parse_request(raw):
             require(key not in result); result[key] = value
         return result
     request = json.loads(raw, object_pairs_hook=unique)
-    require(isinstance(request, dict) and set(request) == {"sha", "candidate", "program", "run_id", "attempt", "token"}
-            and hex_value(request["sha"], 40) and hex_value(request["candidate"]) and hex_value(request["program"]))
+    require(isinstance(request, dict) and hex_value(request.get("sha"), 40))
+    if "compatibility" in request:
+        require(set(request) == {"sha", "compatibility", "run_id", "attempt", "token"}
+                and hex_value(request["compatibility"]))
+    else:
+        require(set(request) == {"sha", "candidate", "program", "run_id", "attempt", "token"}
+                and hex_value(request["candidate"]) and hex_value(request["program"]))
     require(type(request["run_id"]) is int and request["run_id"] > 0
             and type(request["attempt"]) is int and request["attempt"] == 1
             and isinstance(request["token"], str) and 0 < len(request["token"]) <= 16384
@@ -234,6 +252,8 @@ def execute_request(request):
         )
         approval = GitHubApproval(request)
         approval.validate()
+        if "compatibility" in request:
+            return execute_compatibility(request, approval)
         executor = load_prepared_publication(target_sha=request["sha"], candidate_sha256=request["candidate"],
                                              program_fingerprint=request["program"], authorize=approval.authorize)
         approval.bind(executor)
@@ -245,6 +265,40 @@ def execute_request(request):
         return {"phase": result["phase"], "sha": request["sha"], "fingerprint": request["program"]}
 
 
+def execute_compatibility(request, approval):
+    from scripts import global_postgresql_maintenance_executor as maintenance_module
+    from scripts import global_postgresql_writer_models as private_files
+    from scripts import production_app_compose_bridge as bridge
+    from scripts.global_postgresql_backup_release import verify_release_bundle
+    from scripts.global_postgresql_facial_compatibility import FacialCompatibility
+    from scripts.nginx_compose_provenance import private_read
+
+    root = maintenance_module.ROOT
+    for directory in (root, root / "compatibility", root / "bundles"):
+        private_files._private_directory(directory)
+    context = json.loads(private_read(root / "compatibility" / (request["compatibility"] + ".json")))
+    require(bridge.digest(context) == request["compatibility"] and context["sha"] == request["sha"]
+            and hex_value(context["bundle_sha256"]))
+    bundle = root / "bundles" / (context["bundle_sha256"] + ".bundle")
+    bridge._validate_tree_no_symlink(bundle); bridge._root_metadata(bundle, mode=0o600)
+    receipt = verify_release_bundle(bundle, expected_sha=request["sha"], run_id=context["bundle_run_id"],
+        source_manifest_sha256=context["source_manifest_sha256"], expected_bundle_sha256=context["bundle_sha256"])
+    maintenance = maintenance_module.MaintenanceExecutor(context["maintenance_plan"], authorize=approval.authorize)
+    require(maintenance._plan["sha"] == request["sha"])
+    proof = FacialCompatibility(maintenance, receipt, context["facials"], postgres_image=context["postgres_image"],
+                                postgres_uid=context["postgres_uid"])
+    approval.bind_compatibility(proof, receipt.run_id)
+    if not proof.directory.exists():
+        proof.install(approval=proof.fingerprint)
+    result = proof.run(approval=proof.fingerprint)
+    result["provenance"] = {"run_id": request["run_id"], "attempt": request["attempt"], "sha": request["sha"]}
+    # Kept private on the host as well as sanitized workflow output. No existing
+    # evidence is overwritten; a failed prior attempt must be reviewed.
+    bridge._write_private_file(proof.directory / "evidence.json", json.dumps(result, sort_keys=True).encode())
+    private_files._sync_directory(proof.directory)
+    return result
+
+
 def main():
     try:
         request = parse_request(sys.stdin.buffer.read(32769))
@@ -253,7 +307,8 @@ def main():
     except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 -- no token, remote response or private paths in logs
         print("b1_protected_publication_refused", file=sys.stderr)
         return 1
-    print("b1_publication_receipt=" + json.dumps(result, sort_keys=True))
+    marker = "b1_facial_compatibility_receipt=" if "compatibility" in request else "b1_publication_receipt="
+    print(marker + json.dumps(result, sort_keys=True))
     return 0
 
 

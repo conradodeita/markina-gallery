@@ -10,8 +10,9 @@ from scripts.global_postgresql_publication_caller import parse_request, require
 
 
 def render(destination, environment):
-    request = parse_request(json.dumps({"sha": environment["GITHUB_SHA"],
-        "candidate": environment["B1_CANDIDATE"], "program": environment["B1_PROGRAM"],
+    selectors = {"compatibility": environment["B1_COMPATIBILITY"]} if environment.get("B1_COMPATIBILITY") else {
+        "candidate": environment["B1_CANDIDATE"], "program": environment["B1_PROGRAM"]}
+    request = parse_request(json.dumps({"sha": environment["GITHUB_SHA"], **selectors,
         "run_id": int(environment["GITHUB_RUN_ID"]), "attempt": int(environment["GITHUB_RUN_ATTEMPT"]),
         "token": environment["GITHUB_TOKEN"]}).encode())
     source = Path(__file__).with_name("launch_global_postgresql_publication.sh").read_text(encoding="utf-8")
