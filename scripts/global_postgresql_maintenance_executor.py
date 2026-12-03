@@ -315,6 +315,7 @@ class MaintenanceExecutor:
         service = json.loads(self._read(self.directory / "candidate.compose.json"))["services"]["nginx"]
         args = ["create", "--name", name, "--label", "io.pickyourpic.b1-syntax=" + self.fingerprint,
                 "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "CHOWN",
+                "--cap-add", "DAC_READ_SEARCH",
                 "--security-opt", "no-new-privileges", "--memory", "64m", "--cpus", "0.5",
                 "--pids-limit", "64", "--restart", "no", "--pull", "never", "--entrypoint", "nginx"]
         for path in ("/var/cache/nginx", "/var/run", "/var/log/nginx"):

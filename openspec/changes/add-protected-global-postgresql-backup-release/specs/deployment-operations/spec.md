@@ -368,3 +368,10 @@ O observador B1 SHALL excluir da seleção operacional somente peers históricos
 #### Scenario: Histórico não está vinculado à manutenção
 - **WHEN** o inventário histórico não corresponde aos peers exatos do plano de manutenção ou tenta incluir um ID operacional, DB ou recurso de terceiro
 - **THEN** a preparação SHALL recusar sem produzir autorização operacional
+
+### Requirement: Probe de sintaxe lê configurações privadas sem alterar permissões
+O validador isolado Nginx B1 SHALL conseguir ler os arquivos privados montados somente leitura por DAC_READ_SEARCH, mantendo CHOWN já necessário, rootfs somente leitura, rede none e limites. O executor MUST preservar UID, modo e bytes dos arquivos originais e não conceder bypass de escrita ou privilégios ao serviço ativo.
+
+#### Scenario: Configuração pertence ao usuário operacional com modo0600
+- **WHEN** o probe valida uma configuração privada legível pelo runtime original
+- **THEN** SHALL ler o arquivo sem chmod/chown, mantendo mountsreadonly e recusando sintaxe inválida antes de qualquer parada do proxy
