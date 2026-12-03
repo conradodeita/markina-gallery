@@ -140,7 +140,7 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 21. Modelos candidatos dos serviços da publicação B1
 
 - [x] 21.1 Reutilizar tradução/prova/replacement existentes para preparar modelos privados de API/web/worker/ajuste, vinculados às quatro imagens do bundle, sem aplicar serviços ou alterar consumidores faciais/DB. Evidência:9cenários próprios/25aprovações com a prova de runtime existente, nenhum I/O; resolução/compatibilidade permanecem pendentes no resultado.
-- [ ] 21.2 Validar pins, defaults herdados, preservação de configuração e recusas; reconciliar paths e CI antes do executor de publicação.
+- [x] 21.2 Validar pins, defaults herdados, preservação de configuração e recusas; reconciliar paths e CI antes do executor de publicação. Evidência:13contratos locais de modelos e CI47013933473 completo/success no heada809f1ca da487, integrada em b9599baa804fd9b2f64e01907062cac3ac4f9425. Extensões do loader22.5 ainda locais, sem operação remota.
 
 ## 22. Execução coordenada da publicação inicial B1
 
@@ -149,3 +149,4 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 22.3 Publicar somente API/web/worker/ajuste pelos IDs verificados e retomar faciais comprovadamente compatíveis, conferindo saúde/versão/flags inativas e preservando demais recursos. Evidência local: fluxo integrado e recusas de saída anormal/novo serviço/peer extra; originais retidos e faciais com mesmos IDs/imagens. CI e caller em22.5; nenhuma publicação real.
 - [x] 22.4 Reabrir tráfego somente com inventário final reconciliado ao programa aprovado, sem reutilizar a exceção de peers da drenagem nem alterar manifests históricos. Evidência local: roundtrip real de lock/arquivos com Docker/HTTP sintéticos, reverse comum continua recusando peers alterados e reabertura dedicada recusa duplicata não registrada;18contratos aprovados no conjunto programa/publicação.
 - [ ] 22.5 Validar fluxo/falhas com fronteiras sintéticas e gates existentes, revisar paths/segredos/OpenSpec e CI; preparar caller protegido antes de qualquer janela operacional.
+  - Continuação isolada em codex/b1-protected-publication-channel-20261203, baseada no head487a809f1ca ainda emCI: staging agora conserva o contexto de drenagem pelo mesmo fingerprint, e loader privado reconstitui objetos a partir de SHA/digests e bundle real em cache fixo.7contratos próprios aprovados. Integração do transporte/workflow/autenticação e provisão real permanecem abertas; esse loader não constitui autorização operacional.

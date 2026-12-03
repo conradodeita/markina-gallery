@@ -128,6 +128,8 @@ class PublicationExecutor:
             verify_imported_bundle_images(self._receipt, inspections)
             require(self._schema() == SCHEMA_START
                     and self._config_fingerprint() == plan["backup_config_fingerprint"])
+            context = self._drain.private_context
+            require(bridge.digest(context) == plan["drain"] == self._drain.fingerprint)
             for kind in ("backup", "migrate"):
                 self._oneoff_body(kind)  # reject unsupported environment before maintenance
             for role in TARGETS:
@@ -136,6 +138,7 @@ class PublicationExecutor:
             stage.mkdir(mode=0o700)
             private_files._private_directory(stage)
             bridge._write_private_file(stage / "program.json", json.dumps(plan, sort_keys=True).encode())
+            bridge._write_private_file(stage / "drain.json", json.dumps(context, sort_keys=True).encode())
             bridge._write_private_file(stage / "journal.json", json.dumps({
                 "phase": "prepared", "fingerprint": self._program.fingerprint, "sha": plan["sha"],
                 "attempts": [], "migration_authorized": False,
