@@ -289,6 +289,7 @@ jobs:
           scripts/test_global_postgresql_host_drain.py
           scripts/test_global_postgresql_publication_program.py
           scripts/test_global_postgresql_publication_state.py
+          scripts/test_global_postgresql_publication_caller.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'

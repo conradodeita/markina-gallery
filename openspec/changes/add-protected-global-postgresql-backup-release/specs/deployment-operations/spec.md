@@ -289,3 +289,15 @@ O staging SHALL preservar o contexto de drenagem vinculado ao fingerprint existe
 #### Scenario: Nova invocação usa programa já iniciado
 - **WHEN** o journal de manutenção ou publicação não está preparado
 - **THEN** o loader recusa e preserva a evidência da tentativa anterior
+
+### Requirement: Canal B1 autentica execução e importa somente fonte pinada
+
+O caller SHALL importar somente módulos enumerados do SHA main aprovado e conferir CI/dispatch/environment/reviewer reais. O run-name MUST vincular os seletores e rerun MUST ser recusado. Token SHALL transitar somente pelo stdin privado. Evidência sem execução dedicada comprovada MUST ser recusada antes da manutenção. Canais API/web e inventário MUST permanecer inalterados.
+
+#### Scenario: Aprovação remota pertence a outro programa
+- **WHEN** o título da execução ou environment/reviewer não corresponde aos seletores aprovados
+- **THEN** o caller recusa sem iniciar manutenção, signals ou migrations
+
+#### Scenario: Compatibilidade não tem execução dedicada comprovada
+- **WHEN** o recibo não aponta a um job dedicado concluído no sourceSHA informado
+- **THEN** a publicação recusa antes da manutenção, preservando o programa preparado
