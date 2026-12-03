@@ -424,6 +424,7 @@ def test_coordinated_b1_scope_accepts_approved_components_and_rejects_extra_file
         "frontend/app/admin/platform/page.tsx",
         "scripts/global_postgresql_maintenance_executor.py",  # manutenção B1 restrita
         "scripts/global_postgresql_host_drain.py",  # drenagem B1 com journal
+        "scripts/global_postgresql_publication_models.py",  # candidatos B1 sem deploy implícito
     )
     for name in components:
         path = root / name
