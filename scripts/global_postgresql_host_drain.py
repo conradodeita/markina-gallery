@@ -38,7 +38,11 @@ class HostDrain:
         return "HostDrain(private_plan=True)"
 
     def _current_fingerprint(self):
-        return bridge.digest({"maintenance": self._maintenance.fingerprint,
+        return bridge.digest(self.private_context)
+
+    @property
+    def private_context(self):
+        return deepcopy({"maintenance": self._maintenance.fingerprint,
             "observer": self._observer._plan, "networks": self._observer._networks,
             "handlers": self._observer._handlers, "models": self._sources, "mode": self._mode})
 

@@ -277,3 +277,15 @@ O programa SHALL vincular bundle/modelos/manutenção/drenagem e compatibilidade
 #### Scenario: Inventário de reabertura contém container adicional
 - **WHEN** um peer não pertence aos originais preservados ou aos novos IDs do journal
 - **THEN** o tráfego continua em manutenção e a liberação é recusada
+
+### Requirement: Caller B1 reconstitui somente o programa privado comprovado
+
+O staging SHALL preservar o contexto de drenagem vinculado ao fingerprint existente. O loader SHALL aceitar somente SHA/digests e revalidar metadata privada, programa/manutenção/drenagem e bundle real pelo verificador existente antes de retornar objetos. Caminho livre, recibo JSON como prova do bundle e substituição de contexto ausente MUST ser recusados. Carregar o programa MUST NOT executar ou autorizar automaticamente a janela.
+
+#### Scenario: Contexto privado diverge do programa
+- **WHEN** o contexto de drenagem ou o pacote em cache não corresponde aos digests aprovados
+- **THEN** o loader recusa sem comandos mutáveis nem sobrescrita do journal
+
+#### Scenario: Nova invocação usa programa já iniciado
+- **WHEN** o journal de manutenção ou publicação não está preparado
+- **THEN** o loader recusa e preserva a evidência da tentativa anterior
