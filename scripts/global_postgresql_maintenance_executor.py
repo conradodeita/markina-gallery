@@ -60,6 +60,16 @@ def _projection(item):
     # Endpoint aliases include engine-generated IDs. Semantic proof and pinned
     # network IDs verify them separately rather than discarding unknown aliases.
     value.pop("networks")
+    return _canonical_projection(value)
+
+
+def _canonical_projection(value):
+    value = deepcopy(value)
+    if "MaskedPaths" in value["host"]:
+        paths = value["host"]["MaskedPaths"]
+        _require(isinstance(paths, list) and all(isinstance(path, str) for path in paths)
+                 and len(paths) == len(set(paths)))
+        value["host"]["MaskedPaths"] = sorted(paths)
     return value
 
 
@@ -239,7 +249,7 @@ class MaintenanceExecutor:
         resolved = self._resolve(model)
         image = json.loads(self._docker(["image", "inspect", self._plan["binding"]["image_id"]]))[0]
         prove_nginx_model(resolved, item, image)
-        _require(_projection(item) == self._plan["projection"])
+        _require(_projection(item) == _canonical_projection(self._plan["projection"]))
         for path, expected in hashes.items():
             value = self._docker(["exec", item["Id"], "sha256sum", path])
             _require(value.strip() == expected + "  " + path)

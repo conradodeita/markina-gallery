@@ -177,4 +177,9 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 26. Leitura de configuração protegida pelo probe de sintaxe
 
 - [x] 26.1 Reproduzir e corrigir somente a leitura DAC do probe isolado, mantendo arquivos0600/UIDs/binds do servidor e rootfsRO/networknone. Falha47204503196 ocorreu antes de manutenção/migration, journalsyntax_start_attempted e probe5af6b5e exited1; nove bindings ativos iguais. Não repetir programa recusado.
-- [ ] 26.2 Validar recusa anterior e leitura corrigida com arquivo sintético0600/uid1001, regressões do executor, lint/OpenSpec/CI; preparar plano de nova unidade somente após integração, preservando journals/recursos da falha.
+- [x] 26.2 Validar recusa anterior e leitura corrigida com arquivo sintético0600/uid1001, regressões do executor, lint/OpenSpec/CI; preparar plano de nova unidade somente após integração, preservando journals/recursos da falha. Evidência:56contratos e reprodução real, CI495/mainba7e11f9 verde, bundle47215929533 e prova47217963908 aprovados, programa cd09e981 preparado/relido sem tentativas. Publicação ainda aguarda autorização própria.
+
+## 27. Comparação semântica de MaskedPaths sem perda de proteção
+
+- [x] 27.1 Reproduzir diferença somente de ordem e normalizar exclusivamente MaskedPaths na projeção Nginx B1, preservando comparação dos demais campos, hashes brutos de peers e plano/fingerprint privado; recusar valores inválidos/duplicados e alterações do conjunto pela prova semântica existente.
+- [ ] 27.2 Validar permutação e recusas em testes do executor/programa/loader, lint/OpenSpec/CI; reconciliar inventário/proveniência do Nginx recuperado antes de qualquer novo plano/janela. Nenhum deploy autorizado por esta correção.
