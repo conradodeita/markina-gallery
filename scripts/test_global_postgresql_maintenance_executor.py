@@ -104,6 +104,10 @@ class Host:
             return ""
         if command[0] == "create":
             assert self.record()["phase"] == "syntax_create_attempted"
+            capabilities = {command[index + 1] for index, arg in enumerate(command) if arg == "--cap-add"}
+            assert capabilities == {"CHOWN", "DAC_READ_SEARCH"}
+            assert command[command.index("--network") + 1] == "none" and "--read-only" in command
+            assert command[command.index("--cap-drop") + 1] == "ALL"
             name = command[command.index("--name") + 1]
             self.syntax = {"Id": "f" * 64, "Name": "/" + name,
                            "Config": {"Labels": {"io.pickyourpic.b1-syntax": self.executor.fingerprint}},
