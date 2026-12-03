@@ -1,6 +1,8 @@
 """Contratos do canal B1; GitHub/SSH/host são fronteiras sintéticas."""
+import hashlib
 import importlib
 import json
+import os
 import subprocess
 import sys
 from copy import deepcopy
@@ -29,14 +31,16 @@ def approved(monkeypatch):
            "display_title": "B1 apply " + SHA + " " + "b" * 64 + " " + "c" * 64}
     policy = {"id": 12, "protection_rules": [{"type": "required_reviewers", "reviewers": [
         {"type": "User", "reviewer": {"id": caller.OWNER}}]}]}
-    review = [{"state": "approved", "environments": [{"id": 12, "name": "global-backup-release"}],
+    review = [{"state": "approved", "environments": [{"id": 12, "name": "production"}],
                "user": {"id": caller.OWNER}}]
-    responses = {"/actions/runs/7": run, "/environments/global-backup-release": policy,
+    bundle_review = [{"state": "approved", "environments": [{"id": 13, "name": "global-backup-release"}], "user": {"id": caller.OWNER}}]
+    responses = {"/actions/runs/7": run, "/environments/production": policy,
+                 "/environments/global-backup-release": {**deepcopy(policy), "id": 13},
                  "/actions/runs/7/approvals": review, "/commits/main": {"sha": SHA}}
     monkeypatch.setattr(auth, "get", lambda path: deepcopy(responses[path]))
     verified = []
     monkeypatch.setattr(auth._ci, "verify_remote", lambda sha, token: verified.append((sha, token)))
-    return SimpleNamespace(auth=auth, responses=responses, verified=verified, run=run, policy=policy, review=review)
+    return SimpleNamespace(auth=auth, responses=responses, verified=verified, run=run, policy=policy, review=review, bundle_review=bundle_review)
 
 
 def test_authorization_requires_remote_validation_then_exact_phase_and_sha(approved):
@@ -90,7 +94,7 @@ def test_phase_binding_requires_completed_approved_bundle_run(approved):
         _maintenance=SimpleNamespace(fingerprint="d" * 64), _drain=SimpleNamespace(fingerprint="e" * 64))
     setup.responses["/actions/runs/9"] = dict(setup.run, path=".github/workflows/global-postgresql-backup-release.yml",
                                             status="completed", conclusion="success")
-    setup.responses["/actions/runs/9/approvals"] = setup.review
+    setup.responses["/actions/runs/9/approvals"] = setup.bundle_review
     setup.auth.bind(executor)
     assert setup.auth.authorize("apply", SHA, "d" * 64) is True
     assert setup.auth.authorize("execute-publication", SHA, "c" * 64) is True
@@ -109,7 +113,7 @@ def test_compatibility_approval_cannot_authorize_publication(approved, monkeypat
     auth.validate()
     setup.responses["/actions/runs/9"] = dict(setup.run, path=".github/workflows/global-postgresql-backup-release.yml",
                                             status="completed", conclusion="success")
-    setup.responses["/actions/runs/9/approvals"] = setup.review
+    setup.responses["/actions/runs/9/approvals"] = setup.bundle_review
     proof = SimpleNamespace(plan={"sha": SHA}, fingerprint="e" * 64)
     auth.bind_compatibility(proof, 9)
     assert auth.authorize("prove-compatibility", SHA, "e" * 64) is True
@@ -171,35 +175,82 @@ def test_transport_is_private_json_stdin_and_cannot_insert_shell_lines(tmp_path)
     value = request(); value["token"] = "synthetic-$(echo-secret)-'PYP_B1_REQUEST'"
     env = {"GITHUB_SHA": SHA, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_TOKEN": value["token"],
            "B1_CANDIDATE": value["candidate"], "B1_PROGRAM": value["program"]}
-    destination = tmp_path / "request.sh"
+    destination = tmp_path / "request.json"
     renderer.render(destination, env)
     text = destination.read_text(encoding="utf-8")
-    encoded = text.split("<<'PYP_B1_REQUEST'\n", 1)[1]
-    assert json.loads(encoded.splitlines()[0]) == value and encoded.splitlines()[1:] == ["PYP_B1_REQUEST"]
+    assert json.loads(text) == value and len(text.splitlines()) == 1
     with pytest.raises(FileExistsError): renderer.render(destination, env)
     if sys.platform == "linux":
         assert destination.stat().st_mode & 0o777 == 0o600
-        assert subprocess.run(["bash", "-n", str(destination)], check=False).returncode == 0
+        assert not text.startswith("#!/")
 
 
 def test_workflow_keeps_dispatch_review_and_stdin_boundaries():
     root = Path(__file__).resolve().parents[1]
     text = (root / caller.WORKFLOW).read_text(encoding="utf-8")
-    assert "environment: global-backup-release" in text and "cancel-in-progress: false" in text
+    assert "environment: production" in text and "cancel-in-progress: false" in text
     assert "github.run_attempt == 1" in text and "run-name: B1 apply" in text
     assert 'python -m scripts.render_global_postgresql_publication_request' in text
-    assert '< "$b1_temp/request.sh"' in text
+    assert '< "$b1_temp/request.json"' in text
     assert "workflow_run:" not in text and "pull_request:" not in text
 
 
 def test_compatibility_workflow_and_renderer_use_only_compatibility_selector(tmp_path):
     root = Path(__file__).resolve().parents[1]
     workflow = (root / caller.COMPATIBILITY_WORKFLOW).read_text(encoding="utf-8")
-    assert "b1-facial-schema-compatibility:" in workflow and "environment: global-backup-release" in workflow
+    assert "b1-facial-schema-compatibility:" in workflow and "environment: production" in workflow
     assert "run-name: B1 compatibility" in workflow and "github.run_attempt == 1" in workflow
     env = {"GITHUB_SHA": SHA, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_TOKEN": TOKEN,
            "B1_COMPATIBILITY": "d" * 64}
     destination = tmp_path / "compatibility.sh"
     renderer.render(destination, env)
-    value = json.loads(destination.read_text(encoding="utf-8").split("<<'PYP_B1_REQUEST'\n")[1].splitlines()[0])
+    value = json.loads(destination.read_text(encoding="utf-8"))
     assert value["compatibility"] == "d" * 64 and "program" not in value and "candidate" not in value
+
+
+def test_bundle_review_cannot_replace_host_operation_review(approved):
+    approved.responses["/actions/runs/7/approvals"] = approved.bundle_review
+    with pytest.raises(caller.CallerError):
+        approved.auth.validate()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="real POSIX forced-command boundary")
+@pytest.mark.parametrize("kind", ["valid", "tampered_launcher", "arbitrary_command"])
+def test_forced_b1_command_pins_source_and_leaves_stdin_as_data(tmp_path, kind):
+    root = Path(__file__).resolve().parents[1]
+    tools = tmp_path / "bin"; tools.mkdir()
+    launcher = root / "scripts/launch_global_postgresql_publication.sh"
+    payload = tmp_path / "launcher.sh"
+    payload.write_text(launcher.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    if kind == "tampered_launcher":
+        payload.write_text(payload.read_text() + "echo unreviewed\n")
+    wrapper = tmp_path / "wrapper.sh"
+    wrapper.write_text((root / "scripts/production-preflight-ssh-wrapper.sh").read_text(encoding="utf-8")
+                       .replace("/opt/markina-gallery", str(tmp_path)), encoding="utf-8", newline="\n")
+
+    def executable(name, body):
+        path = tools / name
+        path.write_text("#!" + sys.executable + "\n" + body, encoding="utf-8")
+        path.chmod(0o700)
+
+    executable("curl", "import sys,pathlib\nsys.stdout.buffer.write(pathlib.Path(" + repr(str(payload)) + ").read_bytes())\n")
+    executable("git", "import sys,hashlib\nb=sys.stdin.buffer.read();print(hashlib.sha1(b'blob '+str(len(b)).encode()+b'\\0'+b).hexdigest())\n")
+    executable("bash", "import sys,json\nprint(json.dumps({'argv':sys.argv[1:],'data':json.load(sys.stdin)}))\n")
+    value = request(); value["token"] = "synthetic-$(touch-should-never-execute)"
+    env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+           "SSH_ORIGINAL_COMMAND": "MARKINA_B1_TARGET_SHA=" + SHA if kind != "arbitrary_command" else "bash -s"}
+    result = subprocess.run(["/bin/bash", str(wrapper)], env=env, input=json.dumps(value),
+                            capture_output=True, text=True, timeout=15, check=False)
+    if kind != "valid":
+        assert result.returncode != 0
+        assert ("script diverge" if kind == "tampered_launcher" else "comando SSH") in result.stderr
+        assert value["token"] not in result.stdout + result.stderr
+        return
+    assert result.returncode == 0, result.stderr
+    observed = json.loads(result.stdout)
+    assert observed["data"] == value and observed["argv"][0] == "-c"
+    assert observed["argv"][1] == launcher.read_text(encoding="utf-8").rstrip("\n")
+    assert observed["argv"][2:4] == ["--", SHA]
+    source = (root / "scripts/global_postgresql_publication_caller.py").read_bytes().replace(b"\r\n", b"\n")
+    assert observed["argv"][4] == hashlib.sha1(b"blob " + str(len(source)).encode() + b"\0" + source).hexdigest()
+    assert value["token"] not in json.dumps(observed["argv"])

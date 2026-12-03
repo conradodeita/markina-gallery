@@ -119,7 +119,9 @@ class MaintenanceExecutor:
         self.fingerprint = bridge.digest(plan)
         candidate = plan["models"]["candidate_sha256"]
         _require(re.fullmatch(r"[a-f0-9]{64}", candidate) is not None)
-        self.directory = ROOT / candidate
+        execution_sha = plan["models"].get("execution_sha")
+        _require(execution_sha is None or execution_sha == plan["sha"])
+        self.directory = ROOT / (candidate + ("-" + execution_sha if execution_sha is not None else ""))
         self.phase = "not_started"
         self._lock_descriptor = None
 

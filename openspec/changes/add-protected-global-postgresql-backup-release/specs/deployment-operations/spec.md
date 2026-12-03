@@ -2,6 +2,26 @@
 
 ## ADDED Requirements
 
+### Requirement: Operação B1 usa o canal SSH restrito configurado
+
+Workflows de compatibilidade/publicação SHALL usar o environment production e comprovar sua revisão humana real; revisão do bundle MUST permanecer em global-backup-release. O canal SHALL aceitar somente opcode B1 com SHA completo e launcher/caller pinados, recebendo apenas JSON no stdin. Shell arbitrário do cliente, credenciais em argv e alterações implícitas de segredos MUST ser recusados.
+
+#### Scenario: Configuração de conexão não pertence ao ambiente do job
+- **WHEN** o workflow não recebe os cinco parâmetros SSH exigidos
+- **THEN** recusa antes de conectar e não gera evidência de compatibilidade
+
+#### Scenario: Cliente envia outro comando ou outro conteúdo executável
+- **WHEN** o comando não corresponde ao opcode fechado ou o launcher diverge do blob revisado
+- **THEN** o wrapper recusa sem executar o payload do cliente
+
+### Requirement: Nova preparação preserva plano de outra revisão
+
+Preparações com execution_sha SHALL usar diretório composto pelo hash da candidata e SHA, com seu modelo apontando à mesma versão. Planos legados SHALL permanecer imutáveis e só serão aceitos para o SHA que registram.
+
+#### Scenario: Mesmo Nginx candidato e outro SHA aprovado
+- **WHEN** uma nova unidade é preparada após correção de transporte
+- **THEN** seus arquivos ficam em namespace distinto, sem sobrescrever o plano anterior
+
 ### Requirement: Publicação preserva variável ausente nos workers
 
 O preparador B1 SHALL preservar a ausência de LANG no worker e preview-adjustment-worker quando a imagem candidata acrescenta esse default. Compose MUST representar a remoção explicitamente e o executor MUST comprovar o mesmo ambiente efetivo no Engine. Outros defaults novos e qualquer unset em API/web MUST continuar recusados.

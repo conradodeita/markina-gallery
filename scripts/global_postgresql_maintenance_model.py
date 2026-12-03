@@ -135,13 +135,15 @@ def prove_nginx_model(document, item, image):
 
 def prepare_maintenance_models(source_model, candidate, image, *, expected_container_id,
                                expected_image_id, expected_runtime_sha256,
-                               expected_model_sha256, observe, resolve_compose):
+                               expected_model_sha256, observe, resolve_compose, execution_sha=None):
     """Trusted callbacks must observe the pinned host and resolve Compose read-only.
 
     Caller retains source-file hash/provenance approval and verifies original
     bytes when installing. This function cannot attest remote paths or content.
     """
     try:
+        _require(execution_sha is None or (isinstance(execution_sha, str)
+                 and re.fullmatch(r"[a-f0-9]{40}", execution_sha)), "b1_maintenance_model_sha_invalid")
         _require(all(isinstance(value, str) and re.fullmatch(pattern, value) for value, pattern in (
             (expected_container_id, r"[a-f0-9]{64}"), (expected_image_id, r"sha256:[a-f0-9]{64}"),
             (expected_runtime_sha256, r"[a-f0-9]{64}"), (expected_model_sha256, r"[a-f0-9]{64}"))),
@@ -175,7 +177,8 @@ def prepare_maintenance_models(source_model, candidate, image, *, expected_conta
         prove_nginx_model(resolved, item, image)
         checked_observe()
         candidate_hash = candidate.summary["candidate_sha256"]
-        destination = f"/var/lib/markina-gallery/b1-maintenance/{candidate_hash}/nginx.conf"
+        namespace = candidate_hash + ("-" + execution_sha if execution_sha is not None else "")
+        destination = f"/var/lib/markina-gallery/b1-maintenance/{namespace}/nginx.conf"
         proposed = _replace_source(original, destination)
         resolved_candidate = deepcopy(resolve_compose(json.dumps(proposed)))
         _service(resolved_candidate, expected_image_id)
@@ -183,7 +186,8 @@ def prepare_maintenance_models(source_model, candidate, image, *, expected_conta
                  "b1_maintenance_model_resolution_changed")
         checked_observe()
         return MaintenanceModels(source_model, original, proposed, {
-            **candidate.summary, "source_model_sha256": expected_model_sha256,
+            **candidate.summary, **({"execution_sha": execution_sha} if execution_sha is not None else {}),
+            "source_model_sha256": expected_model_sha256,
             "original_resolved_sha256": bridge.digest(resolved),
             "candidate_model_sha256": bridge.digest(proposed),
             "candidate_resolved_sha256": bridge.digest(resolved_candidate),

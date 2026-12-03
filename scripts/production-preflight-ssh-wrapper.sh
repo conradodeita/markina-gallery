@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ForcedCommand para a chave read-only de preflight. Instalar cÃƒÂ³pia root-owned
+# ForcedCommand: inventários e operações B1 com aprovação verificada. Instalar cópia root-owned
 # como /usr/local/sbin/markina-gallery-preflight-ssh-wrapper e referenciar
 # com restrict,command= em authorized_keys.
 set -Eeuo pipefail
@@ -15,6 +15,8 @@ readonly ORDERS_SCRIPT_BLOB_SHA="f45b16ca2d748172ca617c78e31de6cff2fa4289"
 readonly PREVIEW_MIGRATION_INVENTORY_BLOB_SHA="1296ccb0e0f6295bc07b30837fc5043e7dac4db6"
 readonly APP_ENV_INVENTORY_BLOB_SHA="8a460514b25ee26355e5252815096940b5736083"
 readonly APP_BASE_IMAGE_EXPORT_BLOB_SHA="86a8a858682dd7ce5869df973f2099558c5d9926"
+readonly B1_LAUNCHER_BLOB_SHA="c12ee63729fcfe73844ac9106eb9369800422d09"
+readonly B1_CALLER_BLOB_SHA="e5dc8ad654f1da0e533bd748cdc1f34820b9dbc1"
 
 fail() { echo "production-preflight: $*" >&2; exit 1; }
 
@@ -22,7 +24,12 @@ original_command="${SSH_ORIGINAL_COMMAND:-}"
 
 inventory_runtime="bash"
 inventory_arguments=()
-if [[ "$original_command" =~ ^MARKINA_TARGET_SHA=([0-9a-f]{40})$ ]]; then
+if [[ "$original_command" =~ ^MARKINA_B1_TARGET_SHA=([0-9a-f]{40})$ ]]; then
+  target_sha="${BASH_REMATCH[1]}"
+  script_name="launch_global_postgresql_publication.sh"
+  script_blob_sha="$B1_LAUNCHER_BLOB_SHA"
+  inventory_runtime="b1-protected"
+elif [[ "$original_command" =~ ^MARKINA_TARGET_SHA=([0-9a-f]{40})$ ]]; then
   target_sha="${BASH_REMATCH[1]}"
   script_name="deploy-prod-facial-services.sh"
   script_blob_sha="$FACIAL_SCRIPT_BLOB_SHA"
@@ -114,8 +121,11 @@ script_body="$(curl --location --fail --silent --show-error --proto '=https' --p
 actual_blob_sha="$(printf '%s\n' "$script_body" | git hash-object --stdin)"
 [[ "$actual_blob_sha" == "$script_blob_sha" ]] || fail "script diverge do blob revisado"
 
-# Stdin vem exclusivamente do conteÃƒÂºdo cujo hash acabou de ser validado.
-if [[ "$inventory_runtime" == "python" ]]; then
+# Inventários recebem fonte pinada; B1 mantém stdin exclusivamente como JSON.
+if [[ "$inventory_runtime" == "b1-protected" ]]; then
+  # Only the pinned launcher is executable; SSH stdin remains JSON data.
+  exec bash -c "$script_body" -- "$target_sha" "$B1_CALLER_BLOB_SHA"
+elif [[ "$inventory_runtime" == "python" ]]; then
   printf '%s\n' "$script_body" | PYTHONPATH="$PROJECT_ROOT/scripts" \
     python3 -B - "$inventory_mode" --sha "$target_sha"
 elif [[ "$inventory_runtime" == "preview-migration-python" ]]; then
