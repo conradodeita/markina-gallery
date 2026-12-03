@@ -112,6 +112,27 @@ def _replace_source(document, source):
     return result
 
 
+def prove_nginx_model(document, item, image):
+    """Nginx-only semantic proof; never broadens public API/web guards."""
+    service = _service(document, image["Id"])
+    labels, state = item["Config"]["Labels"], item["State"]
+    _require(item["Image"] == image["Id"]
+             and labels.get("com.docker.compose.project") == "markina-gallery"
+             and labels.get("com.docker.compose.service") == "nginx"
+             and state.get("Running") is True and not state.get("Paused")
+             and not state.get("Restarting") and state.get("Health", {}).get("Status") == "healthy"
+             and item["Config"].get("StopSignal") == "SIGQUIT"
+             and item["HostConfig"].get("PortBindings") == RUNTIME_PORT
+             and item["NetworkSettings"].get("Ports") == RUNTIME_PORT,
+             "b1_maintenance_model_runtime_invalid")
+    _require(service.get("container_name") == item["Name"].lstrip("/"),
+             "b1_maintenance_model_container_name_invalid")
+    model_copy, item_copy = deepcopy(service), deepcopy(item)
+    model_copy.pop("ports")
+    item_copy["HostConfig"]["PortBindings"] = {}
+    return bridge._prove_service_model_fields("nginx", model_copy, document, item_copy, image)
+
+
 def prepare_maintenance_models(source_model, candidate, image, *, expected_container_id,
                                expected_image_id, expected_runtime_sha256,
                                expected_model_sha256, observe, resolve_compose):
@@ -151,14 +172,7 @@ def prepare_maintenance_models(source_model, candidate, image, *, expected_conta
 
         item = checked_observe()
         resolved = deepcopy(resolve_compose(source_model.decode("utf-8")))
-        service = _service(resolved, expected_image_id)
-        _require(service.get("container_name") == item["Name"].lstrip("/"),
-                 "b1_maintenance_model_container_name_invalid")
-        # Scope-specific port proof above. The public API/web guards stay intact.
-        model_copy, item_copy = deepcopy(service), deepcopy(item)
-        model_copy.pop("ports")
-        item_copy["HostConfig"]["PortBindings"] = {}
-        bridge._prove_service_model_fields("nginx", model_copy, resolved, item_copy, image)
+        prove_nginx_model(resolved, item, image)
         checked_observe()
         candidate_hash = candidate.summary["candidate_sha256"]
         destination = f"/var/lib/markina-gallery/b1-maintenance/{candidate_hash}/nginx.conf"

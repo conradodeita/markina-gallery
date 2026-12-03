@@ -9,7 +9,7 @@ Revisão de 29/11/2026. Este artefato fixa paths por referência e SHA de origem
 | W1: #458 Stitch | `origin/codex/stitch-photographer-overview` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `56488485a4ccf8f8d24eed50ce934a7fab147fc4` | 113 |
 | W1: #460 Termos | `origin/codex/terms-before-upload-guidance` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `4d9f410469b36d025c65f4dc7483718078e9fbb0` | 14 |
 | W1: carteira finita do proprietário | `origin/codex/owner-finite-credits` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `a0582467ab7ab150344fc80d2823dc64fec3ec1a` | 19 |
-| B1: #443 backup global | `main coordenada + controles B1` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `fb404f891499a7689b61c1b2b26364e82c5407a8` | 216 |
+| B1: #443 backup global | `main coordenada + controles B1` | `ad2e7ec171657862b6293be5260c912c47a5c815` | `2c546308df0b9ea31bb1e47db52e8f4257b0a0e3` | 237 |
 
 `origin/main` foi consultada remotamente em 29/11/2026 e respondeu `ad2e7ec171657862b6293be5260c912c47a5c815`. Os três insumos W1 usam essa mesma base; B1 #443 usa a merge-base anterior `f3a7f04f8b5f992ddc57d25027788326f3bcf89b`. As referências remotas foram revalidadas com `git ls-remote`. Os PRs #443, #458 e #460 estavam Draft na consulta pública de 29/11; os checks de CI não foram consultados nesta revisão. A ref da carteira finita foi observada localmente/remotamente, mas nenhum PR correspondente foi confirmado nesta revisão.
 
@@ -170,6 +170,10 @@ União deduplicada de #458, #460 e carteira finita: 141 paths. Excluem-se os doi
 ## B1 — backup global
 
 Transição coordenada autorizada em 01/12/2026. Fonte de produto: main fb404f891499a7689b61c1b2b26364e82c5407a8, CI 46783570600 success; o novo SHA de contrato deverá receber CI própria. Base preservada ad2e7ec171657862b6293be5260c912c47a5c815. Inclui hotfixes, carteira finita, arquivo frio e controles B1; não amplia o gate API/web. Blobs do candidato final são fixados pelo manifesto existente; esta lista não é autorização operacional. Referências W1 e snapshots anteriores abaixo são históricos.
+
+Reconciliação em02/12/2026 contra candidato54eb3477:235paths desde a mesma base,19adições de controle já implementadas nas tasks13–20. Modelos privados instalados, observação, coordenadores, preparação/aplicação/reversão Nginx, drenagem e seus testes/plano estão enumerados abaixo por path exato; nenhum prefixo genérico foi autorizado. PR484/485 ainda exigem seus gates finais/integração; essa enumeração não alega CI verde desses SHAs ou autoriza operação. O manifesto final deve ser recalculado no SHA efetivamente integrado, sem renovar a base para esconder alterações. Ferramentas/credenciais/arquivos privados do host e artefatos de temp permanecem fora do pacote fonte.
+
+Complemento da task21 no candidato2c546308: mais2paths exatos do preparador puro de modelos candidatos e regressões, total237desde a mesma base. Esse preparador preserva configuração, vincula imagens ao bundle e não publica serviços nem comprova compatibilidade de schema. A candidata completa ainda exige CI/manifesto/bundle/inventário/aprovação próprios.
 
 - `.github/workflows/ci.yml`
 - `.github/workflows/global-postgresql-backup-release.yml`
@@ -387,6 +391,27 @@ Transição coordenada autorizada em 01/12/2026. Fonte de produto: main fb404f89
 - `scripts/test_selective_postgresql_host.py`
 - `scripts/test_selective_postgresql_isolator.py`
 - `scripts/test_upload_lock_postgres.py`
+- `openspec/changes/add-protected-global-postgresql-backup-release/maintenance-window-plan.md`
+- `scripts/global_postgresql_host_drain.py`
+- `scripts/global_postgresql_host_observation.py`
+- `scripts/global_postgresql_initial_quiescence.py`
+- `scripts/global_postgresql_legacy_preview.py`
+- `scripts/global_postgresql_maintenance.py`
+- `scripts/global_postgresql_maintenance_executor.py`
+- `scripts/global_postgresql_maintenance_model.py`
+- `scripts/global_postgresql_quiescence.py`
+- `scripts/global_postgresql_writer_models.py`
+- `scripts/test_global_postgresql_host_drain.py`
+- `scripts/test_global_postgresql_host_observation.py`
+- `scripts/test_global_postgresql_initial_quiescence.py`
+- `scripts/test_global_postgresql_legacy_preview.py`
+- `scripts/test_global_postgresql_maintenance.py`
+- `scripts/test_global_postgresql_maintenance_executor.py`
+- `scripts/test_global_postgresql_maintenance_model.py`
+- `scripts/test_global_postgresql_quiescence.py`
+- `scripts/test_global_postgresql_writer_models.py`
+- `scripts/global_postgresql_publication_models.py`
+- `scripts/test_global_postgresql_publication_models.py`
 
 ## Paths compartilhados resolvidos
 

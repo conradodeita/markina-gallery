@@ -30,7 +30,7 @@ A troca e a reversão exigem recriar o Nginx Markina; haverá breve indisponibil
 4. Sob lock comum do release, instalar arquivos privados imutáveis em raiz própria `/var/lib/markina-gallery/b1-maintenance` com ancestrais root e sem alterar `deploy-state` ou suas permissões. Preservar par original/candidato e recibo; conferir ownership, ausência de links, hashes e configuração real montada.
 5. Provar sintaxe da candidata em ambiente isolado compatível antes da troca. Não reutilizar o operador0090, Compose genérico nem o comando API/web de reload como instalador de manutenção.
 
-## Aplicação proposta — ainda não implementada nem executada
+## Aplicação implementada localmente — ainda não executada no servidor
 
 - Revalidar o proxy e todos os peers, mantendo o lock comum e registrando estado anterior.
 - Parar somente o Nginx comprovado de forma graciosa com SIGQUIT e sem fallback SIGKILL. O mecanismo histórico `docker stop --timeout -1` é candidato de reutilização; timeout/retorno incerto interrompe o fluxo, sem repetir nem remover container em execução.
@@ -44,4 +44,6 @@ Usar o modelo original privado comprovado, com os arquivos originais intactos. R
 
 ## Limites atuais
 
-Nenhuma instalação, parada, recriação, reload, HTTP503 ativo, migration ou publicação foi realizada. O próximo recorte deve concretizar o executor e seu recibo/reversão localmente, antes de solicitar a autorização operacional final. Tasks16.4/17.3/6.4 permanecem abertas.
+Biblioteca `global_postgresql_maintenance_executor.py` implementa instalação privada, journal, lock comum efetivamente adquirido, teste de sintaxe isolado e aplicação/reversão por comandos restritos. Testes POSIX reais para arquivos/lock; roundtrip com Docker/HTTP sintéticos; teste de sintaxe Nginx real local com fontes sintéticas, network none/rootfs RO e somente capability CHOWN para validar os diretórios de cache, sem portas e sem pull. O container de teste encerrado é removido por ID/label comprovados e sua ausência conferida; timeout não autoriza matar o teste.
+
+Nenhuma instalação, parada, recriação, reload, HTTP503 ativo, migration ou publicação foi realizada no servidor. A biblioteca exige callback confiável de autorização do caller para operação/SHA/fingerprint; não fornece CLI nem autentica CI/aprovação humana por JSON. Falta wrapper protegido e ligação com a drenagem/publicação. A reversão atual exige peers iguais ao inventário da instalação; eventual substituição intencional de API/web/workers pelo B1 exigirá inventário aprovado atualizado e contrato explícito antes da reabertura, sem afrouxar o guard de peers por inferência. Tasks16.4/17.3/6.4 permanecem abertas.

@@ -209,3 +209,55 @@ O coordenador inicial SHALL drenar API e quatro consumidores compatíveis antes 
 #### Scenario: Manutenção ou identidade deixa de ser comprovada
 - **WHEN** a evidência muda em qualquer fase
 - **THEN** o coordenador interrompe novos sinais sem reiniciar processos ou enfraquecer o contrato normal
+
+### Requirement: Executor de manutenção conserva plano e tentativas
+
+O executor B1 SHALL instalar plano/modelos privados imutáveis e adquirir o lock comum real antes de operar. SHA/fingerprint e hashes MUST ser exatos. Cada comando mutável SHALL ter tentativa persistida antes da chamada. Estado incerto MUST recusar repetição automática, sem força ou alteração de provenance.
+
+#### Scenario: Processo interrompido após tentativa
+- **WHEN** o journal registra parada ou recriação tentada sem conclusão verificada
+- **THEN** nova aplicação ou reversão é recusada e os artefatos são preservados para diagnóstico
+
+### Requirement: Manutenção aplica e reverte somente o proxy comprovado
+
+O executor SHALL comprovar configuração, redes, fontes e peers antes/depois da troca exclusiva do Nginx Markina. Parada MUST ser graciosa sem fallback forçado. Sucesso SHALL exigir saúde e HTTP local/público coerentes; reversão SHALL usar o modelo original e exigir tráfego saudável. A biblioteca MUST NOT autorizar migration ou operação remota por si só.
+
+#### Scenario: Candidata saudável mas sem barreira pública
+- **WHEN** o Nginx responde saudável porém uma rota de aplicação não retorna503 no destino aprovado
+- **THEN** o executor não registra manutenção verificada nem prossegue para migration
+
+#### Scenario: Peer ou origem muda
+- **WHEN** um serviço vizinho, rede ou arquivo aprovado diverge durante a operação
+- **THEN** o executor recusa conclusão sem reparar, reiniciar ou sobrescrever recursos
+
+#### Scenario: Sintaxe usa upstream com nome interno
+- **WHEN** a candidata aprovada contém nomes literais de backends a resolver durante nginx-t
+- **THEN** o teste isolado SHALL mapeá-los somente para loopback, com rede desabilitada, sem alterar bytes/DNS reais ou alegar conectividade dos backends
+
+### Requirement: Adapter B1 persiste sinais sob manutenção e lock
+
+O adapter SHALL vincular planos/handlers/modelos/maintenance a fingerprint aprovado, adquirir o lock comum e reutilizar os coordenadores existentes. Cada sinal explícito SHALL ter tentativa durável anterior. Manutenção503 e observações de lifecycle MUST permanecer comprovadas; nova execução com journal existente MUST ser recusada. Sucesso MUST NOT autorizar migration/publicação.
+
+#### Scenario: Fonte de modelo muda antes da drenagem
+- **WHEN** um dos seis modelos privados não corresponde ao hash/plano aprovado
+- **THEN** o adapter recusa antes de sinalizar qualquer writer
+
+#### Scenario: Writer parado libera IP dinâmico
+- **WHEN** somente campos dinâmicos conhecidos mudam nos mesmos seis containers comprovados
+- **THEN** a drenagem continua pela prova de lifecycle sem ignorar alteração de configuração ou dos demais peers
+
+#### Scenario: Tentativa de sinal já registrada
+- **WHEN** uma execução anterior deixou journal de drenagem para o fingerprint
+- **THEN** o adapter preserva o estado e recusa nova execução sem reenviar sinais
+
+### Requirement: Modelos de publicação B1 fixam configuração e imagens
+
+O preparador SHALL comprovar bundle/imagens e bindings dos quatro serviços permitidos antes de clonar modelos. Somente imagem, versão e metadata gerenciada SHALL mudar. Comandos, defaults, políticas e configuração privada MUST ser preservados; novos defaults de ambiente/porta/volume MUST ser recusados. O resultado MUST permanecer candidato privado sem instalar/publicar serviços ou autorizar migration.
+
+#### Scenario: Imagem importada não pertence ao bundle
+- **WHEN** o ID, target ou revisão de uma imagem diverge do recibo verificado
+- **THEN** nenhum modelo candidato é retornado
+
+#### Scenario: Nova imagem introduz default não explicado
+- **WHEN** há variável, porta exposta ou volume não presentes no runtime aprovado
+- **THEN** a preparação recusa até revisão explícita desse delta

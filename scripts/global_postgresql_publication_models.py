@@ -1,0 +1,110 @@
+"""Candidatos privados B1; preparação pura não declara compatibilidade/deploy."""
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from dataclasses import dataclass, field
+
+from scripts import production_app_compose_bridge as bridge
+from scripts.global_postgresql_backup_release import verify_imported_bundle_images
+from scripts.global_postgresql_backup_runtime import _require_writer_identity
+
+TARGETS = {"api": "api", "web": "web", "worker": "backup-worker",
+           "preview-adjustment-worker": "backup-worker"}
+MANAGED_LABELS = {"org.opencontainers.image.revision", "com.markina-gallery.build-target"}
+
+
+class PublicationModelError(ValueError):
+    pass
+
+
+def require(condition):
+    if not condition:
+        raise PublicationModelError("b1_publication_model_evidence_invalid")
+
+
+@dataclass(frozen=True, repr=False)
+class PublicationModels:
+    _documents: dict = field(repr=False)
+    _summary: dict = field(repr=False)
+
+    def __repr__(self):
+        return "PublicationModels(private_payload=True, status='review_required')"
+
+    @property
+    def documents(self):
+        return deepcopy(self._documents)
+
+    @property
+    def summary(self):
+        return deepcopy(self._summary)
+
+
+def prepare_publication_models(receipt, imported_images, originals, expected):
+    """Originals: role->{item,image,document}; all payloads stay in trusted memory.
+
+    The caller authenticates original source provenance and receipt, resolves
+    candidate Compose, and later proves runtime/schema compatibility separately.
+    """
+    try:
+        images = dict(verify_imported_bundle_images(receipt, imported_images))
+        require(isinstance(originals, dict) and set(originals) == set(TARGETS)
+                and isinstance(expected, dict) and set(expected) == set(TARGETS))
+        documents, bindings = {}, {}
+        for role, target in TARGETS.items():
+            pair, binding = originals[role], expected[role]
+            require(isinstance(pair, dict) and set(pair) == {"item", "image", "document"}
+                    and isinstance(binding, dict)
+                    and set(binding) == {"container_id", "image_id", "configuration", "project"})
+            require(all(isinstance(binding[key], str) and re.fullmatch(pattern, binding[key])
+                        for key, pattern in (("container_id", r"[a-f0-9]{64}"),
+                                             ("image_id", r"sha256:[a-f0-9]{64}"),
+                                             ("configuration", r"[a-f0-9]{64}"),
+                                             ("project", r"markina-gallery(?:-[a-z0-9-]+)?"))))
+            item, image, source = pair["item"], pair["image"], pair["document"]
+            actual = bridge.adoption_runtime_binding({role: item})[role]
+            require(actual == {key: binding[key] for key in actual}
+                    and item["State"].get("Running") is True
+                    and item["State"].get("Health", {}).get("Status") == "healthy"
+                    and source.get("name") == binding["project"] and set(source["services"]) == {role})
+            if role == "web":
+                labels = item["Config"]["Labels"]
+                require(re.fullmatch(r"markina-gallery(?:-[a-z0-9-]+)?", binding["project"])
+                        and image["Id"] == item["Image"] and labels.get("com.docker.compose.service") == role
+                        and labels.get("com.docker.compose.project") == binding["project"])
+            else:
+                _require_writer_identity(role, item, image, expected_container_id=binding["container_id"],
+                    expected_image_id=binding["image_id"], expected_project=binding["project"])
+            bridge._prove_service_model_fields(role, source["services"][role], source, item, image)
+            # Rebuild only the representation, pinning all current defaults;
+            # the historical source must already prove the same runtime above.
+            canonical = bridge._adoption_document_fields(role, item, image, project=binding["project"])
+            canonical["name"] = binding["project"]
+            bridge._prove_service_model_fields(role, canonical["services"][role], canonical, item, image)
+            replacement = bridge.replacement_document(role, canonical, item, images[target], receipt.target_sha)
+            model = replacement["services"][role]
+            old_env = bridge.environment_map(item["Config"].get("Env") or [])
+            new_image = imported_images[target][0]["Config"]
+            require(set(bridge.environment_map(new_image.get("Env") or [])) <= set(old_env)
+                    and set(new_image.get("ExposedPorts") or {}) <= set(item["Config"].get("ExposedPorts") or {})
+                    and not new_image.get("Volumes"))
+            if role in {"worker", "preview-adjustment-worker"} and "APP_VERSION" in old_env:
+                model["environment"]["APP_VERSION"] = receipt.target_sha
+            for label in MANAGED_LABELS:
+                require(label in new_image["Labels"])
+                model["labels"][label] = new_image["Labels"][label]
+            documents[role] = bridge._escape_compose(replacement)
+            bindings[role] = actual
+        require(len({binding["container_id"] for binding in bindings.values()}) == len(TARGETS))
+        return PublicationModels(documents, {
+            "status": "review_required", "sha": receipt.target_sha, "run_id": receipt.run_id,
+            "bundle_sha256": receipt.bundle_sha256, "bindings": bindings,
+            "models": {role: bridge.digest(document) for role, document in documents.items()},
+            "candidate_images": {role: images[target] for role, target in TARGETS.items()},
+            "compose_resolution": "pending", "schema_compatibility": "pending",
+            "services_modified": False, "deployment_authorized": False,
+        })
+    except PublicationModelError:
+        raise
+    except Exception:  # noqa: BLE001 - private source/image metadata must not escape in errors
+        raise PublicationModelError("b1_publication_model_preparation_failed") from None

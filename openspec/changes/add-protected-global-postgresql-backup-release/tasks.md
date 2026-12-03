@@ -118,10 +118,26 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 17. Modelo privado da manutenção Nginx — preparação local
 
 - [x] 17.1 Preparar par original/candidato em memória com modelos resolvidos e runtime comprovados, alterando somente a origem do bind nginx.conf; preservar originais e guardas API/web. Evidência:19cenários próprios e resolução Compose real em memória no host, com provenance autenticada e todos os bindings de containers inalterados; ver maintenance-window-plan.md/validation.md.
-- [ ] 17.2 Validar preservação/recusas e integração CI proporcionalmente ao recorte; registrar plano de aplicação/reversão e limites operacionais.
+- [x] 17.2 Validar preservação/recusas e integração CI proporcionalmente ao recorte; registrar plano de aplicação/reversão e limites operacionais. Evidência: PR482/head72a70881 CI verde, merge56d5f13d; modelo privado resolvido sem operação remota.
 - [ ] 17.3 Aplicar/reverter somente após inventário atualizado, CI/SHA exatos, instalação privada e aprovação operacional próprios; a preparação não autoriza recriação do Nginx.
 
 ## 18. Ligação local da sequência inicial com o ajuste legado
 
 - [x] 18.1 Reutilizar drenagem normal para os cinco produtores compatíveis e ligar à transição legada, exigindo manutenção, modelos completos e sessões finais zero; preservar contrato normal dos seis writers. Evidência:17cenários novos/71aprovações com os coordenadores existentes, sem sinal real; CI final pendente em18.2.
-- [ ] 18.2 Validar sequência, bloqueios e recibos sanitizados com os coordenadores existentes; integrar CI e registrar limites sem sinais reais.
+- [x] 18.2 Validar sequência, bloqueios e recibos sanitizados com os coordenadores existentes; integrar CI e registrar limites sem sinais reais. Evidência: PR483/heade6014475 CI verde, mergeaf15d1ec; CI push/main46990829958 completed/success.
+
+## 19. Executor local da manutenção reversível
+
+- [x] 19.1 Implementar instalação privada imutável e journal B1 vinculados a SHA/fingerprint/modelos/bytes, com lock comum real e sem alterar provenance/bridge. Evidência: testes POSIX em root Linux conferiram publicação sem sobrescrita,0600/0700, links/hashes/lock ocupado ou substituído e erros sanitizados.
+- [x] 19.2 Implementar aplicação/reversão restrita ao Nginx comprovado, parada graciosa sem força, recriação exclusiva e verificação de configuração/HTTP/peers; persistir tentativas antes de comandos e recusar repetição incerta. Evidência: roundtrip por fronteiras Docker/HTTP sintéticas e teste de sintaxe Docker real isolado,45aprovações no recorte. CI final permanece19.3; operação remota não executada.
+- [ ] 19.3 Validar fronteiras e roundtrip em ambiente sintético isolado, revisar diff/segredos/OpenSpec e CI; manter instalação/operação no servidor sujeitas a autorização própria.
+
+## 20. Adapter de drenagem do host
+
+- [x] 20.1 Ligar observador/modelos instalados e manutenção autenticada aos coordenadores existentes, mantendo lock comum e journal separado de sinais antes de cada envio. Evidência:8cenários integrados próprios e rodada121passed com os componentes existentes antes de duas regressões finais; nenhuma chamada mutável no host.
+- [ ] 20.2 Validar conexão e recusas com fixtures integradas e CI; preservar gates de migration/publicação e aprovação operacional.
+
+## 21. Modelos candidatos dos serviços da publicação B1
+
+- [x] 21.1 Reutilizar tradução/prova/replacement existentes para preparar modelos privados de API/web/worker/ajuste, vinculados às quatro imagens do bundle, sem aplicar serviços ou alterar consumidores faciais/DB. Evidência:9cenários próprios/25aprovações com a prova de runtime existente, nenhum I/O; resolução/compatibilidade permanecem pendentes no resultado.
+- [ ] 21.2 Validar pins, defaults herdados, preservação de configuração e recusas; reconciliar paths e CI antes do executor de publicação.

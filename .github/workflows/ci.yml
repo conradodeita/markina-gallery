@@ -279,11 +279,14 @@ jobs:
           scripts/test_global_postgresql_maintenance.py
           scripts/test_global_postgresql_maintenance_model.py
           scripts/test_global_postgresql_initial_quiescence.py
+          scripts/test_global_postgresql_publication_models.py
       - name: Contratos POSIX do instalador privado B1 com fixtures
         run: >-
           sudo env PYTHONPATH="$PWD:$PWD/scripts" PYTHONDONTWRITEBYTECODE=1
           "$(command -v python)" -m pytest -q -p no:cacheprovider
           scripts/test_global_postgresql_writer_models.py
+          scripts/test_global_postgresql_maintenance_executor.py
+          scripts/test_global_postgresql_host_drain.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'
