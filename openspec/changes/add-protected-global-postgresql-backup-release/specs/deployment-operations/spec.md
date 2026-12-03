@@ -245,3 +245,15 @@ O adapter SHALL vincular planos/handlers/modelos/maintenance a fingerprint aprov
 #### Scenario: Tentativa de sinal já registrada
 - **WHEN** uma execução anterior deixou journal de drenagem para o fingerprint
 - **THEN** o adapter preserva o estado e recusa nova execução sem reenviar sinais
+
+### Requirement: Modelos de publicação B1 fixam configuração e imagens
+
+O preparador SHALL comprovar bundle/imagens e bindings dos quatro serviços permitidos antes de clonar modelos. Somente imagem, versão e metadata gerenciada SHALL mudar. Comandos, defaults, políticas e configuração privada MUST ser preservados; novos defaults de ambiente/porta/volume MUST ser recusados. O resultado MUST permanecer candidato privado sem instalar/publicar serviços ou autorizar migration.
+
+#### Scenario: Imagem importada não pertence ao bundle
+- **WHEN** o ID, target ou revisão de uma imagem diverge do recibo verificado
+- **THEN** nenhum modelo candidato é retornado
+
+#### Scenario: Nova imagem introduz default não explicado
+- **WHEN** há variável, porta exposta ou volume não presentes no runtime aprovado
+- **THEN** a preparação recusa até revisão explícita desse delta

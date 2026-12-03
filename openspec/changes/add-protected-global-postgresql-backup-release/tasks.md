@@ -136,3 +136,8 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 
 - [x] 20.1 Ligar observador/modelos instalados e manutenção autenticada aos coordenadores existentes, mantendo lock comum e journal separado de sinais antes de cada envio. Evidência:8cenários integrados próprios e rodada121passed com os componentes existentes antes de duas regressões finais; nenhuma chamada mutável no host.
 - [ ] 20.2 Validar conexão e recusas com fixtures integradas e CI; preservar gates de migration/publicação e aprovação operacional.
+
+## 21. Modelos candidatos dos serviços da publicação B1
+
+- [x] 21.1 Reutilizar tradução/prova/replacement existentes para preparar modelos privados de API/web/worker/ajuste, vinculados às quatro imagens do bundle, sem aplicar serviços ou alterar consumidores faciais/DB. Evidência:9cenários próprios/25aprovações com a prova de runtime existente, nenhum I/O; resolução/compatibilidade permanecem pendentes no resultado.
+- [ ] 21.2 Validar pins, defaults herdados, preservação de configuração e recusas; reconciliar paths e CI antes do executor de publicação.
