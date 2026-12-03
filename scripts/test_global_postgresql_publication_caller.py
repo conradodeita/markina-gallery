@@ -1,0 +1,205 @@
+"""Contratos do canal B1; GitHub/SSH/host são fronteiras sintéticas."""
+import importlib
+import json
+import subprocess
+import sys
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import global_postgresql_publication_caller as caller
+from scripts import render_global_postgresql_publication_request as renderer
+
+SHA = "a" * 40
+TOKEN = "synthetic-private-token"
+
+
+def request():
+    return {"sha": SHA, "candidate": "b" * 64, "program": "c" * 64,
+            "run_id": 7, "attempt": 1, "token": TOKEN}
+
+
+@pytest.fixture
+def approved(monkeypatch):
+    auth = caller.GitHubApproval(request())
+    run = {"head_sha": SHA, "head_branch": "main", "head_repository": {"full_name": caller.REPOSITORY},
+           "path": caller.WORKFLOW, "event": "workflow_dispatch", "run_attempt": 1, "status": "in_progress",
+           "display_title": "B1 apply " + SHA + " " + "b" * 64 + " " + "c" * 64}
+    policy = {"id": 12, "protection_rules": [{"type": "required_reviewers", "reviewers": [
+        {"type": "User", "reviewer": {"id": caller.OWNER}}]}]}
+    review = [{"state": "approved", "environments": [{"id": 12, "name": "global-backup-release"}],
+               "user": {"id": caller.OWNER}}]
+    responses = {"/actions/runs/7": run, "/environments/global-backup-release": policy,
+                 "/actions/runs/7/approvals": review, "/commits/main": {"sha": SHA}}
+    monkeypatch.setattr(auth, "get", lambda path: deepcopy(responses[path]))
+    verified = []
+    monkeypatch.setattr(auth._ci, "verify_remote", lambda sha, token: verified.append((sha, token)))
+    return SimpleNamespace(auth=auth, responses=responses, verified=verified, run=run, policy=policy, review=review)
+
+
+def test_authorization_requires_remote_validation_then_exact_phase_and_sha(approved):
+    setup = approved
+    with pytest.raises(caller.CallerError): setup.auth.authorize("load-publication", SHA, "c" * 64)
+    setup.auth.validate()
+    assert setup.verified == [(SHA, TOKEN)]
+    assert setup.auth.authorize("load-publication", SHA, "c" * 64) is True
+    for operation, sha, fp in (("apply", SHA, "c" * 64), ("load-publication", "f" * 40, "c" * 64),
+                                ("load-publication", SHA, "d" * 64)):
+        with pytest.raises(caller.CallerError): setup.auth.authorize(operation, sha, fp)
+    setup.responses["/commits/main"]["sha"] = "d" * 40
+    with pytest.raises(caller.CallerError): setup.auth.authorize("load-publication", SHA, "c" * 64)
+    assert TOKEN not in repr(setup.auth)
+
+
+@pytest.mark.parametrize("kind", ["title", "sha", "attempt", "event", "repository", "reviewer", "rejected", "policy"])
+def test_remote_approval_cannot_be_replaced_by_json_boolean(approved, kind):
+    setup = approved
+    if kind == "title": setup.run["display_title"] += "other-program"
+    if kind == "sha": setup.run["head_sha"] = "f" * 40
+    if kind == "attempt": setup.run["run_attempt"] = 2
+    if kind == "event": setup.run["event"] = "push"
+    if kind == "repository": setup.run["head_repository"]["full_name"] = "other/repo"
+    if kind == "reviewer": setup.review[0]["user"]["id"] = 99
+    if kind == "rejected": setup.review[0]["state"] = "rejected"
+    if kind == "policy": setup.policy["protection_rules"] = []
+    with pytest.raises(caller.CallerError): setup.auth.validate()
+    with pytest.raises(caller.CallerError): setup.auth.authorize("load-publication", SHA, "c" * 64)
+
+
+def test_compatibility_needs_dedicated_successful_job_not_generic_green_ci(approved, monkeypatch):
+    setup = approved; setup.auth.validate()
+    evidence = {"status": "validated", "schema_head": "20261201_0133", "cleanup": "verified",
+                "provenance": {"run_id": 8, "attempt": 1, "sha": SHA}}
+    setup.responses["/actions/runs/8"] = dict(setup.run, path=".github/workflows/global-postgresql-compatibility.yml",
+                                            status="completed", conclusion="success")
+    setup.responses["/actions/runs/8/approvals"] = setup.review
+    jobs = [{"name": "backend", "status": "completed", "conclusion": "success"}]
+    monkeypatch.setattr(setup.auth._ci, "paginate", lambda *_: jobs)
+    with pytest.raises(caller.CallerError): setup.auth.authenticate("compatibility", evidence, SHA)
+    jobs[0]["name"] = "b1-facial-schema-compatibility"
+    assert setup.auth.authenticate("compatibility", evidence, SHA) is True
+    jobs[0]["conclusion"] = "failure"
+    with pytest.raises(caller.CallerError): setup.auth.authenticate("compatibility", evidence, SHA)
+
+
+def test_phase_binding_requires_completed_approved_bundle_run(approved):
+    setup = approved; setup.auth.validate()
+    executor = SimpleNamespace(_program=SimpleNamespace(fingerprint="c" * 64, payload={"sha": SHA, "run_id": 9}),
+        _maintenance=SimpleNamespace(fingerprint="d" * 64), _drain=SimpleNamespace(fingerprint="e" * 64))
+    setup.responses["/actions/runs/9"] = dict(setup.run, path=".github/workflows/global-postgresql-backup-release.yml",
+                                            status="completed", conclusion="success")
+    setup.responses["/actions/runs/9/approvals"] = setup.review
+    setup.auth.bind(executor)
+    assert setup.auth.authorize("apply", SHA, "d" * 64) is True
+    assert setup.auth.authorize("execute-publication", SHA, "c" * 64) is True
+    setup.responses["/actions/runs/9"]["conclusion"] = "failure"
+    with pytest.raises(caller.CallerError): setup.auth.bind(executor)
+
+
+def test_compatibility_approval_cannot_authorize_publication(approved, monkeypatch):
+    setup = approved
+    value = {key: entry for key, entry in request().items() if key not in {"candidate", "program"}}
+    value["compatibility"] = "f" * 64
+    assert caller.parse_request(json.dumps(value).encode()) == value
+    auth = caller.GitHubApproval(value)
+    monkeypatch.setattr(auth, "get", setup.auth.get)
+    setup.run.update(path=caller.COMPATIBILITY_WORKFLOW, display_title="B1 compatibility " + SHA + " " + "f" * 64)
+    auth.validate()
+    setup.responses["/actions/runs/9"] = dict(setup.run, path=".github/workflows/global-postgresql-backup-release.yml",
+                                            status="completed", conclusion="success")
+    setup.responses["/actions/runs/9/approvals"] = setup.review
+    proof = SimpleNamespace(plan={"sha": SHA}, fingerprint="e" * 64)
+    auth.bind_compatibility(proof, 9)
+    assert auth.authorize("prove-compatibility", SHA, "e" * 64) is True
+    with pytest.raises(caller.CallerError): auth.authorize("execute-publication", SHA, "e" * 64)
+    with pytest.raises(caller.CallerError): caller.parse_request(json.dumps(value | {"program": "c" * 64}).encode())
+
+
+def test_restore_reuses_parser_and_refuses_engine_or_tool_drift(approved, monkeypatch):
+    from scripts import production_app_preflight_support as support
+    setup = approved; setup.auth.validate()
+    evidence = {"status": "validated", "schema_head": "20261113_0126", "provenance": {
+        "run_id": 10, "attempt": 1, "sha": "f" * 40,
+        "receipt": {"status": "validated", "schema_head": "20261113_0126", "cleanup": "verified"}}}
+    setup.responses["/actions/runs/10"] = dict(setup.run, head_sha="f" * 40, status="completed", conclusion="success",
+        path=".github/workflows/production-app-compose-bridge-install.yml")
+    setup.responses["/environments/production"] = setup.policy
+    setup.responses["/actions/runs/10/approvals"] = [{"state": "approved", "user": {"id": caller.OWNER},
+                                                   "environments": [{"id": 12, "name": "production"}]}]
+    monkeypatch.setattr(setup.auth._ci, "paginate", lambda *_: [{"name": "production-app-compose-bridge-install",
+                        "status": "completed", "conclusion": "success"}])
+    parsed = []
+    monkeypatch.setattr(support, "_parse_global_postgresql_restore_receipt", lambda value, **kwargs: parsed.append(kwargs))
+    monkeypatch.setattr(caller, "git", lambda *_: b"same-blob")
+    assert setup.auth.authenticate("restore", evidence, SHA) is True
+    assert parsed[0] == {"run_id": "10", "attempt": "1", "support_sha": "f" * 40, "cleanup": False, "result_code": 0}
+    monkeypatch.setattr(caller, "git", lambda *args: b"changed" if args[1].startswith(SHA) else b"old")
+    with pytest.raises(caller.CallerError): setup.auth.authenticate("restore", evidence, SHA)
+
+
+def test_pinned_imports_ignore_checkout_modules_and_restore_process_state():
+    before = sys.modules["scripts"]
+    root = Path(__file__).resolve().parents[1]
+    reads = []
+    def read(*args):
+        assert args[:2] == ("cat-file", "blob") and args[2].startswith(SHA + ":scripts/")
+        reads.append(args[2])
+        return (root / args[2].split(":", 1)[1]).read_bytes()
+    with caller.pinned_scripts(SHA, read):
+        module = importlib.import_module("scripts.global_postgresql_publication_state")
+        assert hasattr(module, "load_prepared_publication")
+        assert sys.modules["scripts"] is not before
+        with pytest.raises(caller.CallerError): importlib.import_module("scripts.unapproved")
+    assert sys.modules["scripts"] is before and len(reads) == len(caller.MODULES)
+
+
+@pytest.mark.parametrize("kind", ["rerun", "duplicate", "path", "excessive", "token_newline"])
+def test_request_rejects_unbounded_or_unapproved_selectors(kind):
+    value = request()
+    if kind == "rerun": value["attempt"] = 2
+    if kind == "path": value["candidate"] = "../other"
+    if kind == "token_newline": value["token"] += "\n"
+    raw = json.dumps(value).encode()
+    if kind == "duplicate": raw = raw[:-1] + b',"sha":"other"}'
+    if kind == "excessive": raw = b" " * 32769
+    with pytest.raises((caller.CallerError, ValueError)): caller.parse_request(raw)
+
+
+def test_transport_is_private_json_stdin_and_cannot_insert_shell_lines(tmp_path):
+    value = request(); value["token"] = "synthetic-$(echo-secret)-'PYP_B1_REQUEST'"
+    env = {"GITHUB_SHA": SHA, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_TOKEN": value["token"],
+           "B1_CANDIDATE": value["candidate"], "B1_PROGRAM": value["program"]}
+    destination = tmp_path / "request.sh"
+    renderer.render(destination, env)
+    text = destination.read_text(encoding="utf-8")
+    encoded = text.split("<<'PYP_B1_REQUEST'\n", 1)[1]
+    assert json.loads(encoded.splitlines()[0]) == value and encoded.splitlines()[1:] == ["PYP_B1_REQUEST"]
+    with pytest.raises(FileExistsError): renderer.render(destination, env)
+    if sys.platform == "linux":
+        assert destination.stat().st_mode & 0o777 == 0o600
+        assert subprocess.run(["bash", "-n", str(destination)], check=False).returncode == 0
+
+
+def test_workflow_keeps_dispatch_review_and_stdin_boundaries():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / caller.WORKFLOW).read_text(encoding="utf-8")
+    assert "environment: global-backup-release" in text and "cancel-in-progress: false" in text
+    assert "github.run_attempt == 1" in text and "run-name: B1 apply" in text
+    assert 'python -m scripts.render_global_postgresql_publication_request' in text
+    assert '< "$b1_temp/request.sh"' in text
+    assert "workflow_run:" not in text and "pull_request:" not in text
+
+
+def test_compatibility_workflow_and_renderer_use_only_compatibility_selector(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / caller.COMPATIBILITY_WORKFLOW).read_text(encoding="utf-8")
+    assert "b1-facial-schema-compatibility:" in workflow and "environment: global-backup-release" in workflow
+    assert "run-name: B1 compatibility" in workflow and "github.run_attempt == 1" in workflow
+    env = {"GITHUB_SHA": SHA, "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_TOKEN": TOKEN,
+           "B1_COMPATIBILITY": "d" * 64}
+    destination = tmp_path / "compatibility.sh"
+    renderer.render(destination, env)
+    value = json.loads(destination.read_text(encoding="utf-8").split("<<'PYP_B1_REQUEST'\n")[1].splitlines()[0])
+    assert value["compatibility"] == "d" * 64 and "program" not in value and "candidate" not in value
