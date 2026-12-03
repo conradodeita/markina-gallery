@@ -6,6 +6,8 @@ O fluxo vigente de produção é API/web-only e recusa migrations, alterações 
 
 ## What Changes
 
+Reconciliação do transporte após47120087838: operações B1 no host usarão o environment production, onde já existem SSH restrito e revisão pelo mesmo proprietário; global-backup-release permanece revisão do bundle. Corrigir o wrapper/launcher para opcode fechado e JSON puro no stdin, sem novas credenciais. Novos planos usarão namespace por SHA para preservar a preparação98319d94 já instalada. Desenvolvimento local/CI integra a continuação autorizada; instalação da extensão do wrapper e nova unidade remota exigem plano e aprovação próprios.
+
 Atualização autorizada em 01/12/2026: implementar localmente a transição coordenada da candidata conjunta pelo canal B1, incluindo os hotfixes, carteira finita e bindings/Rclone da main fb404f89, com lista exata de paths e manifesto de blobs do SHA final. Substitui somente a vedação de pacote misto para esta transição; o gate API/web convencional permanece intacto. Cadeia explícita candidata 0127–0133. Implementação local e CI autorizadas; sem autorização de provisionamento, migration, deploy ou ativação.
 
 - Propor uma unidade de release protegida, vinculada a SHA/CI/inventário, para publicar a capacidade de backup global sem ampliar o release API/web existente.

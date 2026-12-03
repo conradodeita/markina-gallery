@@ -641,3 +641,70 @@ Validação final local:85passed e56subtests em4,17s, Docker desktop-linux com i
 A variante local do operador readonly (C:/codex-data/temp/pyp-b1-publication-readonly-lang-fix.py) usa módulos locais explicitamente identificados como local_uncommitted_LANG_fix e metadados do bundle3e42. Preparou quatro modelos e resolveu/provou todos via Compose real e comparação de configuração em memória. all_container_bindings_unchanged=true, host_files_written=false, host_images_imported=false. Não é prova de imagens carregadas, compatibilidade facial real, migrations ou deploy. A primeira resolução recusou LANG herdado do próprio harness; alinhado o ambiente do harness ao _safe_env real sem LANG, a prova passou. A guarda continua recusando essa divergência.
 
 Revisão focada: helper de ambiente centraliza a exceção B1; não há oportunidade de remoção mais ampla no escopo. Código/fonte/bundle mantêm regra de mesmo SHA: após CI/integração será necessário pacote do novo SHA, sem renomear o bundle antigo nem falsificar metadados. CI/integração22.6 pendentes neste registro.
+
+CI47101031291/head e4849b0e recusou backend-quality em test_wrapper_validates_body_in_memory_and_rejects_tampering: o shell API/web já apontava ao helper novo, mas APP_SCRIPT_BLOB_SHA no wrapper ainda apontava ao shell anterior. Backend/agregados falharam consequentemente; frontend, runtime amd64/arm64 e OpenSpec passaram. Corrigido somente o pin encadeado para da81f159fca361aa8291e467c0a240c50a94e145, commit f9c0539b; regressão exata passou localmente (1passed,41deselected). Sem execução/instalação do wrapper no servidor. Nova execução completa de CI necessária.
+
+PR491: CI47104576547 concluído/success no headf9c0539be6addb4e42478a97489bdbe660686831;14checks aplicáveis com conclusion success. GitHub retornou gitleaks status in_progress com conclusion success, apesar do run completed/success; manter a verificação estrita de status no gate do pacote, sem exceção. Merge autorizado98319d94a4ab6211ff6408914f6163d5f3d6472c em03/12/2026 09:47BRT. CI main47109141576 iniciado, primeira conferência após20min. Task22.6 concluída no escopo de correção/CI/integração; não fecha publicação.
+
+CI main47109141576 concluído/success no SHA98319d94a4ab6211ff6408914f6163d5f3d6472c. Verificador verify_main_ci_evidence.verify_remote confirmou14jobs obrigatórios completed/success (incluindo gitleaks), attempt1 e main atual. Bundle final despachado run47113186412 no mesmo SHA. Capacidade somente leitura vinculada ao SHA98319d94: fingerprint47bd6bb343c81731419a7c212db018c1fc99489d8ba8d44d3c76adfde1611580, MemAvailable20018151424/DockerAvailable129574416384bytes, PG17.11 saudável. Nenhuma escrita/importação/restart no servidor.
+
+
+## Pacote final98319d94 — revisão humana pendente
+
+Execução47113186412: validate-source, build-bundle, review-inventory e review-ready SUCCESS. release-approval aguarda revisão obrigatória do ambiente global-backup-release; esta revisão conclui somente o pacote, sem operação remota. CI main47109141576/attempt1 corresponde ao mesmo SHA e foi autenticado pelo verificador estrito. Pacote anterior3e42/run47034617726 permanece preservado.
+
+SHA: 98319d94a4ab6211ff6408914f6163d5f3d6472c
+Bundle SHA256: c8514c1b07b19dad97e1534a24c2aa5f606f6402957986f772236bce3bd8289b
+Manifesto SHA256: 7e6229690afb2f68061a4c5041bb017bacf603c9610e1a30c7e8a79a5f71a78f
+Paths: 250
+Bytes do bundle: 263439462
+
+Imagens ARM64, configs verificadas por hash dentro do archive (sem docker load):
+- api: sha256:9d17c8912fe602ca5648e3f39977e500acfa73f496bd2f263c5804b730e9cb5d
+- backup-worker: sha256:897af9d950efb25eabdbc18c00e865f3cc92fdd1cc03bce271ffa1739d9cea7c
+- migrate: sha256:50c9f3234303d20ae99de8ec506b518bd6adbe9608b61df676971d282918e62c
+- web: sha256:a45f3415fc670e4c84d300bd99c42789165668c1734924c2b4b094c7c534a659
+
+Verificação independente local dos blobs/paths do manifesto e do hash do bundle contra o log do build concluído: aprovada. Quatro configs ARM64 conferidas por streaming do archive, sem extração de camadas/importação. Preparação real somente leitura usando os20módulos do Git98319d94 pinados em memória aprovou todos os quatro modelos, resolução Compose real, ambiente efetivo e prova de adoção. O novo pacote preserva LANG ausente nos dois workers. Originais/configurações de todos os containers inalterados antes/depois; host_files_written=false/host_images_imported=false. Não equivale a imagens importadas, compatibilidade facial operacional ou deploy.
+
+Artefatos locais preservados: C:/codex-data/temp/pyp-b1-bundle-47113186412/{global-backup.bundle,release-manifest.json,expected-bundle.json,verified-bundle.json,image-configs.json}; operador readonly C:/codex-data/temp/pyp-b1-publication-readonly-98319d94.py e recibo -result.json. Sem segredos nesses recibos sanitizados. Notas pós-CI permanecem locais e não alteram o SHA/conteúdo do pacote imutável.
+
+Próximo gate: proprietário revisar apenas a execução47113186412 no ambiente global-backup-release. A revisão do pacote não autoriza provisionar cache/root/contextos, importar imagens no host, criar probes remotos, parar serviços ou migrar/publicar. Após revisão, apresentar o inventário/plano concreto da preparação+compatibilidade para autorização operacional própria. Manutenção/programa ainda não provisionados; não executar o caller com contexto inventado nem fechar tasks operacionais. Permanecem três etapas: concluir revisão do pacote, compatibilidade real, publicação protegida. Reusar restore comprovado enquanto premissas/ferramentas forem idênticas, sem novos ensaios amplos.
+
+
+Atualização da revisão47113186412: concluída/success e aprovada por132176760 no ambiente28983507118, política required_reviewers conferida. Pacote final concluído; restam compatibilidade real e publicação. O próximo passo é preparação operacional, com autorização específica pendente e escopo detalhado em maintenance-window-plan.md.
+
+Preparador readonly C:/codex-data/temp/pyp-b1-preparation-plan-98319d94.py/result.json autenticou fonte Nginx/HMAC, os três hashes ativos e gerou em memória maintenance_plan pelo código aprovado. Fingerprint47403f1560d4c9faaf5e54406041da9683c74222935aa437adf6353bae48e792 estável entre as duas preparações finais. Raiz b1-maintenance ausente e objeto98319d94 ausente no Git remoto; nenhum provisionamento foi presumido. Três faciais e PG17.11 original conferidos por ID/imagem/binding/saúde; PG com entrypoint e volume declarados esperados, UID70 da imagem previamente comprovada. all_container_bindings_unchanged=true e host_files_written=false. Diagnóstico inicial do harness delimitou UnicodeDecodeError ao tentar ler a chave HMAC binária como texto; corrigida exclusivamente a leitura binária protegida no operador readonly, sem alterar fonte do produto, guards ou chave, nem emitir dados privados. A evidência final não equivale a compatibilidade executada.
+
+03/12/2026: após o inventário/plano e pergunta explícita sobre preparação Oracle+ensaio isolado, proprietário respondeu Prossiga; escopo operacional autorizado conforme maintenance-window-plan.md, sem deploy. Revalidação de capacidade source98319d94: fingerprint e942cd8ca6cf273224784ef17fb14cc3b00d65624dab9bfe30cfbab28341aa04, MemAvailable19995533312 e DockerAvailable129563262976bytes, PG17.11 saudável. Archive do bundle conferido: quatro entradas em manifest.json e quatro no indexOCI, configs/tags exclusivamente dos quatro targets/mesmoSHA;753927528bytes somados dos membros descomprimidos. Operador descartável de preparação reutiliza20módulos pinados no Git98319d94, instalador/guards existentes, verificação real de CI/main/revisão do bundle e autorização estrita apenas install/SHA/fingerprint47403f15. Sem callback genérico de sucesso ou autorização de compatibilidade/publicação fabricada. Dry-run antes da escrita em verificação.
+
+
+## Preparação Oracle concluída — 03/12/2026
+
+Após autorização específica Prossiga, dry-run do operador passou com host_files_written=false/host_images_imported=false e todos os bindings preservados. Aplicação única autorizada pelo install/SHA98319d94/fingerprint47403f1560d4c9faaf5e54406041da9683c74222935aa437adf6353bae48e792, CI main47109141576 e revisão real do bundle47113186412 autenticados novamente, sob lock comum.
+
+Raiz b1-maintenance e filhos bundles/compatibility criados0700, arquivos0600 sem sobrescrever preexistentes. Pacote263439462bytes transferido e revalidado no host pelo SHA256c8514c1b07b19dad97e1534a24c2aa5f606f6402957986f772236bce3bd8289b; modelo de manutenção instalado pelo executor já validado, sem aplicar/recriar Nginx. Nginx -t da configuração atual passou como parte da verificação do instalador. Imagens exatamente dos quatro targets/tags do SHA importadas e conferidas por ID/labels/arm64; nenhuma imagem/alias anterior foi removida ou substituída. Contexto privado da prova preparado, sem copiar ambiente ativo para probes nem expor configuração no recibo.
+
+Contexto: a1c54f24da65507ecf2bc442ee4263069666a7afcbe8b328e00d5e1ee016ad16
+Fingerprint da compatibilidade: 18b84f442d30ec6153d007bd3ff4716105ead03b25e0bbc57c9a05aa9e7efe59
+Journal: /var/lib/markina-gallery/b1-maintenance/preparation-98319d94a4ab6211ff6408914f6163d5f3d6472c.json, phase=prepared.
+Contexto: /var/lib/markina-gallery/b1-maintenance/compatibility/a1c54f24da65507ecf2bc442ee4263069666a7afcbe8b328e00d5e1ee016ad16.json
+Recibo local sanitizado: C:/codex-data/temp/pyp-b1-stage-98319d94-result.json.
+Operador: C:/codex-data/temp/pyp-b1-stage-98319d94.py e fragmento -stage-fragment-98319d94.py; fonte funcional somente dos20módulos Git pinados. Não repetir apply/dry-run desse instalador: a raiz agora existe e a recusa protege contra reexecução. Preservar journal/modelos/cache/contexto.
+
+Resultado all_container_bindings_unchanged=true, services_modified=false, host_files_written=true, host_images_imported=true, compatibility_executed=false. Nenhum serviço existente parado/recriado, nenhum503 ativado, migration no DB ativo, secrets ou configuração operacional existente alterados. Checkout/refs Git ativos não foram trocados; o launcher do workflow dedicado obterá os objetos faltantes pelo fetch sem atualizar refs já implementado.
+
+Workflow global-postgresql-compatibility despachado emmain98319d94: run47120087838, selector a1c54f24da65507ecf2bc442ee4263069666a7afcbe8b328e00d5e1ee016ad16. Preparação não constitui compatibilidade aprovada; aguardar revisão própria do environment global-backup-release antes dos probes. Publicação permanece fora desta autorização. Restam duas etapas operacionais: concluir compatibilidade real e publicação protegida.
+
+
+## Falha do transporte47120087838 e correção local
+
+Proprietário aprovou environmentglobal-backup-release; a execução falhou na primeira guarda shell em03/12/2026 13:53UTC, antes de chamar SSH. Log mostra SSH_HOST/PORT/USER/KEY/KNOWN_HOSTS vazios. Metadados confirmam ausência desses cinco nomes emglobal-backup-release e presença exclusiva emproduction. Política production exige o mesmo reviewer132176760 e branches configuradas. Leitura no host confirmou journalpreparation=prepared e diretório da prova inexistente; esse run não iniciou probes. Não repetir/rerun attempt2 nem tratar como falha de schema/backup. Configurações/credenciais não foram alteradas.
+
+Inventário de metadados de authorized_keys do usuário ubuntu confirmou comandos restritos para preflight e artefatos, sem modificar chaves ou emitir material privado. Não se presume conhecer o conteúdo de um secret GitHub. Correção local escolhe o canal production existente e exige opcode B1 fechado/pins. Bundle continua com revisão global-backup-release; autenticação de compatibilidade/publicação agora exige production de verdade, sem trocar a exigência de reviewer/CI/main/seletores. Não há cópia/criação de segredos nem envio de chave pessoal ao GitHub.
+
+Renderer agora escreve somente JSON0600; wrapper executa launcher pinado por opcode MARKINA_B1_TARGET_SHA=<sha40>, que obtém os objetos sem mudar refs/checkout e executa caller pinado com token apenas no stdin. Fronteira shell/JSON e recusas de launcher adulterado/comando arbitrário testadas executando o wrapper real com mocks apenas nos processos externos. Regressão confere os dois pins contra bytesLF efetivos. Novos planos com execution_sha usam candidatehash-sha e bind da mesma versão; leitura legada permanece, mismatch/paths inválidos recusados. Nenhum arquivo da preparação98319d94 foi modificado por essa correção local.
+
+Validação:107passed em9,98s no Linux local (caller/modelos/executor de manutenção/programa/loader/compatibilidade); rodada final de caller+contratos de release65passed/3skipped em123,56s (skips específicos de Windows). No Windows,44passed/3skipped dos contratos puros; a suíte ampla adicional de release foi cancelada após a equivalente Linux passar, pois o RPC do Git Bash a tornava redundante/lenta. Cancelamento limitado ao PID6220, pai21736 e linha de comando exata desta execução; verificação posterior não encontrou os PIDs próprios conhecidos. Não contar essa suíte Windows como aprovada. Primeira execução do mock POSIX recusou executáveis do tmpfs noexec; ajustado só o harness local para tmpfs exec sob networknone/rootfsRO/capdropALL. Nenhuma guarda operacional relaxada. Políticas production release e preflight support, Ruff, AST3.10 e OpenSpec strict aprovados.
+
+23.4 ainda exige revisão/CI do novo SHA. Instalação da extensão B1 do wrapper no host precisa inventário de bytes/pins, cópia de rollback e autorização específica; preservar contratos atuais do wrapper instalado. Novo sourceSHA exigirá nova unidade/bundle conforme contrato, sem renomear o pacote98319d94 ou sobrescrever seus modelos/contexto. Restore já comprovado continua reutilizável se os cinco blobs de ferramentas permanecerem iguais. Não repetir ensaios amplos de dados por causa desta falha de transporte.

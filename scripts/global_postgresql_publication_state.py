@@ -38,7 +38,8 @@ def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerpri
                         for value in (candidate_sha256, program_fingerprint)))
         root = maintenance_module.ROOT
         private_files._private_directory(root)
-        directory = root / candidate_sha256
+        versioned = root / (candidate_sha256 + "-" + target_sha)
+        directory = versioned if versioned.exists() else root / candidate_sha256
         private_files._private_directory(directory)
         maintenance = maintenance_module.MaintenanceExecutor(json.loads(private_read(directory / "plan.json")),
                                                              authorize=authorize)

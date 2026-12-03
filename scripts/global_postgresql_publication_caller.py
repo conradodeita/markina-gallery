@@ -150,7 +150,7 @@ class GitHubApproval:
                 and run.get("path") == workflow and run.get("event") == "workflow_dispatch"
                 and run.get("run_attempt") == 1 and run.get("status") == "in_progress"
                 and run.get("display_title") == title)
-        self._review(request["run_id"], "global-backup-release")
+        self._review(request["run_id"], "production")
         self._validated = True
 
     def _bundle(self, bundle_run):
@@ -199,7 +199,7 @@ class GitHubApproval:
         jobs = self._ci.paginate(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs", self._request["token"])
         matched = [job for job in jobs if job.get("name") == job_name]
         require(len(matched) == 1 and matched[0].get("status") == "completed" and matched[0].get("conclusion") == "success")
-        self._review(run_id, "production" if kind == "restore" else "global-backup-release")
+        self._review(run_id, "production")
         if kind == "restore":
             from scripts.production_app_preflight_support import (
                 _parse_global_postgresql_restore_receipt,

@@ -161,3 +161,28 @@ def test_public_api_web_guard_still_rejects_nginx():
     document, item, image, _ = fixture()
     with pytest.raises(bridge.BridgeError, match="service_field_unsupported"):
         bridge.prove_service_model("nginx", document["services"]["nginx"], document, item, image)
+
+
+def test_execution_versions_have_distinct_plans_and_bind_their_own_config():
+    from scripts.global_postgresql_maintenance_executor import MaintenanceExecutor
+    results = []
+    for sha in ("a" * 40, "b" * 40):
+        result = prepare(execution_sha=sha)
+        executor = MaintenanceExecutor({"sha": sha, "models": result.summary}, authorize=lambda *_: False)
+        config = next(mount for mount in result.candidate_document["services"]["nginx"]["volumes"]
+                      if mount["target"] == "/etc/nginx/nginx.conf")
+        assert config["source"] == (executor.directory / "nginx.conf").as_posix()
+        results.append(executor.directory)
+    assert results[0] != results[1]
+    legacy = prepare()
+    assert "execution_sha" not in legacy.summary
+    old = MaintenanceExecutor({"sha": "a" * 40, "models": legacy.summary}, authorize=lambda *_: False)
+    assert old.directory not in results
+    with pytest.raises(ValueError):
+        MaintenanceExecutor({"sha": "b" * 40, "models": prepare(execution_sha="a" * 40).summary},
+                            authorize=lambda *_: False)
+
+
+def test_execution_namespace_refuses_path_instead_of_sha():
+    with pytest.raises(models.MaintenanceModelError, match="sha_invalid"):
+        prepare(execution_sha="../other")
