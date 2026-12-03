@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -62,6 +63,25 @@ def _projection(item):
     return value
 
 
+def _syntax_hostnames(payload):
+    """Resolve literal upstream names only in the isolated nginx -t container.
+
+    No production DNS/network or candidate bytes are changed. Unsupported
+    syntax still fails nginx -t rather than enabling network access.
+    """
+    text = payload.decode("utf-8")
+    hosts = set(re.findall(r"\bproxy_pass\s+https?://([A-Za-z0-9][A-Za-z0-9_.-]{0,252})(?=[:/;\s])", text))
+    hosts.update(re.findall(r"\bserver\s+([A-Za-z0-9][A-Za-z0-9_.-]{0,252})(?=[:;\s])", text))
+    result = []
+    for host in sorted(hosts):
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            result.append(host)
+    _require(len(result) <= 32)
+    return result
+
+
 def maintenance_plan(sha, models, candidate, original, network_ids, file_sha256, peers):
     """Private plan only. The protected caller authenticates provenance/approval."""
     _require(isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{40}", sha)
@@ -82,7 +102,8 @@ def maintenance_plan(sha, models, candidate, original, network_ids, file_sha256,
              and isinstance(peers, dict) and original["Id"] not in peers)
     return {"version": 1, "sha": sha, "binding": _binding(original),
             "projection": _projection(original), "networks": deepcopy(network_ids),
-            "files": deepcopy(file_sha256), "models": summary, "peers": deepcopy(peers)}
+            "files": deepcopy(file_sha256), "models": summary, "peers": deepcopy(peers),
+            "syntax_hosts": _syntax_hostnames(candidate.payload)}
 
 
 class MaintenanceExecutor:
@@ -290,6 +311,12 @@ class MaintenanceExecutor:
                 "--pids-limit", "64", "--restart", "no", "--pull", "never", "--entrypoint", "nginx"]
         for path in ("/var/cache/nginx", "/var/run", "/var/log/nginx"):
             args += ["--tmpfs", path + ":rw,nosuid,noexec,size=16m"]
+        hosts = self._plan["syntax_hosts"]
+        _require(isinstance(hosts, list) and len(hosts) <= 32
+                 and all(isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,252}", host)
+                         for host in hosts))
+        for host in hosts:
+            args += ["--add-host", host + ":127.0.0.1"]
         for mount in service["volumes"]:
             _require("," not in mount["source"] and "," not in mount["target"])
             args += ["--mount", "type=bind,src=" + mount["source"] + ",dst=" + mount["target"] + ",readonly"]

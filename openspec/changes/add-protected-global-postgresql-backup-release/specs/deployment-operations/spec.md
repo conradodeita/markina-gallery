@@ -230,6 +230,10 @@ O executor SHALL comprovar configuração, redes, fontes e peers antes/depois da
 - **WHEN** um serviço vizinho, rede ou arquivo aprovado diverge durante a operação
 - **THEN** o executor recusa conclusão sem reparar, reiniciar ou sobrescrever recursos
 
+#### Scenario: Sintaxe usa upstream com nome interno
+- **WHEN** a candidata aprovada contém nomes literais de backends a resolver durante nginx-t
+- **THEN** o teste isolado SHALL mapeá-los somente para loopback, com rede desabilitada, sem alterar bytes/DNS reais ou alegar conectividade dos backends
+
 ### Requirement: Adapter B1 persiste sinais sob manutenção e lock
 
 O adapter SHALL vincular planos/handlers/modelos/maintenance a fingerprint aprovado, adquirir o lock comum e reutilizar os coordenadores existentes. Cada sinal explícito SHALL ter tentativa durável anterior. Manutenção503 e observações de lifecycle MUST permanecer comprovadas; nova execução com journal existente MUST ser recusada. Sucesso MUST NOT autorizar migration/publicação.

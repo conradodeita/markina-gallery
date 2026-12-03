@@ -27,6 +27,13 @@ def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
+def test_syntax_literal_upstreams_are_private_loopback_mappings_only():
+    candidate = b"upstream backend { server api:8000; server 127.0.0.1:8001; } server { location / { proxy_pass http://web:3000; } }"
+    before = bytes(candidate)
+    assert execution._syntax_hostnames(candidate) == ["api", "web"]
+    assert candidate == before
+
+
 class Host:
     def __init__(self, base, monkeypatch):
         self.base, self.calls, self.maintenance, self.counter = base, [], False, 0
