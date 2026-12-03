@@ -61,6 +61,18 @@ def test_private_state_roundtrip_reconstructs_same_program_without_execution(cac
     assert "synthetic-private" not in repr(result)
 
 
+@pytest.mark.parametrize("staged_publication", [True], indirect=True)
+def test_history_roundtrip_is_bound_to_program_and_maintenance(cached_publication):
+    fixture = cached_publication
+    result = state_module.load_prepared_publication(**fixture.args)
+    context = result._drain.private_context
+    assert set(context["retained_peers"]) == {"8" * 64}
+    assert context == fixture.setup.drain.private_context
+    assert result._drain.fingerprint == fixture.setup.plan.payload["drain"]
+    assert context["retained_peers"]["8" * 64]["binding"] == result._maintenance._plan["peers"]["8" * 64]
+    assert fixture.setup.state["events"] == []
+
+
 @pytest.mark.parametrize("kind", ["context", "bundle", "private_mode", "started", "authorization"])
 def test_unapproved_state_is_refused_without_repair_or_execution(cached_publication, kind):
     fixture = cached_publication

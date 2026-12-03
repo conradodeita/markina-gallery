@@ -10,6 +10,7 @@ from scripts.global_postgresql_backup_runtime import WRITERS
 from scripts.global_postgresql_legacy_preview import LEGACY_IMAGE
 
 ROLES = WRITERS | {"db"}
+HISTORICAL_ROLES = WRITERS | {"face-gemma-index-worker", "raw-development-worker"}
 NETWORK_FIELDS = ("Aliases", "Links", "IPAMConfig", "DriverOpts", "GwPriority")
 NETWORK_DYNAMIC_FIELDS = {"MacAddress", "NetworkID", "EndpointID", "Gateway", "IPAddress",
                           "IPPrefixLen", "IPv6Gateway", "GlobalIPv6Address",
@@ -61,6 +62,21 @@ def lifecycle_configuration(item):
     return bridge.digest(value)
 
 
+def retained_peer_snapshot(item):
+    """Private exact snapshot of a reviewed, stopped historical writer."""
+    state = item["State"]
+    labels = item["Config"].get("Labels") or {}
+    if (not _hex(item["Id"]) or labels.get("com.docker.compose.service") not in HISTORICAL_ROLES
+            or not _hex(labels.get("com.docker.compose.project"), r"markina-gallery(?:-[a-z0-9-]+)?")
+            or state.get("Running") is not False or state.get("Status") != "exited"
+            or any(state.get(key) is not False for key in ("Paused", "Restarting", "OOMKilled"))
+            or type(item.get("RestartCount")) is not int or item["RestartCount"] < 0
+            or not isinstance(item.get("Name"), str) or not item["Name"].startswith("/")):
+        raise ObservationError("b1_retained_peer_invalid")
+    return {"binding": bridge.adoption_runtime_binding({"peer": item})["peer"],
+            "name": item["Name"], "restart_count": item["RestartCount"], "state": deepcopy(state)}
+
+
 class HostObservation:
     """Plan must come from approved protected inventory, not user JSON.
 
@@ -68,10 +84,11 @@ class HostObservation:
     caller must retain source/semantic approval and the shared release lock.
     """
 
-    def __init__(self, plan, network_ids, handler_hashes):
+    def __init__(self, plan, network_ids, handler_hashes, *, retained_peers=None):
         self._plan = deepcopy(plan)
         self._networks = deepcopy(network_ids)
         self._handlers = deepcopy(handler_hashes)
+        self._retained = deepcopy(retained_peers) if retained_peers is not None else {}
         self._baseline = None
         if (not isinstance(plan, dict) or set(plan) != ROLES
                 or not isinstance(network_ids, dict) or not network_ids
@@ -84,6 +101,24 @@ class HostObservation:
                     or not _hex(entry["image_id"], r"sha256:[a-f0-9]{64}")
                     or not _hex(entry["project"], r"markina-gallery(?:-[a-z0-9-]+)?")):
                 raise ObservationError("b1_observation_plan_invalid")
+        operational_ids = {entry["container_id"] for entry in plan.values()}
+        if not isinstance(self._retained, dict) or len(self._retained) > 256:
+            raise ObservationError("b1_retained_inventory_invalid")
+        for cid, snapshot in self._retained.items():
+            if (not _hex(cid) or cid in operational_ids or not isinstance(snapshot, dict)
+                    or set(snapshot) != {"binding", "name", "restart_count", "state"}
+                    or not isinstance(snapshot["binding"], dict)
+                    or set(snapshot["binding"]) != {"container_id", "image_id", "configuration"}
+                    or snapshot["binding"]["container_id"] != cid
+                    or not _hex(snapshot["binding"]["image_id"], r"sha256:[a-f0-9]{64}")
+                    or not _hex(snapshot["binding"]["configuration"])
+                    or not isinstance(snapshot["state"], dict)
+                    or snapshot["state"].get("Running") is not False
+                    or snapshot["state"].get("Status") != "exited"
+                    or any(snapshot["state"].get(key) is not False for key in ("Paused", "Restarting", "OOMKilled"))
+                    or type(snapshot["restart_count"]) is not int or snapshot["restart_count"] < 0
+                    or not isinstance(snapshot["name"], str) or not snapshot["name"].startswith("/")):
+                raise ObservationError("b1_retained_inventory_invalid")
         if (len({x["container_id"] for x in plan.values()}) != len(ROLES)
                 or any(not _hex(k, r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}") or not _hex(v)
                        for k, v in network_ids.items())
@@ -108,8 +143,13 @@ class HostObservation:
         items = json.loads(self._docker(["inspect", *ids]))
         if not isinstance(items, list) or len(items) != len(ids):
             raise ObservationError("b1_container_inventory_invalid")
-        selected = {}
+        selected, retained_seen = {}, set()
         for item in items:
+            if item["Id"] in self._retained:
+                if retained_peer_snapshot(item) != self._retained[item["Id"]]:
+                    raise ObservationError("b1_retained_peer_changed")
+                retained_seen.add(item["Id"])
+                continue
             labels = item["Config"].get("Labels") or {}
             project = labels.get("com.docker.compose.project", "")
             if not _hex(project, r"markina-gallery(?:-[a-z0-9-]+)?"):
@@ -134,7 +174,7 @@ class HostObservation:
                     or type(item.get("RestartCount")) is not int or item["RestartCount"] < 0):
                 raise ObservationError("b1_container_state_unverified")
             selected[role] = item
-        if set(selected) != ROLES:
+        if set(selected) != ROLES or retained_seen != set(self._retained):
             raise ObservationError("b1_writer_or_db_missing")
         for name, ident in self._networks.items():
             observed = json.loads(self._docker(["network", "inspect", name]))

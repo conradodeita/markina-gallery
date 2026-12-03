@@ -55,10 +55,12 @@ def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerpri
             require(bridge.digest(payload) == program_fingerprint and payload["sha"] == target_sha
                     and payload["maintenance"] == maintenance.fingerprint)
             context = json.loads(maintenance._read(publication_directory / "drain.json"))
+            context_keys = {"maintenance", "observer", "networks", "handlers", "models", "mode"}
             require(bridge.digest(context) == payload["drain"]
-                    and set(context) == {"maintenance", "observer", "networks", "handlers", "models", "mode"}
+                    and set(context) in (context_keys, context_keys | {"retained_peers"})
                     and context["maintenance"] == maintenance.fingerprint)
-            observer = HostObservation(context["observer"], context["networks"], context["handlers"])
+            observer = HostObservation(context["observer"], context["networks"], context["handlers"],
+                                       retained_peers=context.get("retained_peers"))
             drain = HostDrain(maintenance, observer, context["models"], mode=context["mode"])
             cache = root / "bundles"
             private_files._private_directory(cache)

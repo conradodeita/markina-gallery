@@ -15,7 +15,10 @@ from scripts.global_postgresql_backup_runtime import (
     prepare_writer_model_adoption,
 )
 from scripts.global_postgresql_host_drain import HostDrain
-from scripts.global_postgresql_host_observation import HostObservation
+from scripts.global_postgresql_host_observation import (
+    HostObservation,
+    retained_peer_snapshot,
+)
 from scripts.global_postgresql_legacy_preview import LEGACY_IMAGE
 from scripts.global_postgresql_maintenance_executor import (
     MaintenanceExecutionError,
@@ -27,6 +30,23 @@ from scripts.test_global_postgresql_maintenance_executor import host as _shared_
 host = _shared_host
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux" or os.geteuid() != 0, reason="root Linux metadata/flock")
+
+
+def test_history_requires_maintenance_binding_and_changes_drain_fingerprint(host, monkeypatch):
+    drain, _, items, signals, _ = connected(host, monkeypatch)
+    old_fingerprint = drain.fingerprint
+    historical = deepcopy(items["api"])
+    historical.update(Id="8" * 64, Name="/preserved-api")
+    historical["State"].update(Running=False, Status="exited")
+    snapshot = retained_peer_snapshot(historical)
+    drain._observer._retained = {historical["Id"]: snapshot}
+    with pytest.raises(ValueError, match="maintenance_evidence_invalid"):
+        HostDrain(drain._maintenance, drain._observer, drain._sources, mode="normal")
+    drain._maintenance._plan["peers"][historical["Id"]] = snapshot["binding"]
+    rebuilt = HostDrain(drain._maintenance, drain._observer, drain._sources, mode="normal")
+    assert rebuilt.fingerprint != old_fingerprint
+    assert rebuilt.private_context["retained_peers"] == {historical["Id"]: snapshot}
+    assert signals == []
 
 
 def connected(host, monkeypatch, *, legacy=False):

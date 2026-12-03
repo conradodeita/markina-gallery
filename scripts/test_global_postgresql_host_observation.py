@@ -63,6 +63,73 @@ def test_fresh_preflight_and_counts_never_expose_private_values():
     assert all(args[0] in {"container", "inspect", "network", "exec"} for args, _ in calls)
 
 
+def historical_fixture(*, approve=True):
+    observer, items, calls, counts = fixture()
+    old = deepcopy(items["api"])
+    old.update(Id="e" * 64, Name="/preserved-api", RestartCount=2)
+    old["State"].update(Running=False, Status="exited", ExitCode=143)
+    items["historical"] = old
+    if approve:
+        observer._retained = {old["Id"]: host.retained_peer_snapshot(old)}
+    return observer, items, calls, counts
+
+
+def test_explicit_stopped_history_is_checked_without_mutating_or_selecting_it():
+    observer, items, calls, _ = historical_fixture()
+    snapshot = deepcopy(items["historical"])
+    assert set(observer.preflight()) == host.WRITERS
+    assert set(observer.observe()) == host.WRITERS
+    assert items["historical"] == snapshot
+    assert all(args[0] in {"container", "inspect", "network", "exec"} for args, _ in calls)
+
+
+@pytest.mark.parametrize("change", ["unapproved", "running", "missing", "config", "identity", "name", "restart", "exit"])
+def test_historical_drift_or_unapproved_duplicate_is_refused(change):
+    observer, items, _, _ = historical_fixture(approve=change != "unapproved")
+    if change != "unapproved":
+        observer.preflight()
+    old = items["historical"]
+    if change == "running": old["State"].update(Running=True, Status="running")
+    if change == "missing": del items["historical"]
+    if change == "config": old["Config"]["Env"].append("CHANGED=synthetic-secret")
+    if change == "identity": old["Id"] = "f" * 64
+    if change == "name": old["Name"] = "/unreviewed-name"
+    if change == "restart": old["RestartCount"] += 1
+    if change == "exit": old["State"]["ExitCode"] = 0
+    with pytest.raises(host.ObservationError):
+        observer.preflight() if change == "unapproved" else observer.observe()
+
+
+@pytest.mark.parametrize("role,project", [("db", "markina-gallery"), ("api", "clearbudget"),
+                                          ("unreviewed-worker", "markina-gallery")])
+def test_history_cannot_exclude_database_or_third_party(role, project):
+    _, items, _, _ = historical_fixture()
+    old = items["historical"]
+    old["Config"]["Labels"].update({"com.docker.compose.service": role, "com.docker.compose.project": project})
+    with pytest.raises(host.ObservationError): host.retained_peer_snapshot(old)
+
+
+@pytest.mark.parametrize("role", ["face-gemma-index-worker", "raw-development-worker"])
+def test_known_dormant_roles_require_exact_stopped_inventory_and_never_become_writers(role):
+    observer, items, _, _ = historical_fixture(approve=False)
+    old = items["historical"]
+    old["Config"]["Labels"]["com.docker.compose.service"] = role
+    with pytest.raises(host.ObservationError): observer.preflight()
+    observer._retained = {old["Id"]: host.retained_peer_snapshot(old)}
+    assert set(observer.preflight()) == host.WRITERS
+    old["State"].update(Running=True, Status="running")
+    with pytest.raises(host.ObservationError): observer.observe()
+
+
+def test_operational_id_cannot_be_registered_as_history():
+    observer, items, _, _ = historical_fixture()
+    snapshot = next(iter(observer._retained.values()))
+    cid = items["api"]["Id"]
+    snapshot["binding"]["container_id"] = cid
+    with pytest.raises(host.ObservationError):
+        host.HostObservation(observer._plan, observer._networks, observer._handlers, retained_peers={cid: snapshot})
+
+
 def test_stop_releases_endpoint_without_invalidating_declarative_config():
     observer, items, _, _ = fixture()
     before = observer.preflight()

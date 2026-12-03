@@ -353,3 +353,18 @@ O workflow SHALL chamar explicitamente o wrapper B1 e verificar recibo único do
 #### Scenario: Shell apenas atribui variável
 - **WHEN** SSH retorna0 sem executar o caller e sem emitir recibo
 - **THEN** o job falha e nenhuma compatibilidade é declarada validada
+
+### Requirement: Inventário explícito de peers históricos parados na drenagem
+O observador B1 SHALL excluir da seleção operacional somente peers históricos de writers individualmente inventariados, parados e intactos, vinculados ao fingerprint da drenagem e aos peers exatos da manutenção. O loader MUST reconstruir esse inventário privado sem alterar contextos legados. Nenhum histórico SHALL receber comando mutável para passar a guarda.
+
+#### Scenario: Histórico aprovado é preservado sem disputar a seleção operacional
+- **WHEN** uma API antiga parada está inventariada por ID e snapshot exatos nos peers da manutenção e no contexto da drenagem
+- **THEN** o observador SHALL selecionar a API operacional aprovada e conferir presença, binding integral, nome, restart count e estado Docker exatos do histórico em cada observação, sem comandos mutáveis
+
+#### Scenario: Duplicata não aprovada ou histórico alterado bloqueia a drenagem
+- **WHEN** existe duplicata não inventariada, histórico ausente, retomado ou com identidade, configuração, nome, restart count ou estado alterados
+- **THEN** o observador SHALL recusar antes de qualquer sinal, backup ou migration
+
+#### Scenario: Histórico não está vinculado à manutenção
+- **WHEN** o inventário histórico não corresponde aos peers exatos do plano de manutenção ou tenta incluir um ID operacional, DB ou recurso de terceiro
+- **THEN** a preparação SHALL recusar sem produzir autorização operacional
