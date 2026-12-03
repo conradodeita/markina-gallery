@@ -215,6 +215,14 @@ def test_stage_publishes_private_program_once_and_never_changes_services(staged_
     assert not any(call[3:4] in (["stop"], ["create"], ["kill"], ["start"]) for call in host.calls)
 
 
+def test_program_and_drain_cannot_bind_different_originals(staged_publication):
+    setup = staged_publication
+    # A valid program fingerprint alone cannot reconcile a second inventory.
+    setup.plan._payload["facials"]["face-search-worker"]["item"]["Config"]["Env"].append("UNAPPROVED=1")
+    with pytest.raises(PublicationProgramError):
+        PublicationExecutor(setup.plan, setup.maintenance, setup.drain, setup.executor._receipt)
+
+
 def data_phase(setup, monkeypatch, **overrides):
     def maintenance(**_):
         setup.state["events"].append("maintenance")

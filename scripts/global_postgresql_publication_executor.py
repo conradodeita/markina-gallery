@@ -81,6 +81,17 @@ class PublicationExecutor:
                 and program.payload["sha"] == maintenance._plan["sha"] == receipt.target_sha
                 and program.payload["bundle_sha256"] == receipt.bundle_sha256)
         self._program, self._maintenance, self._drain, self._receipt = program, maintenance, drain, receipt
+        # Independently prepared objects must refer to the same inventory,
+        # not merely carry each other's fingerprints in otherwise valid JSON.
+        plan = program.payload
+        for role, expected in drain._observer._plan.items():
+            binding = {key: expected[key] for key in ("container_id", "image_id", "configuration")}
+            require(maintenance._plan["peers"].get(expected["container_id"]) == binding)
+            if role != "db":
+                source = plan["sources"][role] if role in TARGETS else plan["facials"][role]
+                require(bridge.adoption_runtime_binding({role: source["item"]})[role] == binding)
+        for source in plan["sources"].values():
+            require(maintenance._plan["peers"].get(source["item"]["Id"]) == source["binding"])
         self.directory = maintenance.directory / ("publication-" + program.fingerprint)
 
     def __repr__(self):
