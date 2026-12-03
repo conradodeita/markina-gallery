@@ -26,7 +26,11 @@ from scripts.global_postgresql_maintenance_executor import (
     MaintenanceExecutor,
     _binding,
 )
-from scripts.global_postgresql_publication_models import MANAGED_LABELS, TARGETS
+from scripts.global_postgresql_publication_models import (
+    MANAGED_LABELS,
+    TARGETS,
+    publication_environment,
+)
 from scripts.global_postgresql_publication_program import (
     FACIALS,
     FLAGS,
@@ -358,19 +362,23 @@ class PublicationExecutor:
         require(model["image"] == plan["images"][TARGETS[role]] == image["Id"]
                 and image["Config"]["Labels"]["org.opencontainers.image.revision"] == plan["sha"])
         body = deepcopy(original["Config"])
-        body.update(Image=model["image"], Env=[key + "=" + value for key, value in model["environment"].items()],
+        env, unset = publication_environment(role, model, original)
+        body.update(Image=model["image"], Env=[key + "=" + value for key, value in env.items()] + sorted(unset),
                     Hostname=model.get("hostname", ""), StopSignal=model["stop_signal"])
         for label in MANAGED_LABELS:
             body["Labels"][label] = model["labels"][label]
         prospective = deepcopy(original)
         prospective["Image"] = body["Image"]
         prospective["Config"] = {**deepcopy(body), "Hostname": model.get("hostname", original["Id"][:12])}
+        prospective["Config"]["Env"] = [key + "=" + value for key, value in env.items()]
         resolved = json.loads(self._maintenance._docker([
-            "compose", "-p", document["name"], "--project-directory", "/opt/markina-gallery", "-f", "-",
+            "compose", "--env-file", "/dev/null", "-p", document["name"], "--project-directory", "/opt/markina-gallery", "-f", "-",
             "config", "--format", "json"], input_text=json.dumps(source["model"])))
         require(set(resolved["services"]) == {role} and resolved["name"] == document["name"])
-        bridge._prove_service_model_fields(role, model, document, prospective, image)
-        bridge._prove_service_model_fields(role, resolved["services"][role], resolved, prospective, image)
+        bridge._prove_service_model_fields(role, model, document, prospective, image, unset_environment=unset)
+        require(resolved["services"][role].get("environment") == model["environment"])
+        bridge._prove_service_model_fields(role, resolved["services"][role], resolved, prospective, image,
+                                          unset_environment=unset)
         endpoints = {}
         for alias, options in model["networks"].items():
             name = document["networks"][alias]["name"]
@@ -430,8 +438,9 @@ class PublicationExecutor:
                     and env.get("APP_VERSION") == plan["sha"])
         if "APP_VERSION" in model["environment"]:
             require(env.get("APP_VERSION") == model["environment"]["APP_VERSION"])
-        bridge._adoption_document_fields(role, item, image, project=document["name"])
-        bridge._prove_service_model_fields(role, model, document, item, image)
+        _env, unset = publication_environment(role, model, source["item"])
+        bridge._adoption_document_fields(role, item, image, project=document["name"], unset_environment=unset)
+        bridge._prove_service_model_fields(role, model, document, item, image, unset_environment=unset)
         state = item["State"]
         require(state.get("Paused") is False and state.get("Restarting") is False
                 and state.get("OOMKilled") is False

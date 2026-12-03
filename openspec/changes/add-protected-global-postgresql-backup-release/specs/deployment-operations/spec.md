@@ -2,6 +2,18 @@
 
 ## ADDED Requirements
 
+### Requirement: Publicação preserva variável ausente nos workers
+
+O preparador B1 SHALL preservar a ausência de LANG no worker e preview-adjustment-worker quando a imagem candidata acrescenta esse default. Compose MUST representar a remoção explicitamente e o executor MUST comprovar o mesmo ambiente efetivo no Engine. Outros defaults novos e qualquer unset em API/web MUST continuar recusados.
+
+#### Scenario: Imagem acrescenta LANG ao worker que não o tinha
+- **WHEN** o original não contém LANG e a imagem candidata contém essa chave
+- **THEN** o modelo usa unset explícito e o container candidato comprovado permanece sem LANG, preservando as demais variáveis
+
+#### Scenario: Outra variável nova ou unset não autorizado
+- **WHEN** uma imagem acrescenta outra chave ou um modelo tenta remover outra variável
+- **THEN** a preparação ou prova recusa antes de alterar serviços
+
 ### Requirement: Release do backup PostgreSQL é separado do release API/web
 A publicação do backup PostgreSQL global SHALL usar fluxo protegido e allowlist próprios, separado do release API/web. O fluxo API/web vigente SHALL continuar a recusar migrations, alterações de Docker/Compose e workers; caminhos genéricos não podem ampliar nenhum dos dois escopos.
 

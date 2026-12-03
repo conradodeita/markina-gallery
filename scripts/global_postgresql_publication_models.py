@@ -23,6 +23,17 @@ def require(condition):
         raise PublicationModelError("b1_publication_model_evidence_invalid")
 
 
+def publication_environment(role, model, original):
+    """Only preserve an originally absent LANG on the two B1 workers."""
+    values = model["environment"]
+    require(isinstance(values, dict))
+    unset = frozenset(key for key, value in values.items() if value is None)
+    require(not unset or (role in {"worker", "preview-adjustment-worker"}
+                         and unset == {"LANG"}
+                         and "LANG" not in bridge.environment_map(original["Config"].get("Env") or [])))
+    return bridge.environment_map({key: value for key, value in values.items() if key not in unset}), unset
+
+
 @dataclass(frozen=True, repr=False)
 class PublicationModels:
     _documents: dict = field(repr=False)
@@ -85,8 +96,11 @@ def prepare_publication_models(receipt, imported_images, originals, expected):
             model = replacement["services"][role]
             old_env = bridge.environment_map(item["Config"].get("Env") or [])
             new_image = imported_images[target][0]["Config"]
-            require(set(bridge.environment_map(new_image.get("Env") or [])) <= set(old_env)
-                    and set(new_image.get("ExposedPorts") or {}) <= set(item["Config"].get("ExposedPorts") or {})
+            added_env = set(bridge.environment_map(new_image.get("Env") or [])) - set(old_env)
+            require(not added_env or (role in {"worker", "preview-adjustment-worker"} and added_env == {"LANG"}))
+            if added_env:
+                model["environment"]["LANG"] = None
+            require(set(new_image.get("ExposedPorts") or {}) <= set(item["Config"].get("ExposedPorts") or {})
                     and not new_image.get("Volumes")
                     and not (set(new_image["Labels"]) - set(item["Config"].get("Labels") or {}) - MANAGED_LABELS)
                     and (bool(item["Config"].get("User")) or not new_image.get("User"))

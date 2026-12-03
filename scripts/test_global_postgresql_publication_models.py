@@ -97,3 +97,49 @@ def test_default_stop_signal_is_pinned_even_if_image_changes_it():
     values[1]["api"][0]["Config"]["StopSignal"] = "SIGQUIT"
     result = prepare_publication_models(*values)
     assert result.documents["api"]["services"]["api"]["stop_signal"] == "SIGTERM"
+
+
+def test_worker_lang_default_is_explicitly_unset_and_effective_environment_proven():
+    values = fixture()
+    values[1]["backup-worker"][0]["Config"]["Env"].append("LANG=C.UTF-8")
+    result = prepare_publication_models(*values)
+    for role in ("worker", "preview-adjustment-worker"):
+        document = bridge._decode_compose_literals(result.documents[role])
+        model = document["services"][role]
+        assert model["environment"]["LANG"] is None
+        original = values[2][role]["item"]
+        item = deepcopy(original)
+        image = values[1]["backup-worker"][0]
+        item["Image"] = image["Id"]
+        item["Config"]["Env"] = [key + "=" + value for key, value in model["environment"].items()
+                                 if value is not None]
+        item["Config"]["Labels"].update(model["labels"])
+        bridge._prove_service_model_fields(role, model, document, item, image, unset_environment={"LANG"})
+        bridge._adoption_document_fields(role, item, image, project=document["name"], unset_environment={"LANG"})
+        with pytest.raises(bridge.BridgeError):
+            bridge._prove_service_model_fields(role, model, document, item, image)
+        item["Config"]["Env"].append("LANG=C.UTF-8")
+        with pytest.raises(bridge.BridgeError):
+            bridge._prove_service_model_fields(role, model, document, item, image, unset_environment={"LANG"})
+
+
+@pytest.mark.parametrize("target,key", [("api", "LANG"), ("web", "LANG"),
+                                       ("backup-worker", "NEW_DEFAULT")])
+def test_lang_exception_does_not_allow_other_new_environment_defaults(target, key):
+    values = fixture()
+    values[1][target][0]["Config"]["Env"].append(key + "=synthetic")
+    with pytest.raises(PublicationModelError):
+        prepare_publication_models(*values)
+
+
+def test_existing_worker_lang_is_preserved():
+    values = fixture()
+    values[1]["backup-worker"][0]["Config"]["Env"].append("LANG=C.UTF-8")
+    for role in ("worker", "preview-adjustment-worker"):
+        pair = values[2][role]
+        pair["item"]["Config"]["Env"].append("LANG=pt_BR.UTF-8")
+        pair["document"]["services"][role]["environment"]["LANG"] = "pt_BR.UTF-8"
+        values[3][role].update(bridge.adoption_runtime_binding({role: pair["item"]})[role])
+    result = prepare_publication_models(*values)
+    for role in ("worker", "preview-adjustment-worker"):
+        assert result.documents[role]["services"][role]["environment"]["LANG"] == "pt_BR.UTF-8"

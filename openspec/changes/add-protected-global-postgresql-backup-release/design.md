@@ -1,5 +1,9 @@
 # Design
 
+## Preservação da ausência de LANG na publicação inicial
+
+A preparação somente leitura do bundle3e42 identificou LANG novo apenas nos dois workers. Para preservar o ambiente atual, o modelo B1 representa LANG ausente por null e a requisição Engine por chave sem sinal de igualdade. A prova compara o ambiente efetivo sem essa chave. O opt-in interno fica limitado a LANG nos papéis worker e preview-adjustment-worker, quando ausente no original e presente na imagem candidata. Outros defaults novos continuam recusados; API/web e environment_map permanecem estritos. Resolução Compose MUST manter null, sem importar LANG do processo do operador. A prova de adoção do candidato recebe somente esse opt-in explícito e não modifica metadados da imagem. Nenhuma configuração ou serviço ativo é alterado pela preparação.
+
 ## Context
 
 Consulte `proposal.md` para a motivação. Este design não autoriza checkpoint operacional, comando remoto ou chamada externa.
