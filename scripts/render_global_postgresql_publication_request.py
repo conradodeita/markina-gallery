@@ -15,9 +15,10 @@ def render(destination, environment):
         "run_id": int(environment["GITHUB_RUN_ID"]), "attempt": int(environment["GITHUB_RUN_ATTEMPT"]),
         "token": environment["GITHUB_TOKEN"]}).encode())
     source = Path(__file__).with_name("launch_global_postgresql_publication.sh").read_text(encoding="utf-8")
-    require(source.endswith("<<'PYP_B1_REQUEST'\n"))
+    marker = "\n__PYP_B1_REQUEST_JSON__\n"
+    require(source.count(marker) == 1 and source.endswith("\nPYP_B1_REQUEST\n"))
     # JSON encoding keeps control characters/newlines out of the shell stream.
-    payload = source + json.dumps(request, ensure_ascii=True) + "\nPYP_B1_REQUEST\n"
+    payload = source.replace(marker, "\n" + json.dumps(request, ensure_ascii=True) + "\n")
     descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
         stream.write(payload)

@@ -19,3 +19,5 @@ git fetch --no-tags --no-write-fetch-head --refmap= origin refs/heads/main >/dev
 b1_source="$(git cat-file blob "$b1_sha:scripts/global_postgresql_publication_caller.py")"
 # Only source code and the nonsecret SHA are argv. The token stays on stdin.
 sudo -n /usr/bin/python3.10 -I -B -c "$b1_source" "$b1_sha" <<'PYP_B1_REQUEST'
+__PYP_B1_REQUEST_JSON__
+PYP_B1_REQUEST
