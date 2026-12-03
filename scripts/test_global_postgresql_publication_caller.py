@@ -214,6 +214,40 @@ def test_bundle_review_cannot_replace_host_operation_review(approved):
         approved.auth.validate()
 
 
+@pytest.mark.parametrize('kind', ['valid', 'empty', 'duplicate', 'sha', 'run', 'cleanup', 'proof', 'wrong_marker'])
+def test_workflow_requires_complete_real_compatibility_receipt(kind):
+    roles = ('face-search-worker', 'face-index-worker', 'face-maintenance-worker')
+    env = {'GITHUB_SHA': SHA, 'GITHUB_RUN_ID': '7', 'GITHUB_RUN_ATTEMPT': '1', 'B1_COMPATIBILITY': 'd' * 64}
+    value = {'status': 'validated', 'cleanup': 'verified', 'schema_head': '20261201_0133',
+             'provenance': {'sha': SHA, 'run_id': 7, 'attempt': 1},
+             'images': {role: 'sha256:' + 'b' * 64 for role in roles},
+             'proofs': {role: {'schema_head': '20261201_0133', 'tables': 140, 'empty_claim': True} for role in roles}}
+    if kind == 'sha': value['provenance']['sha'] = 'f' * 40
+    if kind == 'run': value['provenance']['run_id'] = 8
+    if kind == 'cleanup': value['cleanup'] = 'unverified'
+    if kind == 'proof': value['proofs'][roles[0]]['empty_claim'] = False
+    raw = 'b1_facial_compatibility_receipt=' + json.dumps(value) + '\n'
+    if kind == 'empty': raw = ''
+    if kind == 'duplicate': raw += raw
+    if kind == 'wrong_marker': raw = raw.replace('b1_facial_compatibility_receipt=', 'b1_publication_receipt=')
+    if kind == 'valid': assert renderer.verify_receipt(raw, env) == value
+    else:
+        with pytest.raises(ValueError): renderer.verify_receipt(raw, env)
+
+
+def test_publication_receipt_and_explicit_remote_wrapper_contract():
+    env = {'GITHUB_SHA': SHA, 'GITHUB_RUN_ID': '7', 'GITHUB_RUN_ATTEMPT': '1', 'B1_PROGRAM': 'd' * 64}
+    value = {'phase': 'published_verified', 'sha': SHA, 'fingerprint': 'd' * 64}
+    assert renderer.verify_receipt('b1_publication_receipt=' + json.dumps(value), env) == value
+    value['fingerprint'] = 'e' * 64
+    with pytest.raises(ValueError): renderer.verify_receipt('b1_publication_receipt=' + json.dumps(value), env)
+    root = Path(__file__).resolve().parents[1]
+    for path in (caller.WORKFLOW, caller.COMPATIBILITY_WORKFLOW):
+        source = (root / path).read_text(encoding='utf-8')
+        assert 'SSH_ORIGINAL_COMMAND=MARKINA_B1_TARGET_SHA=$GITHUB_SHA /usr/local/sbin/markina-gallery-preflight-ssh-wrapper' in source
+        assert '--verify-receipt "$b1_temp/receipt.txt"' in source
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="real POSIX forced-command boundary")
 @pytest.mark.parametrize("kind", ["valid", "tampered_launcher", "arbitrary_command"])
 def test_forced_b1_command_pins_source_and_leaves_stdin_as_data(tmp_path, kind):
