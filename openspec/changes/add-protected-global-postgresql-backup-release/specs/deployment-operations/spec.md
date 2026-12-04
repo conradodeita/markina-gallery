@@ -460,3 +460,10 @@ O observador SHALL aceitar candidato B1 created somente no inventário privado e
 #### Scenario: Worker criado e preservado após falha
 - **WHEN** o operador inventaria individualmente o candidato nunca iniciado
 - **THEN** o observador SHALL conferir seu snapshot sem selecioná-lo como writer e sem iniciar ou remover o container
+
+### Requirement: Imagem API mantém compatibilidade HTTP das dependências
+A imagem candidata SHALL usar combinação explicitamente validada de FastAPI/OpenTelemetry e responder HTTP200 ao healthcheck antes da publicação.
+
+#### Scenario: Resolução transitiva altera assinatura de logging
+- **WHEN** uma dependência incompatível causa erro no middleware HTTP
+- **THEN** o gate SHALL recusar a imagem e a resolução SHALL ser corrigida antes de nova janela

@@ -214,3 +214,8 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 32.1 Reproduzir marcador bare LANG na inspeção e corrigir somente normalização B1, preservando recusas e bindings.
 - [ ] 32.2 Validar regressões focadas e Engine Linux; reconciliar inventário dos candidatos preservados após recuperação parcial antes de novo programa.
 - [ ] 32.3 Integrar correção por CI e preparar próxima janela somente com prova atualizada.
+
+## 33. Compatibilidade FastAPI/OpenTelemetry
+- [x] 33.1 Reproduzir FastAPI0.165.1/API1.46.0 falhando por get_logger e comprovar HTTP200 com API1.44.0.
+- [x] 33.2 Fixar combinação e validar HTTP por socket local, pip check e gates aplicáveis antes do push.
+- [ ] 33.3 Integrar por CI e revalidar imagem candidata antes da próxima publicação.

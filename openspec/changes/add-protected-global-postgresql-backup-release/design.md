@@ -323,3 +323,6 @@ Após uma recuperação autorizada do proxy, comparar a restauração anterior c
 O Engine pode preservar a entrada bare LANG no Config.Env do container criado. Somente nos dois workers e quando publication_environment comprovar LANG ausente no original e null no modelo, normalizar essa entrada numa cópia para as provas semânticas. Preservar snapshot/binding bruto. Recusar duplicatas, outras entradas bare e LANG com valor quando removido. Não alterar o parser genérico da ponte.
 
 Candidato B1 preservado em created pode integrar inventário histórico privado somente com identidade individual, nome de falha B1, revisão de imagem, zero reinícios/PID/exit e timestamps nunca iniciados. Snapshot completo permanece no fingerprint; mudança de estado ou configuração recusa. Nenhum start ou remoção é necessário para inventariar.
+
+## Compatibilidade HTTP da API candidata
+Fixar FastAPI0.165.1 e OpenTelemetryAPI1.44.0, combinação comprovada por requisição HTTP. A resolução anterior selecionou API1.46.0 cuja assinatura get_logger é incompatível com FastAPI0.165.1. Não alterar telemetria de produto nem desabilitar healthcheck.

@@ -7,3 +7,6 @@ Correção mantém snapshot bruto e normaliza cópia somente quando publication_
 Inventário passou a reconhecer candidato nunca iniciado apenas mediante snapshot explícito: nome de falha B1, revisão identificada, zero PID/restart/exit, timestamps zerados e estado created. Qualquer início/drift ou candidato desconhecido recusa. Não inicia nem exclui candidato.
 
 Pendente operacional: produzir inventário privado atualizado dos candidatos API/worker preservados e conferir próxima preparação com esse contexto. Web preservada permanece peer estrito não escritor. Não repetir o programa recusado. Task32.2 permanece aberta até reconciliação real;32.3 depende CI e preparação. Produção continua nos originais.
+
+## Correção HTTP após run47399684504
+Metadata real da imagem:FastAPI0.165.1/OpenTelemetryAPI1.46.0/Starlette1.10.0. Ambiente isolado local reproduziu TypeError get_logger no GET/health. Mantendo FastAPI e substituindo somente API por1.44.0, TestClient retornou200. Smoke adicional com Uvicorn0.49.0 e socket127.0.0.1/porta efêmera respondeu200 e JSON esperado, encerrando servidor ao final. pip check sem incompatibilidades; OpenSpec strict/diff-check aprovados. Pin FastAPI0.165.1 e API1.44.0 impede nova deriva desse par. Ainda exige CI/imagem real antes de publicação; não equivale a validação do app completo com banco produção.
