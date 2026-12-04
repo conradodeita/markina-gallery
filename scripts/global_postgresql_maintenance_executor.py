@@ -245,7 +245,7 @@ class MaintenanceExecutor:
                                        "/opt/markina-gallery", "-f", "-", "config", "--format", "json"],
                                       input_text=payload.decode()))
 
-    def _verify(self, item, model, hashes):
+    def _verify(self, item, model, hashes, *, check_syntax=True):
         resolved = self._resolve(model)
         image = json.loads(self._docker(["image", "inspect", self._plan["binding"]["image_id"]]))[0]
         prove_nginx_model(resolved, item, image)
@@ -253,7 +253,8 @@ class MaintenanceExecutor:
         for path, expected in hashes.items():
             value = self._docker(["exec", item["Id"], "sha256sum", path])
             _require(value.strip() == expected + "  " + path)
-        self._docker(["exec", item["Id"], "nginx", "-t"])
+        if check_syntax:
+            self._docker(["exec", item["Id"], "nginx", "-t"])
 
     def _sources(self, model, hashes):
         service = json.loads(model)["services"]["nginx"]
@@ -374,8 +375,13 @@ class MaintenanceExecutor:
         _require(self.phase == "maintenance_verified")
         item = self._collect(changing_writers=writer_ids)
         _require(_binding(item) == journal["binding"])
+        # apply() already proved the candidate syntax while every upstream was
+        # available. During drain, a stopped writer can make nginx -t fail only
+        # because its static upstream name no longer resolves; keep checking the
+        # exact model, files, hashes, binding and maintenance HTTP response.
         self._verify(item, files["candidate.compose.json"],
-                     {**self._plan["files"], ROOT_TARGET: self._plan["models"]["candidate_sha256"]})
+                     {**self._plan["files"], ROOT_TARGET: self._plan["models"]["candidate_sha256"]},
+                     check_syntax=False)
         self._http(True)
         return True
 

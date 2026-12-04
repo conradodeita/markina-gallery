@@ -188,7 +188,7 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 
 - [x] 28.1 Delimitar recusa47233863680 antes de operações: journals prepared/zero tentativas, nove bindings preservados, loader/_verify/HTTP passam. Validar CI/main, identidades e revisões/bundle/provas em leitura, sem fabricar estado _validated nem reexecutar programa.
 - [x] 28.2 Executar diagnóstico de GitHubAPI com token efêmero do próprio Actions em branch isolada, apenas GET e logs de gate/tipo/status sanitizados, sem environment/SSH/secrets de produção/comandos de deploy. Não modificar política de revisão. Resultado deve diferenciar falha de permissão/metadados de hipótese transitória; não declarar causa sem evidência.
-- [ ] 28.3 Aplicar somente correção sustentada, validar gates afetados e observabilidade sanitizada antes de nova janela. Permissão expressa do proprietário cobre continuidade e aprovação de deployments dentro desta entrega, sem perguntas repetidas; preservar limite sem retry/rollback/restore cego.
+- [x] 28.3 Corrigir somente a repetição indevida de `nginx -t` durante drenagem e validar gates afetados com observabilidade sanitizada. PR #498, run CI 47286666940 no SHA 3c283b5b08f7b2752f3a9927513d54690a5b3df4 passou; o teste POSIX do executor B1 e `homolog-inventory-policy` passaram. Nenhum deploy foi iniciado pelo evento pull_request. Preservados os limites sem retry/rollback/restore cego.
 
 ## 29. Pré-validação protegida e diagnóstico sanitizado
 
