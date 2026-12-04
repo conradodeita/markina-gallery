@@ -509,12 +509,15 @@ class PublicationExecutor:
         return target, peers
 
     def _barrier(self):
-        files, journal = self._maintenance._load()
+        files, maintenance_journal = self._maintenance._load()
         require(self._maintenance.phase == "maintenance_verified")
         target, _ = self._publication_inventory()
-        require(_binding(target) == journal["binding"])
+        require(_binding(target) == maintenance_journal["binding"])
+        _, publication_journal = self._load()
+        api_healthy = publication_journal.get("services", {}).get("api", {}).get("phase") == "healthy"
         self._maintenance._verify(target, files["candidate.compose.json"],
-            {**self._maintenance._plan["files"], ROOT_TARGET: self._maintenance._plan["models"]["candidate_sha256"]})
+            {**self._maintenance._plan["files"], ROOT_TARGET: self._maintenance._plan["models"]["candidate_sha256"]},
+            check_syntax=api_healthy)
         self._maintenance._http(True)
 
     def _wait_healthy(self, role, cid, *, timeout_seconds):

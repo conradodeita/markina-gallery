@@ -315,6 +315,11 @@ O programa SHALL vincular bundle/modelos/manutenção/drenagem e compatibilidade
 - **WHEN** um peer não pertence aos originais preservados ou aos novos IDs do journal
 - **THEN** o tráfego continua em manutenção e a liberação é recusada
 
+#### Scenario: API candidata ainda não está saudável durante a publicação
+- **WHEN** o journal autenticado da publicação ainda não comprova a API candidata saudável
+- **THEN** a barreira SHALL verificar binding, modelo, bytes, saúde do Nginx e HTTP503 sem repetir `nginx -t` enquanto o upstream está indisponível
+- **AND** após a API candidata saudável ser comprovada, a barreira MUST voltar a executar `nginx -t` e exigir sucesso antes de prosseguir
+
 ### Requirement: Caller B1 reconstitui somente o programa privado comprovado
 
 O staging SHALL preservar o contexto de drenagem vinculado ao fingerprint existente. O loader SHALL aceitar somente SHA/digests e revalidar metadata privada, programa/manutenção/drenagem e bundle real pelo verificador existente antes de retornar objetos. Caminho livre, recibo JSON como prova do bundle e substituição de contexto ausente MUST ser recusados. Carregar o programa MUST NOT executar ou autorizar automaticamente a janela.

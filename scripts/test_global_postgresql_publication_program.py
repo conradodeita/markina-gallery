@@ -400,10 +400,24 @@ def wire_publication_runtime(setup, monkeypatch):
     monkeypatch.setattr(setup.executor, "_create", create)
 
 
-def test_publication_preserves_originals_and_reopens_only_exact_final_inventory(ready_publication):
+def test_publication_preserves_originals_and_reopens_only_exact_final_inventory(ready_publication, monkeypatch):
     setup = ready_publication
+    syntax_checks = []
+    original_verify = setup.maintenance._verify
+
+    def verify_with_api_syntax_gate(item, model, hashes, *, check_syntax=True):
+        api_record = setup.executor._load()[1].get("services", {}).get("api", {})
+        api_phase = api_record.get("phase") if isinstance(api_record, dict) else None
+        syntax_checks.append((api_phase, check_syntax))
+        return original_verify(item, model, hashes, check_syntax=check_syntax)
+
+    monkeypatch.setattr(setup.maintenance, "_verify", verify_with_api_syntax_gate)
     result = setup.executor.publish_services(approval=setup.plan.fingerprint)
     assert result["phase"] == "services_verified" and setup.host.maintenance is True
+    assert any(phase is None and check is False for phase, check in syntax_checks)
+    assert any(phase == "created" and check is False for phase, check in syntax_checks)
+    assert any(phase == "healthy" and check is True for phase, check in syntax_checks)
+    assert all(check is (phase == "healthy") for phase, check in syntax_checks)
     assert list(result["services"]) == sorted(publication_module.TARGETS)  # canonical JSON journal
     creates = [command[1] for command in setup.state["service_commands"] if command[0] == "create"]
     assert creates == ["api", "web", "worker", "preview-adjustment-worker"]
