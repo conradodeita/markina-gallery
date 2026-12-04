@@ -207,3 +207,10 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 31.1 Tratar a saída zero concorrente com o probe somente para writer com SIGTERM registrado, preservar recusas e ampliar o diagnóstico sanitizado. Validar o caso reproduzível e os controles negativos.
 - [x] 31.2 Permitir novo ID do Nginx restaurado apenas com equivalência dos modelos originais protegidos. Validar a recriação verdadeira e a recusa em caso de drift.
 - [ ] 31.3 Integrar com CI verde, revalidar inventário no SHA final e repetir primeiro o preflight protegido antes de uma nova janela.
+
+
+## 32. Inspeção real do unset LANG
+
+- [x] 32.1 Reproduzir marcador bare LANG na inspeção e corrigir somente normalização B1, preservando recusas e bindings.
+- [ ] 32.2 Validar regressões focadas e Engine Linux; reconciliar inventário dos candidatos preservados após recuperação parcial antes de novo programa.
+- [ ] 32.3 Integrar correção por CI e preparar próxima janela somente com prova atualizada.

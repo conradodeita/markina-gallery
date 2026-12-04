@@ -361,3 +361,25 @@ def test_handler_probe_race_requires_signaled_writer_and_verified_normal_exit(fa
         with pytest.raises(host.ObservationError):
             observer.observe(signaled=signaled)
     assert failed == [role]
+
+
+@pytest.mark.parametrize("drift", [None, "running", "pid", "started", "restart", "name", "unknown"])
+def test_preserved_never_started_candidate_requires_exact_inventory(drift):
+    observer, items, _, _ = historical_fixture(approve=False)
+    item = items["historical"]
+    item["Config"]["Labels"]["org.opencontainers.image.revision"] = "a" * 40
+    item.update(Name="/pyp-b1-failed-123-api-" + item["Id"][:12], RestartCount=0)
+    item["State"].update(Status="created", Pid=0, ExitCode=0,
+        StartedAt="0001-01-01T00:00:00Z", FinishedAt="0001-01-01T00:00:00Z")
+    observer._retained = {item["Id"]: host.retained_peer_snapshot(item)}
+    if drift == "running": item["State"].update(Running=True, Status="running")
+    if drift == "pid": item["State"]["Pid"] = 123
+    if drift == "started": item["State"]["StartedAt"] = "2026-12-04T00:00:00Z"
+    if drift == "restart": item["RestartCount"] = 1
+    if drift == "name": item["Name"] = "/unknown"
+    if drift == "unknown": observer._retained = {}
+    if drift:
+        with pytest.raises(host.ObservationError): observer.preflight()
+    else:
+        assert set(observer.preflight()) == host.WRITERS
+        assert item["State"]["Status"] == "created"

@@ -435,16 +435,24 @@ class PublicationExecutor:
                     if key not in MANAGED_LABELS)
                 and labels.get("org.opencontainers.image.revision") == plan["sha"]
                 and labels.get("com.markina-gallery.build-target") == TARGETS[role])
-        env = bridge.environment_map(item["Config"].get("Env") or [])
+        _env, unset = publication_environment(role, model, source["item"])
+        proof_item = deepcopy(item)
+        raw_env = item["Config"].get("Env") or []
+        require(isinstance(raw_env, list))
+        bare = [entry for entry in raw_env if isinstance(entry, str) and "=" not in entry]
+        require(len(bare) == len(set(bare)) and set(bare) <= unset)
+        require(not any(entry.split("=", 1)[0] in unset for entry in raw_env
+                        if isinstance(entry, str) and "=" in entry))
+        proof_item["Config"]["Env"] = [entry for entry in raw_env if entry not in bare]
+        env = bridge.environment_map(proof_item["Config"]["Env"])
         require(all(env.get(flag, "false").lower() in {"false", "0", "off", ""} for flag in FLAGS))
         if role == "api":
             require(env.get("APP_ENV") == "production" and env.get("FACIAL_PROCESSING_ENABLED") == "true"
                     and env.get("APP_VERSION") == plan["sha"])
         if "APP_VERSION" in model["environment"]:
             require(env.get("APP_VERSION") == model["environment"]["APP_VERSION"])
-        _env, unset = publication_environment(role, model, source["item"])
-        bridge._adoption_document_fields(role, item, image, project=document["name"], unset_environment=unset)
-        bridge._prove_service_model_fields(role, model, document, item, image, unset_environment=unset)
+        bridge._adoption_document_fields(role, proof_item, image, project=document["name"], unset_environment=unset)
+        bridge._prove_service_model_fields(role, model, document, proof_item, image, unset_environment=unset)
         state = item["State"]
         require(state.get("Paused") is False and state.get("Restarting") is False
                 and state.get("OOMKilled") is False

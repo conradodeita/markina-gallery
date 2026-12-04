@@ -590,3 +590,35 @@ def test_preparer_requires_explicit_proof_for_schema_0133():
     unbound = PublicationProgram(normal.payload | {"schema_start": "20261201_0133"})
     with pytest.raises(PublicationProgramError):
         _ = unbound.expansion_source
+
+
+@pytest.mark.parametrize("role", ["worker", "preview-adjustment-worker"])
+@pytest.mark.parametrize("entries,accepted", [(["LANG"], True), ([], True),
+    (["LANG", "LANG"], False), (["LANG=C.UTF-8"], False), (["OTHER"], False)])
+def test_candidate_inspection_preserves_explicit_lang_unset(role, entries, accepted):
+    values = sources()
+    receipt, images, models, snapshots, facials = values
+    from scripts.global_postgresql_publication_models import PublicationModels
+    images["backup-worker"][0]["Config"]["Env"].append("LANG=C.UTF-8")
+    documents = models.documents
+    for worker in ("worker", "preview-adjustment-worker"):
+        documents[worker]["services"][worker]["environment"]["LANG"] = None
+    executor = PublicationExecutor.__new__(PublicationExecutor)
+    executor._program = program((receipt, images, PublicationModels(documents, models.summary), snapshots, facials))
+    source = executor._program.payload["sources"][role]
+    model = bridge._decode_compose_literals(source["model"])["services"][role]
+    item = deepcopy(source["item"])
+    item.update(Id="e" * 64, Name="/" + source["name"], Image=model["image"], RestartCount=0)
+    item["Config"]["Hostname"] = item["Id"][:12]
+    item["Config"]["Labels"].update(model["labels"])
+    item["Config"]["Env"] = [k + "=" + v for k, v in model["environment"].items() if v is not None] + entries
+    item["Config"]["StopSignal"] = model["stop_signal"]
+    item["State"].update(Status="created", Running=False, Paused=False, Restarting=False, OOMKilled=False)
+    before = deepcopy(item)
+    executor._inspect = lambda cid: item
+    executor._maintenance = SimpleNamespace(_docker=lambda args: json.dumps(images["backup-worker"]))
+    if accepted:
+        assert executor._candidate(role, item["Id"], healthy=False) == before
+    else:
+        with pytest.raises(ValueError): executor._candidate(role, item["Id"], healthy=False)
+    assert item == before
