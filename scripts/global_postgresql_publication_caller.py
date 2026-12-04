@@ -13,6 +13,8 @@ import time
 import types
 from contextlib import contextmanager
 from pathlib import Path
+from ssl import SSLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 ROOT = Path("/opt/markina-gallery")
@@ -53,6 +55,24 @@ def git(*args):
 
 def hex_value(value, size=64):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{" + str(size) + "}", value) is not None
+
+
+def retry_api_read(action):
+    """Only fixed GitHub GET call sites use this; never wraps host operations."""
+    from scripts import verify_main_ci_evidence as ci
+    for attempt in range(3):
+        try:
+            return action()
+        except Exception as error:
+            cause = error.__context__ if isinstance(error, ci.EvidenceError) and error.args == ("consulta_api_falhou",) else error
+            retry = (cause.code in {502, 503, 504} if isinstance(cause, HTTPError) else
+                     not isinstance(cause.reason, SSLError) if isinstance(cause, URLError) else
+                     isinstance(cause, (TimeoutError, ConnectionError)))
+            if not retry or attempt == 2:
+                raise
+            status = cause.code if isinstance(cause, HTTPError) else None
+            print("b1_api_read_retry=" + json.dumps({"attempt": attempt + 2, "http_status": status}), file=sys.stderr)
+            time.sleep(attempt + 1)
 
 
 class PinnedScripts(importlib.abc.MetaPathFinder, importlib.abc.Loader):
@@ -118,11 +138,13 @@ class GitHubApproval:
         require(isinstance(path, str) and path.startswith("/") and not any(x in path for x in ("..", "#", ":")))
         request = Request(API + path, headers={"Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + self._request["token"], "X-GitHub-Api-Version": "2022-11-28"})
-        with build_opener(self._ci.NoRedirect()).open(request, timeout=20) as response:
-            require(response.geturl() == API + path)
-            raw = response.read(4 * 1024 * 1024 + 1)
-        require(len(raw) <= 4 * 1024 * 1024)
-        return json.loads(raw)
+        def read():
+            with build_opener(self._ci.NoRedirect()).open(request, timeout=20) as response:
+                require(response.geturl() == API + path)
+                raw = response.read(4 * 1024 * 1024 + 1)
+            require(len(raw) <= 4 * 1024 * 1024)
+            return json.loads(raw)
+        return retry_api_read(read)
 
     def _review(self, run_id, environment):
         policy = self.get("/environments/" + environment)
@@ -139,12 +161,13 @@ class GitHubApproval:
     def validate(self):
         self._validated = False
         request = self._request
-        self._ci.verify_remote(self._sha, request["token"])
+        retry_api_read(lambda: self._ci.verify_remote(self._sha, request["token"]))
         run = self.get(f"/actions/runs/{request['run_id']}")
         compatibility = "compatibility" in request
         workflow = COMPATIBILITY_WORKFLOW if compatibility else WORKFLOW
         title = ("B1 compatibility " + self._sha + " " + request["compatibility"]) if compatibility else (
-            "B1 apply " + self._sha + " " + request["candidate"] + " " + request["program"])
+            ("B1 preflight " if request.get("preflight") else "B1 apply ")
+            + self._sha + " " + request["candidate"] + " " + request["program"])
         require(run.get("head_sha") == self._sha and run.get("head_branch") == "main"
                 and run.get("head_repository", {}).get("full_name") == REPOSITORY
                 and run.get("path") == workflow and run.get("event") == "workflow_dispatch"
@@ -168,6 +191,9 @@ class GitHubApproval:
                 and executor._program.payload["sha"] == self._sha)
         self._bundle(executor._program.payload["run_id"])
         fp = executor._program.fingerprint
+        self._fingerprints["preflight-publication"] = fp
+        if self._request.get("preflight"):
+            return
         self._fingerprints.update(dict.fromkeys(("execute-publication", "apply-schema", "publish-services",
                                                 "reopen-publication", "reverse-publication"), fp))
         self._fingerprints["apply"] = executor._maintenance.fingerprint
@@ -196,7 +222,8 @@ class GitHubApproval:
                 and run.get("head_repository", {}).get("full_name") == REPOSITORY
                 and run.get("event") == "workflow_dispatch" and run.get("run_attempt") == attempt
                 and run.get("status") == "completed" and run.get("conclusion") == "success")
-        jobs = self._ci.paginate(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs", self._request["token"])
+        jobs = retry_api_read(lambda: self._ci.paginate(
+            f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs", self._request["token"]))
         matched = [job for job in jobs if job.get("name") == job_name]
         require(len(matched) == 1 and matched[0].get("status") == "completed" and matched[0].get("conclusion") == "success")
         self._review(run_id, "production")
@@ -230,7 +257,9 @@ def parse_request(raw):
         require(set(request) == {"sha", "compatibility", "run_id", "attempt", "token"}
                 and hex_value(request["compatibility"]))
     else:
-        require(set(request) == {"sha", "candidate", "program", "run_id", "attempt", "token"}
+        publication_keys = {"sha", "candidate", "program", "run_id", "attempt", "token"}
+        require(set(request) in (publication_keys, publication_keys | {"preflight"})
+                and ("preflight" not in request or request["preflight"] is True)
                 and hex_value(request["candidate"]) and hex_value(request["program"]))
     require(type(request["run_id"]) is int and request["run_id"] > 0
             and type(request["attempt"]) is int and request["attempt"] == 1
@@ -259,6 +288,11 @@ def execute_request(request):
         approval.bind(executor)
         evidences = {kind: json.loads(executor._maintenance._read(executor.directory / (kind + "-evidence.json")))
                      for kind in ("compatibility", "restore")}
+        preflight = executor.preflight(approval=request["program"], compatibility_evidence=evidences["compatibility"],
+                                      restore_evidence=evidences["restore"], authenticate=approval.authenticate)
+        require(preflight["phase"] == "preflight_verified")
+        if request.get("preflight"):
+            return {**preflight, "provenance": {"sha": request["sha"], "run_id": request["run_id"], "attempt": request["attempt"]}}
         result = executor.execute(approval=request["program"], compatibility_evidence=evidences["compatibility"],
                                   restore_evidence=evidences["restore"], authenticate=approval.authenticate)
         require(result["phase"] == "published_verified")
@@ -299,15 +333,41 @@ def execute_compatibility(request, approval):
     return result
 
 
+def refusal_diagnostic(error):
+    """No messages, paths, source lines, locals, request data or credentials."""
+    chain, seen = [], set()
+    allowed_types = {"CallerError", "PublicationStateError", "MaintenanceExecutionError", "PublicationProgramError",
+                     "HTTPError", "URLError", "EvidenceError", "ValueError", "TypeError", "KeyError", "OSError", "TimeoutError"}
+    while error is not None and id(error) not in seen and len(chain) < 4:
+        seen.add(id(error))
+        frames, trace = [], error.__traceback__
+        while trace is not None:
+            module = trace.tb_frame.f_globals.get("__name__")
+            if module == __name__ or module in {"scripts." + name for name in MODULES}:
+                name = trace.tb_frame.f_code.co_name
+                frames.append({"module": "caller" if module == __name__ else module,
+                               "function": name if re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,63}", name) else "internal",
+                               "line": trace.tb_lineno})
+            trace = trace.tb_next
+        status = getattr(error, "code", None)
+        chain.append({"type": type(error).__name__ if type(error).__name__ in allowed_types else "Error",
+                      "http_status": status if type(status) is int and 100 <= status <= 599 else None,
+                      "frames": frames[-6:]})
+        error = error.__cause__ if error.__cause__ is not None else error.__context__
+    return {"chain": chain}
+
+
 def main():
     try:
         request = parse_request(sys.stdin.buffer.read(32769))
         require(len(sys.argv) == 2 and sys.argv[1] == request["sha"])
         result = execute_request(request)
-    except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 -- no token, remote response or private paths in logs
+    except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001 -- only fixed diagnostic fields, never exception messages
         print("b1_protected_publication_refused", file=sys.stderr)
+        print("b1_failure_diagnostic=" + json.dumps(refusal_diagnostic(error), sort_keys=True), file=sys.stderr)
         return 1
-    marker = "b1_facial_compatibility_receipt=" if "compatibility" in request else "b1_publication_receipt="
+    marker = ("b1_facial_compatibility_receipt=" if "compatibility" in request else
+              "b1_publication_preflight_receipt=" if request.get("preflight") else "b1_publication_receipt=")
     print(marker + json.dumps(result, sort_keys=True))
     return 0
 

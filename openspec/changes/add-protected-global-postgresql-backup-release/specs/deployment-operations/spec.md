@@ -386,3 +386,26 @@ A projeção Nginx B1 SHALL comparar MaskedPaths por valores únicos em ordem ca
 #### Scenario: Caminho é removido, acrescentado ou duplicado
 - **WHEN** MaskedPaths deixa de corresponder aos valores únicos comprovados
 - **THEN** a validação SHALL recusar sem liberar publicação ou reabertura
+
+### Requirement: Pré-validação protegida não autoriza efeitos de publicação
+O canal B1 SHALL oferecer preflight_only explícito e padrão verdadeiro, com identidade/revisão reais e recibo distinto vinculado ao SHA/programa/run. A pré-validação MUST compartilhar os checks de evidências e estado da publicação, sem comandos mutáveis ou escrita de estado. Publicação mutável SHALL passar pela mesma pré-validação antes de operar; seus guards continuam exigindo aprovação própria.
+
+#### Scenario: Operador aprova somente a pré-validação
+- **WHEN** o workflow autenticado pede preflight_only verdadeiro
+- **THEN** o caller SHALL conceder somente leituras sob lock e retornar preflight_verified sem iniciar manutenção, backup, sinais ou migration
+- **AND** essa aprovação e recibo MUST ser recusados como autorização ou prova de publicação concluída
+
+#### Scenario: Pré-validação falha
+- **WHEN** algum gate de evidência, identidade, modelo ou estado recusa
+- **THEN** o workflow SHALL falhar antes de efeitos e o caller MUST registrar somente tipo/status e frames internos sanitizados, sem mensagens/locals/token/headers
+
+### Requirement: Repetição limitada somente para leitura transitória GitHubAPI
+O caller B1 SHALL repetir somente leituras autenticadas idênticas que falhem por HTTP502/503/504 ou conexão/timeout transitórios, no máximo três tentativas com pausas limitadas. MUST continuar recusando autorização, evidência inválida, redirecionamento, TLS inválido e esgotamento. Comandos operacionais e mutações SHALL jamais receber repetição automática por esse mecanismo.
+
+#### Scenario: Leitura de CI recebe502 antes de efeitos
+- **WHEN** a API falha transitoriamente e uma tentativa posterior retorna evidência válida
+- **THEN** o caller SHALL validar integralmente essa evidência antes de avançar, sem repetir nenhuma operação de servidor
+
+#### Scenario: Gate recusa ou leitura permanece indisponível
+- **WHEN** há401/403/404/429, falha de integridade/política ou três leituras transitórias falham
+- **THEN** o caller MUST falhar fechado com diagnóstico sanitizado e não iniciar publicação

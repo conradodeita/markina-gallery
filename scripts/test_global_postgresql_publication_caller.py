@@ -189,7 +189,9 @@ def test_workflow_keeps_dispatch_review_and_stdin_boundaries():
     root = Path(__file__).resolve().parents[1]
     text = (root / caller.WORKFLOW).read_text(encoding="utf-8")
     assert "environment: production" in text and "cancel-in-progress: false" in text
-    assert "github.run_attempt == 1" in text and "run-name: B1 apply" in text
+    assert "github.run_attempt == 1" in text and "inputs.preflight_only && 'preflight' || 'apply'" in text
+    assert "preflight_only:" in text and "default: true" in text
+    assert text.count("B1_PREFLIGHT_ONLY: ${{ inputs.preflight_only }}") == 2
     assert 'python -m scripts.render_global_postgresql_publication_request' in text
     assert '< "$b1_temp/request.json"' in text
     assert "workflow_run:" not in text and "pull_request:" not in text
@@ -288,3 +290,120 @@ def test_forced_b1_command_pins_source_and_leaves_stdin_as_data(tmp_path, kind):
     source = (root / "scripts/global_postgresql_publication_caller.py").read_bytes().replace(b"\r\n", b"\n")
     assert observed["argv"][4] == hashlib.sha1(b"blob " + str(len(source)).encode() + b"\0" + source).hexdigest()
     assert value["token"] not in json.dumps(observed["argv"])
+
+def test_preflight_review_cannot_authorize_mutating_operations(approved):
+    setup = approved
+    setup.auth._request['preflight'] = True
+    setup.run['display_title'] = setup.run['display_title'].replace('B1 apply ', 'B1 preflight ')
+    setup.auth.validate()
+    executor = SimpleNamespace(_program=SimpleNamespace(fingerprint='c' * 64, payload={'sha': SHA, 'run_id': 9}),
+        _maintenance=SimpleNamespace(fingerprint='d' * 64), _drain=SimpleNamespace(fingerprint='e' * 64))
+    setup.responses['/actions/runs/9'] = dict(setup.run, path='.github/workflows/global-postgresql-backup-release.yml',
+                                            status='completed', conclusion='success')
+    setup.responses['/actions/runs/9/approvals'] = setup.bundle_review
+    setup.auth.bind(executor)
+    assert setup.auth.authorize('preflight-publication', SHA, 'c' * 64) is True
+    for operation in ('execute-publication', 'apply-schema', 'apply', 'quiesce', 'publish-services', 'reopen-publication'):
+        with pytest.raises(caller.CallerError):
+            setup.auth.authorize(operation, SHA, 'c' * 64)
+
+
+@pytest.mark.parametrize('value', [False, 'true', 1, None])
+def test_preflight_selector_requires_exact_true(value):
+    with pytest.raises(caller.CallerError):
+        caller.parse_request(json.dumps(request() | {'preflight': value}).encode())
+
+
+def test_preflight_transport_receipt_is_not_a_publication_receipt(tmp_path):
+    env = {'GITHUB_SHA': SHA, 'GITHUB_RUN_ID': '7', 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_TOKEN': TOKEN,
+           'B1_PROGRAM': 'c' * 64, 'B1_CANDIDATE': 'b' * 64, 'B1_PREFLIGHT_ONLY': 'true'}
+    target = tmp_path / 'preflight.json'
+    renderer.render(target, env)
+    assert json.loads(target.read_text()) == request() | {'preflight': True}
+    value = {'phase': 'preflight_verified', 'sha': SHA, 'fingerprint': 'c' * 64, 'read_only': True,
+             'provenance': {'sha': SHA, 'run_id': 7, 'attempt': 1}}
+    raw = 'b1_publication_preflight_receipt=' + json.dumps(value)
+    assert renderer.verify_receipt(raw, env) == value
+    with pytest.raises(ValueError): renderer.verify_receipt(raw, env | {'B1_PREFLIGHT_ONLY': 'false'})
+    with pytest.raises(ValueError):
+        renderer.verify_receipt('b1_publication_receipt=' + json.dumps(value | {'phase': 'published_verified'}), env)
+    value['read_only'] = False
+    with pytest.raises(ValueError): renderer.verify_receipt('b1_publication_preflight_receipt=' + json.dumps(value), env)
+
+
+def test_refusal_diagnostic_excludes_messages_urls_locals_and_credentials():
+    from urllib.error import HTTPError
+    try:
+        try:
+            caller.parse_request(b'{}')
+        except caller.CallerError as inner:
+            raise HTTPError('https://private.invalid/' + TOKEN, 403, TOKEN, {'Authorization': TOKEN}, None) from inner
+    except HTTPError as error:
+        result = caller.refusal_diagnostic(error)
+    serialized = json.dumps(result)
+    assert TOKEN not in serialized and 'private.invalid' not in serialized and 'Authorization' not in serialized
+    assert result['chain'][0]['type'] == 'HTTPError' and result['chain'][0]['http_status'] == 403
+    assert result['chain'][1]['type'] == 'CallerError'
+    assert any(frame['function'] == 'parse_request' for frame in result['chain'][1]['frames'])
+
+@pytest.mark.parametrize('wrapped', [False, True])
+def test_transient_api_read_repeats_identical_read_only_and_sanitizes_logs(monkeypatch, capsys, wrapped):
+    from urllib.error import HTTPError
+
+    from scripts.verify_main_ci_evidence import EvidenceError
+    calls, pauses = [], []
+    monkeypatch.setattr(caller.time, 'sleep', pauses.append)
+    def read():
+        calls.append('fixed-get')
+        if len(calls) == 1:
+            try:
+                raise HTTPError('https://private.invalid/' + TOKEN, 502, TOKEN, None, None)
+            except HTTPError:
+                if wrapped: raise EvidenceError('consulta_api_falhou') from None
+                raise
+        return {'verified': True}
+    assert caller.retry_api_read(read) == {'verified': True}
+    assert calls == ['fixed-get', 'fixed-get'] and pauses == [1]
+    output = capsys.readouterr()
+    assert output.out == '' and TOKEN not in output.err and 'private.invalid' not in output.err
+    assert '"http_status": 502' in output.err
+
+
+@pytest.mark.parametrize('code', [301, 401, 403, 404, 429])
+def test_permanent_http_failure_is_not_repeated(monkeypatch, code):
+    from urllib.error import HTTPError
+    calls = []
+    monkeypatch.setattr(caller.time, 'sleep', lambda _: pytest.fail('permanent gate must not wait/retry'))
+    def read():
+        calls.append('get')
+        raise HTTPError('https://private.invalid', code, TOKEN, None, None)
+    with pytest.raises(HTTPError): caller.retry_api_read(read)
+    assert calls == ['get']
+
+
+def test_api_read_retry_exhaustion_stays_closed(monkeypatch):
+    from urllib.error import HTTPError
+    calls, pauses = [], []
+    monkeypatch.setattr(caller.time, 'sleep', pauses.append)
+    def read():
+        calls.append('get')
+        raise HTTPError('https://private.invalid', 503, TOKEN, None, None)
+    with pytest.raises(HTTPError): caller.retry_api_read(read)
+    assert calls == ['get'] * 3 and pauses == [1, 2]
+
+
+@pytest.mark.parametrize('kind', ['invalid_evidence', 'tls', 'invalid_json'])
+def test_nonnetwork_gate_failure_is_not_repeated(monkeypatch, kind):
+    from ssl import SSLCertVerificationError
+    from urllib.error import URLError
+
+    from scripts.verify_main_ci_evidence import EvidenceError
+    calls = []
+    def read():
+        calls.append('get')
+        if kind == 'tls': raise URLError(SSLCertVerificationError(TOKEN))
+        if kind == 'invalid_json': raise ValueError(TOKEN)
+        raise EvidenceError('ci_obrigatorio_ausente')
+    monkeypatch.setattr(caller.time, 'sleep', lambda _: pytest.fail('invalid evidence must not retry'))
+    with pytest.raises((EvidenceError, URLError, ValueError)): caller.retry_api_read(read)
+    assert calls == ['get']

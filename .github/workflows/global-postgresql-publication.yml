@@ -1,9 +1,14 @@
 name: Publicação protegida B1
-run-name: B1 apply ${{ github.sha }} ${{ inputs.candidate_sha256 }} ${{ inputs.program_fingerprint }}
+run-name: B1 ${{ inputs.preflight_only && 'preflight' || 'apply' }} ${{ github.sha }} ${{ inputs.candidate_sha256 }} ${{ inputs.program_fingerprint }}
 
 on:
   workflow_dispatch:
     inputs:
+      preflight_only:
+        description: Conferir somente leituras protegidas, sem executar a janela.
+        required: true
+        type: boolean
+        default: true
       candidate_sha256:
         description: Hash completo da candidata Nginx já preparada e revisada no host.
         required: true
@@ -35,6 +40,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           B1_CANDIDATE: ${{ inputs.candidate_sha256 }}
           B1_PROGRAM: ${{ inputs.program_fingerprint }}
+          B1_PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
         run: |
           set -Eeuo pipefail
           [[ "$B1_CANDIDATE" =~ ^[a-f0-9]{64}$ && "$B1_PROGRAM" =~ ^[a-f0-9]{64}$ ]]
@@ -64,6 +70,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           B1_CANDIDATE: ${{ inputs.candidate_sha256 }}
           B1_PROGRAM: ${{ inputs.program_fingerprint }}
+          B1_PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
           SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
           SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
           SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
