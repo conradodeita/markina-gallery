@@ -201,3 +201,9 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [ ] 30.1 Implementar e validar a prova anterior vinculada ao run, revisão, journals, mesmo banco, custódia, backup, schema e ausência de alteração de serviços. Recusar prova ausente, divergente ou com publicação iniciada.
 - [ ] 30.2 Ligar a prova a um programa novo, incluindo preparação, preflight e publicação sem fase de dados, com rechecagem do schema e das sessões após drenagem. Validar o caminho normal e o de continuidade com fixtures isoladas.
 - [ ] 30.3 Validar o SHA final no CI, preparar bundle e inventário protegidos e executar o preflight somente leitura do novo programa. Concluir a publicação e verificar o recibo e a saúde no host sob as aprovações da janela.
+
+## 31. Correção da observação na janela B1 recuperada
+
+- [x] 31.1 Tratar a saída zero concorrente com o probe somente para writer com SIGTERM registrado, preservar recusas e ampliar o diagnóstico sanitizado. Validar o caso reproduzível e os controles negativos.
+- [x] 31.2 Permitir novo ID do Nginx restaurado apenas com equivalência dos modelos originais protegidos. Validar a recriação verdadeira e a recusa em caso de drift.
+- [ ] 31.3 Integrar com CI verde, revalidar inventário no SHA final e repetir primeiro o preflight protegido antes de uma nova janela.

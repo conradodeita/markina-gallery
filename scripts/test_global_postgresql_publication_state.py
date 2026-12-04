@@ -1,5 +1,6 @@
 """Estado POSIX real; reusa contratos do verificador de bundle existente."""
 import json
+from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
@@ -103,14 +104,19 @@ def test_selector_refuses_a_path_instead_of_a_digest(cached_publication):
     assert fixture.observed["verified"] is False and fixture.setup.state["events"] == []
 
 
-@pytest.mark.parametrize("fault", [None, "database", "backup", "service_attempt", "reviewed_program", "nginx"])
+@pytest.mark.parametrize("fault", [None, "database", "backup", "service_attempt", "reviewed_program", "nginx",
+                                   "proxy_recreated", "proxy_model", "proxy_files", "proxy_network", "proxy_projection"])
 def test_prior_expansion_requires_exact_recovered_evidence(tmp_path, monkeypatch, fault):
     digest = state_module.bridge.digest
     sha = "a" * 40
     candidate = "b" * 64
-    binding = {"container_id": "c" * 64}
+    binding = {"container_id": "c" * 64, "image_id": "sha256:" + "6" * 64, "configuration": "7" * 64}
     database = {"container_id": "d" * 64, "configuration": "e" * 64}
-    plan = {"sha": sha, "models": {"candidate_sha256": candidate}}
+    plan = {"sha": sha, "binding": binding,
+            "models": {"candidate_sha256": candidate, "source_model_sha256": "8" * 64,
+                       "original_resolved_sha256": "9" * 64},
+            "files": {"/etc/nginx/nginx.conf": "2" * 64}, "networks": {"internal": "b" * 64},
+            "projection": {"host": {"PortBindings": {"80/tcp": [{"HostPort": "8080"}]}}}}
     context = {"maintenance": digest(plan), "observer": {"db": database}}
     items = {"worker": {"item": {"Id": "2" * 64}, "lifecycle": {"settings": "same"}}}
     backup = {"snapshot_id": "3" * 64, "archive_sha256": "4" * 64,
@@ -133,7 +139,14 @@ def test_prior_expansion_requires_exact_recovered_evidence(tmp_path, monkeypatch
     if fault == "backup": backup["archive_size_bytes"] += 1
     if fault == "service_attempt": journal["attempts"].append({"phase": "api_create_attempted"})
     if fault == "reviewed_program": program["schema_start"] = "other"
-    if fault == "nginx": restored["binding"] = {"container_id": "f" * 64}
+    current_plan = deepcopy(plan)
+    if fault == "nginx": current_plan["binding"]["image_id"] = "sha256:" + "f" * 64
+    if fault and fault.startswith("proxy_"):
+        current_plan["binding"].update(container_id="f" * 64, configuration="a" * 64)
+    if fault == "proxy_model": current_plan["models"]["original_resolved_sha256"] = "a" * 64
+    if fault == "proxy_files": current_plan["files"]["/etc/nginx/nginx.conf"] = "a" * 64
+    if fault == "proxy_network": current_plan["networks"]["internal"] = "a" * 64
+    if fault == "proxy_projection": current_plan["projection"]["host"]["PortBindings"] = {}
     directory = tmp_path / (candidate + "-" + sha)
     publication = directory / ("publication-" + source["program"])
     files = {directory / "plan.json": plan, directory / "journal.json": restored,
@@ -142,11 +155,11 @@ def test_prior_expansion_requires_exact_recovered_evidence(tmp_path, monkeypatch
     locked = []
     monkeypatch.setattr(maintenance_module, "ROOT", tmp_path)
     monkeypatch.setattr(state_module.private_files, "_private_directory", {tmp_path, directory, publication}.remove)
-    executor = SimpleNamespace(_maintenance=SimpleNamespace(_plan={"binding": binding},
+    executor = SimpleNamespace(_maintenance=SimpleNamespace(_plan=current_plan,
         _check_lock=lambda: locked.append(True), _read=lambda path: json.dumps(files[path])),
         _program=SimpleNamespace(payload=program),
         _drain=SimpleNamespace(private_context={"observer": {"db": current_database}}))
-    if fault is None:
+    if fault in (None, "proxy_recreated"):
         assert state_module.verify_prior_expansion(executor, source) == backup
     else:
         with pytest.raises(ValueError):

@@ -432,3 +432,16 @@ A continuidade do B1 após expansão SHALL exigir um programa novo, vinculado ao
 - **WHEN** um novo programa obtém aprovação própria, o preflight é comprovado e o schema `0133` é confirmado antes e depois da drenagem sem sessões residuais
 - **THEN** o executor SHALL publicar e reabrir pela sequência protegida, registrando a origem da expansão e a saúde final
 - **AND** o programa MUST NOT autorizar backup, migration, downgrade ou restauração do banco ativo
+
+### Requirement: Drenagem reconhece saída normal concorrente com leitura do handler
+
+A observação SHALL exigir identidade, lifecycle, handler previstos antes de cada sinal. Quando a leitura do handler falhar após SIGTERM documentado para aquele writer, uma nova leitura autenticada MUST comprovar saída zero, sem mudança de identidade, lifecycle, reinício ou OOM antes de tratar o writer como encerrado. Divergência de hash ou leitura falha de writer ativo ou sem SIGTERM documentado MUST recusar a drenagem. O diagnóstico SHALL permanecer sanitizado.
+
+#### Scenario: O writer termina depois da inspeção e antes da leitura
+- **WHEN** o writer tem SIGTERM registrado, o probe falha e a releitura comprova saída zero do mesmo container com lifecycle preservado
+- **THEN** a observação SHALL registrar o processo encerrado e a drenagem pode seguir pelas guardas existentes
+
+#### Scenario: O proxy original é recriado para recuperar tráfego
+- **WHEN** o journal anterior comprova a reversão e um novo inventário autenticado encontra outro ID de Nginx para a mesma imagem, arquivos, redes, projeção e modelo original resolvido
+- **THEN** a prova histórica SHALL continuar válida, com o binding atual do proxy conferido pelo programa novo
+- **AND** se qualquer configuração protegida divergir, o preflight MUST recusar

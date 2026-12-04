@@ -30,6 +30,18 @@ class PublicationStateError(ValueError):
     pass
 
 
+def _same_original_proxy(old_plan, restored, current):
+    prior = restored["binding"]
+    binding = current["binding"]
+    model_keys = ("source_model_sha256", "original_resolved_sha256")
+    return (prior["image_id"] == old_plan["binding"]["image_id"] == binding["image_id"]
+            and (prior["container_id"] != binding["container_id"] or prior == binding)
+            and all(old_plan[key] == current[key] for key in ("files", "networks"))
+            and maintenance_module._canonical_projection(old_plan["projection"])
+                == maintenance_module._canonical_projection(current["projection"])
+            and all(old_plan["models"][key] == current["models"][key] for key in model_keys))
+
+
 def verify_prior_expansion(executor, source):
     """Read only protected historical files under the existing release lock."""
     validate_expansion_source(source)
@@ -52,7 +64,7 @@ def verify_prior_expansion(executor, source):
             and old_maintenance["sha"] == source["sha"]
             and old_maintenance["fingerprint"] == old_program["maintenance"]
             and old_maintenance["phase"] == "restored_verified" and old_maintenance["maintenance_verified"] is False
-            and old_maintenance["binding"] == maintenance._plan["binding"]
+            and _same_original_proxy(old_plan, old_maintenance, maintenance._plan)
             and bridge.digest(old_drain) == old_program["drain"] and old_drain["maintenance"] == old_program["maintenance"]
             and old_drain["observer"]["db"] == executor._drain.private_context["observer"]["db"]
             and old_program["backup_config_fingerprint"] == executor._program.payload["backup_config_fingerprint"])

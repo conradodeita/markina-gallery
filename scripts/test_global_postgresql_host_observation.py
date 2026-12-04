@@ -325,3 +325,39 @@ def test_endpoint_cannot_claim_approved_name_with_different_network_id():
     items["worker"]["NetworkSettings"]["Networks"]["internal"]["NetworkID"] = "d" * 64
     with pytest.raises(host.ObservationError):
         observer.observe()
+
+
+@pytest.mark.parametrize("fault", [None, "unsignaled", "running", "exit", "restart", "config", "hash", "output_limit"])
+def test_handler_probe_race_requires_signaled_writer_and_verified_normal_exit(fault):
+    observer, items, calls, _ = fixture()
+    initial = observer.preflight()
+    role = "face-maintenance-worker"
+    item = items[role]
+    docker = observer._docker
+    failed = []
+
+    def race(args, **kwargs):
+        if args[0] != "exec" or item["Id"] not in args or "python" not in args:
+            return docker(args, **kwargs)
+        failed.append(role)
+        if fault == "hash":
+            return json.dumps({"sha256": "e" * 64})
+        if fault != "running":
+            item["State"].update(Running=False, Status="exited", ExitCode=137 if fault == "exit" else 0)
+            item["NetworkSettings"]["Networks"]["internal"]["NetworkID"] = ""
+        if fault == "restart": item["RestartCount"] += 1
+        if fault == "config": item["Config"]["Env"].append("CHANGED=1")
+        raise bridge.BridgeError("protected_command_output_too_large" if fault == "output_limit" else "protected_command_failed")
+
+    observer._docker = race
+    calls.clear()
+    signaled = frozenset() if fault == "unsignaled" else frozenset({role})
+    if fault is None:
+        result = observer.observe(signaled=signaled)
+        assert result[role] == {**initial[role], "running": False, "healthy": False}
+        assert all(result[name] == initial[name] for name in host.WRITERS - {role})
+        assert sum(command[0] == "inspect" for command, _ in calls) == 2
+    else:
+        with pytest.raises(host.ObservationError):
+            observer.observe(signaled=signaled)
+    assert failed == [role]
