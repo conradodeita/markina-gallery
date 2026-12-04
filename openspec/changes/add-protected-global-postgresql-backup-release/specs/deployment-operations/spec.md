@@ -467,3 +467,14 @@ A imagem candidata SHALL usar combinação explicitamente validada de FastAPI/Op
 #### Scenario: Resolução transitiva altera assinatura de logging
 - **WHEN** uma dependência incompatível causa erro no middleware HTTP
 - **THEN** o gate SHALL recusar a imagem e a resolução SHALL ser corrigida antes de nova janela
+
+### Requirement: Continuidade reconhece somente pins HTTP revisados
+A continuidade em schema expandido SHALL preservar vínculo histórico de backup/restore e identidade dos blobs das ferramentas. Somente o delta exato FastAPI0.165.1/OpenTelemetryAPI1.44.0 aprovado pode diferir em requirements; demais bytes SHALL permanecer idênticos. O caminho inicial MUST manter igualdade estrita.
+
+#### Scenario: Delta não afeta ferramentas de backup
+- **WHEN** apenas os pins HTTP explícitos diferem, os outros blobs são idênticos e provas/revisões históricas permanecem válidas
+- **THEN** o caller SHALL conservar essa proveniência sem iniciar backup/migration novos
+
+#### Scenario: Dependência ou ferramenta adicional muda
+- **WHEN** há qualquer diferença fora do delta autorizado
+- **THEN** a prova histórica MUST ser recusada

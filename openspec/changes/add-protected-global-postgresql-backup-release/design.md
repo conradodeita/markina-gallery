@@ -326,3 +326,6 @@ Candidato B1 preservado em created pode integrar inventário histórico privado 
 
 ## Compatibilidade HTTP da API candidata
 Fixar FastAPI0.165.1 e OpenTelemetryAPI1.44.0, combinação comprovada por requisição HTTP. A resolução anterior selecionou API1.46.0 cuja assinatura get_logger é incompatível com FastAPI0.165.1. Não alterar telemetria de produto nem desabilitar healthcheck.
+
+## Reuso da prova histórica após pins HTTP
+A prova histórica permanece vinculada ao SHA original do restore/expansão, não é reetiquetada. Na continuidade de schema expandido, o caller pode reconhecer somente o delta exato aprovado: fastapi>=0.115 substituído por fastapi==0.165.1 e opentelemetry-api==1.44.0, com comentário versionado; demais bytes de requirements permanecem idênticos. Código de backup, lock das ferramentas, Dockerfile e smoke continuam exigindo blobs idênticos. Não amplia reuso para outro pin, dependência, alteração de migration ou execução de dados. O caminho normal de restore mantém comparação estrita. Smoke HTTP da imagem final obrigatório e compatibilidade/preflight atuais permanecem gates.
