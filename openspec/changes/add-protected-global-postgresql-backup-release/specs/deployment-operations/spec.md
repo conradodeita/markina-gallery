@@ -419,3 +419,16 @@ O caller B1 SHALL repetir somente leituras autenticadas idênticas que falhem po
 #### Scenario: Gate recusa ou leitura permanece indisponível
 - **WHEN** há401/403/404/429, falha de integridade/política ou três leituras transitórias falham
 - **THEN** o caller MUST falhar fechado com diagnóstico sanitizado e não iniciar publicação
+
+### Requirement: Continuidade B1 exige expansão anterior comprovada e nova autorização
+
+A continuidade do B1 após expansão SHALL exigir um programa novo, vinculado ao run anterior autenticado e aos journals privados originais. A prova MUST identificar o mesmo banco, o backup validado, o schema final `20261201_0133` e a recusa anterior sem tentativa de publicação de serviços. A manutenção anterior restaurada e a saúde dos serviços originais MUST ser verificadas. O caminho inicial SHALL continuar exigindo `20261113_0126`.
+
+#### Scenario: Evidência anterior ou estado atual diverge
+- **WHEN** o run, a revisão, os journals, o banco, o backup ou o inventário não correspondem aos vínculos aprovados, ou houve tentativa anterior de publicar serviços
+- **THEN** o executor SHALL recusar a continuidade antes de manutenção ou sinais e preservar as evidências existentes
+
+#### Scenario: Continuidade aprovada com schema final comprovado
+- **WHEN** um novo programa obtém aprovação própria, o preflight é comprovado e o schema `0133` é confirmado antes e depois da drenagem sem sessões residuais
+- **THEN** o executor SHALL publicar e reabrir pela sequência protegida, registrando a origem da expansão e a saúde final
+- **AND** o programa MUST NOT autorizar backup, migration, downgrade ou restauração do banco ativo

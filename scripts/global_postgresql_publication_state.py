@@ -16,12 +16,66 @@ from scripts.global_postgresql_backup_release import (
 from scripts.global_postgresql_host_drain import HostDrain
 from scripts.global_postgresql_host_observation import HostObservation
 from scripts.global_postgresql_publication_executor import PublicationExecutor
-from scripts.global_postgresql_publication_program import PublicationProgram, require
+from scripts.global_postgresql_publication_program import (
+    SCHEMA_FINAL,
+    SCHEMA_START,
+    PublicationProgram,
+    require,
+    validate_expansion_source,
+)
 from scripts.nginx_compose_provenance import private_read
 
 
 class PublicationStateError(ValueError):
     pass
+
+
+def verify_prior_expansion(executor, source):
+    """Read only protected historical files under the existing release lock."""
+    validate_expansion_source(source)
+    maintenance = executor._maintenance
+    maintenance._check_lock()
+    root = maintenance_module.ROOT
+    directory = root / (source["candidate"] + "-" + source["sha"])
+    publication = directory / ("publication-" + source["program"])
+    for item in (root, directory, publication):
+        private_files._private_directory(item)
+    old_plan = json.loads(maintenance._read(directory / "plan.json"))
+    old_maintenance = json.loads(maintenance._read(directory / "journal.json"))
+    old_program = json.loads(maintenance._read(publication / "program.json"))
+    old_journal = json.loads(maintenance._read(publication / "journal.json"))
+    old_drain = json.loads(maintenance._read(publication / "drain.json"))
+    require(bridge.digest(old_program) == source["program"] and old_program["sha"] == source["sha"]
+            and old_program["schema_start"] == SCHEMA_START and old_program["schema_final"] == SCHEMA_FINAL
+            and bridge.digest(old_plan) == old_program["maintenance"]
+            and old_plan["sha"] == source["sha"] and old_plan["models"]["candidate_sha256"] == source["candidate"]
+            and old_maintenance["sha"] == source["sha"]
+            and old_maintenance["fingerprint"] == old_program["maintenance"]
+            and old_maintenance["phase"] == "restored_verified" and old_maintenance["maintenance_verified"] is False
+            and old_maintenance["binding"] == maintenance._plan["binding"]
+            and bridge.digest(old_drain) == old_program["drain"] and old_drain["maintenance"] == old_program["maintenance"]
+            and old_drain["observer"]["db"] == executor._drain.private_context["observer"]["db"]
+            and old_program["backup_config_fingerprint"] == executor._program.payload["backup_config_fingerprint"])
+    for key in ("sources", "facials"):
+        current = executor._program.payload[key]
+        require(old_program[key].keys() == current.keys()
+                and all(old_program[key][role]["item"]["Id"] == actual["item"]["Id"]
+                        and old_program[key][role]["lifecycle"] == actual["lifecycle"] for role, actual in current.items()))
+    require(old_journal["fingerprint"] == source["program"] and old_journal["sha"] == source["sha"]
+            and old_journal["phase"] == "refused" and old_journal["error_code"] == "b1_publication_services_refused"
+            and old_journal["schema_revision"] == SCHEMA_FINAL and not old_journal.get("services")
+            and not old_journal.get("retained") and not old_journal.get("facials_resumed")
+            and [attempt["phase"] for attempt in old_journal["attempts"]] == [
+                "maintenance_attempted", "drain_attempted", "backup_create_attempted", "backup_start_attempted",
+                "backup_cleanup_attempted", "migrate_create_attempted", "migrate_start_attempted", "migrate_cleanup_attempted",
+            ])
+    backup = old_journal["backup"]
+    require(isinstance(backup, dict) and set(backup) == {"snapshot_id", "archive_sha256", "archive_size_bytes", "validated_at"}
+            and all(isinstance(backup[key], str) and re.fullmatch(r"[a-f0-9]{64}", backup[key])
+                    for key in ("snapshot_id", "archive_sha256"))
+            and type(backup["archive_size_bytes"]) is int and backup["archive_size_bytes"] > 0
+            and bridge.digest(backup) == source["backup_digest"])
+    return backup
 
 
 def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerprint, authorize):

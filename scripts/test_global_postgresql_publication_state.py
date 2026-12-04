@@ -101,3 +101,54 @@ def test_selector_refuses_a_path_instead_of_a_digest(cached_publication):
     with pytest.raises(state_module.PublicationStateError):
         state_module.load_prepared_publication(**(fixture.args | {"candidate_sha256": "../unapproved"}))
     assert fixture.observed["verified"] is False and fixture.setup.state["events"] == []
+
+
+@pytest.mark.parametrize("fault", [None, "database", "backup", "service_attempt", "reviewed_program", "nginx"])
+def test_prior_expansion_requires_exact_recovered_evidence(tmp_path, monkeypatch, fault):
+    digest = state_module.bridge.digest
+    sha = "a" * 40
+    candidate = "b" * 64
+    binding = {"container_id": "c" * 64}
+    database = {"container_id": "d" * 64, "configuration": "e" * 64}
+    plan = {"sha": sha, "models": {"candidate_sha256": candidate}}
+    context = {"maintenance": digest(plan), "observer": {"db": database}}
+    items = {"worker": {"item": {"Id": "2" * 64}, "lifecycle": {"settings": "same"}}}
+    backup = {"snapshot_id": "3" * 64, "archive_sha256": "4" * 64,
+              "archive_size_bytes": 100, "validated_at": "2026-12-04T10:00:00Z"}
+    program = {"sha": sha, "schema_start": "20261113_0126", "schema_final": "20261201_0133",
+               "maintenance": digest(plan), "drain": digest(context), "sources": items, "facials": {},
+               "backup_config_fingerprint": "5" * 64}
+    source = {"sha": sha, "candidate": candidate, "program": digest(program), "run_id": 7,
+              "backup_digest": digest(backup)}
+    restored = {"sha": sha, "fingerprint": digest(plan), "phase": "restored_verified",
+                "maintenance_verified": False, "binding": binding}
+    journal = {"sha": sha, "fingerprint": digest(program), "phase": "refused", "backup": backup,
+               "error_code": "b1_publication_services_refused", "schema_revision": "20261201_0133",
+               "attempts": [{"phase": phase} for phase in (
+                   "maintenance_attempted", "drain_attempted", "backup_create_attempted", "backup_start_attempted",
+                   "backup_cleanup_attempted", "migrate_create_attempted", "migrate_start_attempted",
+                   "migrate_cleanup_attempted")]}
+    current_database = dict(database)
+    if fault == "database": current_database["container_id"] = "f" * 64
+    if fault == "backup": backup["archive_size_bytes"] += 1
+    if fault == "service_attempt": journal["attempts"].append({"phase": "api_create_attempted"})
+    if fault == "reviewed_program": program["schema_start"] = "other"
+    if fault == "nginx": restored["binding"] = {"container_id": "f" * 64}
+    directory = tmp_path / (candidate + "-" + sha)
+    publication = directory / ("publication-" + source["program"])
+    files = {directory / "plan.json": plan, directory / "journal.json": restored,
+             publication / "drain.json": context, publication / "journal.json": journal,
+             publication / "program.json": program}
+    locked = []
+    monkeypatch.setattr(maintenance_module, "ROOT", tmp_path)
+    monkeypatch.setattr(state_module.private_files, "_private_directory", {tmp_path, directory, publication}.remove)
+    executor = SimpleNamespace(_maintenance=SimpleNamespace(_plan={"binding": binding},
+        _check_lock=lambda: locked.append(True), _read=lambda path: json.dumps(files[path])),
+        _program=SimpleNamespace(payload=program),
+        _drain=SimpleNamespace(private_context={"observer": {"db": current_database}}))
+    if fault is None:
+        assert state_module.verify_prior_expansion(executor, source) == backup
+    else:
+        with pytest.raises(ValueError):
+            state_module.verify_prior_expansion(executor, source)
+    assert locked == [True]

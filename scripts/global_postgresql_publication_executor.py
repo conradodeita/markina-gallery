@@ -84,6 +84,7 @@ class PublicationExecutor:
                 and drain._maintenance is maintenance
                 and program.payload["sha"] == maintenance._plan["sha"] == receipt.target_sha
                 and program.payload["bundle_sha256"] == receipt.bundle_sha256)
+        self._expansion_source = program.expansion_source
         self._program, self._maintenance, self._drain, self._receipt = program, maintenance, drain, receipt
         # Independently prepared objects must refer to the same inventory,
         # not merely carry each other's fingerprints in otherwise valid JSON.
@@ -130,12 +131,15 @@ class PublicationExecutor:
             inspections = {target: json.loads(maintenance._docker(["image", "inspect", image]))
                            for target, image in plan["images"].items()}
             verify_imported_bundle_images(self._receipt, inspections)
-            require(self._schema() == SCHEMA_START
+            require(self._schema() == plan["schema_start"]
                     and self._config_fingerprint() == plan["backup_config_fingerprint"])
             context = self._drain.private_context
             require(bridge.digest(context) == plan["drain"] == self._drain.fingerprint)
-            for kind in ("backup", "migrate"):
-                self._oneoff_body(kind)  # reject unsupported environment before maintenance
+            if self._expansion_source is None:
+                for kind in ("backup", "migrate"):
+                    self._oneoff_body(kind)  # reject unsupported environment before maintenance
+            else:
+                self._prior_backup()
             for role in TARGETS:
                 self._service_request(role)
             stage = maintenance.directory / (".publication-staging-" + uuid.uuid4().hex)
@@ -592,7 +596,8 @@ class PublicationExecutor:
             require(journal["phase"] == "schema_expanded")
             try:
                 require(journal["schema_revision"] == SCHEMA_FINAL
-                        and journal.get("backup") and type(timeout_seconds) is int and 0 < timeout_seconds <= 600
+                        and journal.get("backup") and journal.get("expansion_source") == self._expansion_source
+                        and type(timeout_seconds) is int and 0 < timeout_seconds <= 600
                         and self._schema() == SCHEMA_FINAL)
                 # Resolve and prove every candidate before changing any source.
                 for role in TARGETS:
@@ -631,6 +636,11 @@ class PublicationExecutor:
                 self._record("refused", error_code="b1_publication_reopen_refused")
                 raise PublicationProgramError("b1_publication_reopen_refused") from None
 
+    def _prior_backup(self):
+        from scripts.global_postgresql_publication_state import verify_prior_expansion
+
+        return verify_prior_expansion(self, self._expansion_source)
+
     def _validate_data_preflight(self, compatibility_evidence, restore_evidence, authenticate):
         plan = self._program.payload
         require(callable(authenticate) and self._drain._current_fingerprint() == self._drain.fingerprint)
@@ -646,8 +656,12 @@ class PublicationExecutor:
                 and authenticate("compatibility", deepcopy(compatibility_evidence), plan["sha"]) is True
                 and authenticate("restore", deepcopy(restore_evidence), plan["sha"]) is True)
         self._initial_sources()
-        require(self._schema() == SCHEMA_START
+        require(self._schema() == plan["schema_start"]
                 and self._config_fingerprint() == plan["backup_config_fingerprint"])
+        if self._expansion_source is not None:
+            require(authenticate("expansion", deepcopy(self._expansion_source), plan["sha"]) is True)
+            return self._prior_backup()
+        return None
 
     def preflight(self, *, approval, compatibility_evidence, restore_evidence, authenticate):
         """Read-only checks under the real lock; never creates a probe or journal."""
@@ -663,8 +677,9 @@ class PublicationExecutor:
             maintenance._http(False)
             self._drain._observer.preflight()
             self._drain._model_proof(None)
-            for kind in ("backup", "migrate"):
-                self._oneoff_body(kind)
+            if self._expansion_source is None:
+                for kind in ("backup", "migrate"):
+                    self._oneoff_body(kind)
             for role in TARGETS:
                 self._service_request(role)
             self._initial_sources()
@@ -687,11 +702,45 @@ class PublicationExecutor:
                     and type(data_timeout_seconds) is int and 0 < data_timeout_seconds <= 3600
                     and type(service_timeout_seconds) is int and 0 < service_timeout_seconds <= 600
                     and type(proxy_timeout_seconds) is int and 0 < proxy_timeout_seconds <= 300)
-            self.expand_schema(approval=approval, compatibility_evidence=compatibility_evidence,
-                               restore_evidence=restore_evidence, authenticate=authenticate,
-                               timeout_seconds=data_timeout_seconds)
+            if self._expansion_source is None:
+                self.expand_schema(approval=approval, compatibility_evidence=compatibility_evidence,
+                                   restore_evidence=restore_evidence, authenticate=authenticate,
+                                   timeout_seconds=data_timeout_seconds)
+            else:
+                self._continue_expanded(approval=approval, compatibility_evidence=compatibility_evidence,
+                                        restore_evidence=restore_evidence, authenticate=authenticate,
+                                        timeout_seconds=data_timeout_seconds)
             self.publish_services(approval=approval, timeout_seconds=service_timeout_seconds)
             return self.reopen(approval=approval, timeout_seconds=proxy_timeout_seconds)
+
+    def _quiesce(self, timeout_seconds):
+        maintenance = self._maintenance
+        self._attempt("maintenance_attempted",
+            lambda: maintenance.apply(approval=maintenance.fingerprint),
+            evidence={"fingerprint": maintenance.fingerprint})
+        result = self._attempt("drain_attempted",
+            lambda: self._drain.run(approval=self._drain.fingerprint,
+                                    timeout_seconds=min(timeout_seconds, 1800)),
+            evidence={"fingerprint": self._drain.fingerprint})
+        require(result["phase"] == "quiescence_verified" and result["result"]["status"] == "verified")
+        self._record("quiescence_verified", quiescence=result["result"])
+
+    def _continue_expanded(self, *, approval, compatibility_evidence, restore_evidence, authenticate, timeout_seconds):
+        maintenance = self._maintenance
+        with maintenance._guard("continue-expanded", approval, authorization_fingerprint=self._program.fingerprint):
+            require(self._expansion_source is not None and self._load()[1]["phase"] == "prepared")
+            try:
+                backup = self._validate_data_preflight(compatibility_evidence, restore_evidence, authenticate)
+                self._quiesce(timeout_seconds)
+                counts = self._drain._observer.database_counts()
+                require(self._schema() == SCHEMA_FINAL and all(type(counts[key]) is int and counts[key] == 0
+                        for key in ("queued_or_processing", "open_transactions", "other_client_sessions")))
+                return self._record("schema_expanded", schema_revision=SCHEMA_FINAL, backup=backup,
+                                    expansion_source=self._expansion_source)
+            except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - retain sanitized attempt state
+                if self._load()[1]["attempts"]:
+                    self._record("refused", error_code="b1_publication_expanded_continuity_refused")
+                raise PublicationProgramError("b1_publication_expanded_continuity_refused") from None
 
     def expand_schema(self, *, approval, compatibility_evidence, restore_evidence,
                       authenticate, timeout_seconds=1800):
@@ -704,19 +753,11 @@ class PublicationExecutor:
         maintenance = self._maintenance
         with maintenance._guard("apply-schema", approval, authorization_fingerprint=self._program.fingerprint):
             _, journal = self._load()
-            require(journal["phase"] == "prepared")
+            require(self._expansion_source is None and journal["phase"] == "prepared")
             try:
                 require(type(timeout_seconds) is int and 0 < timeout_seconds <= 3600)
                 self._validate_data_preflight(compatibility_evidence, restore_evidence, authenticate)
-                self._attempt("maintenance_attempted",
-                    lambda: maintenance.apply(approval=maintenance.fingerprint),
-                    evidence={"fingerprint": maintenance.fingerprint})
-                result = self._attempt("drain_attempted",
-                    lambda: self._drain.run(approval=self._drain.fingerprint,
-                                          timeout_seconds=min(timeout_seconds, 1800)),
-                    evidence={"fingerprint": self._drain.fingerprint})
-                require(result["phase"] == "quiescence_verified" and result["result"]["status"] == "verified")
-                self._record("quiescence_verified", quiescence=result["result"])
+                self._quiesce(timeout_seconds)
                 self._backup(timeout_seconds=timeout_seconds)
                 return self._migrate(timeout_seconds=min(timeout_seconds, 1800))
             except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - retain attempts, sanitize all evidence/DB errors

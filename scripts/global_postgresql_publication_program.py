@@ -1,6 +1,7 @@
 """Programa privado da publicação inicial B1; preparação sem I/O ou deploy."""
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from dataclasses import dataclass, field
 
@@ -44,6 +45,17 @@ class PublicationProgram:
         return bridge.digest(self._payload)
 
     @property
+    def expansion_source(self):
+        source = self._payload.get("expansion_source")
+        if "expansion_source" in self._payload:
+            validate_expansion_source(source)
+            require(self._payload["schema_start"] == SCHEMA_FINAL and source["sha"] != self._payload["sha"])
+        else:
+            require(self._payload["schema_start"] == SCHEMA_START)
+        require(self._payload["schema_final"] == SCHEMA_FINAL)
+        return deepcopy(source)
+
+    @property
     def summary(self):
         return {"fingerprint": self.fingerprint, "sha": self._payload["sha"],
                 "bundle_sha256": self._payload["bundle_sha256"], "status": "review_required",
@@ -51,16 +63,27 @@ class PublicationProgram:
                 "migration_authorized": False, "deployment_authorized": False}
 
 
+def validate_expansion_source(source):
+    require(isinstance(source, dict) and set(source) == {"sha", "candidate", "program", "run_id", "backup_digest"}
+            and type(source["run_id"]) is int and source["run_id"] > 0
+            and all(isinstance(source[key], str) and re.fullmatch(pattern, source[key])
+                    for key, pattern in (("sha", r"[a-f0-9]{40}"), ("candidate", r"[a-f0-9]{64}"),
+                                         ("program", r"[a-f0-9]{64}"), ("backup_digest", r"[a-f0-9]{64}"))))
+
+
 def prepare_publication_program(receipt, imported, models, *, maintenance_fingerprint,
                                  drain_fingerprint, originals, facial_originals,
-                                 compatibility_digest, restore_evidence_digest, backup_config_fingerprint):
+                                 compatibility_digest, restore_evidence_digest, backup_config_fingerprint,
+                                 expansion_source=None):
     """Caller must authenticate compatibility/restore evidence, not just hashes.
 
     Root execution later checks those protected evidences against this program;
     this pure result alone never authorizes publication or claims compatibility.
     """
     try:
-        import re
+        if expansion_source is not None:
+            validate_expansion_source(expansion_source)
+            require(expansion_source["sha"] != receipt.target_sha)
         verified = dict(verify_imported_bundle_images(receipt, imported))
         require(isinstance(models, PublicationModels) and set(originals) == set(TARGETS)
                 and set(facial_originals) == FACIALS)
@@ -107,8 +130,9 @@ def prepare_publication_program(receipt, imported, models, *, maintenance_finger
             "images": verified, "maintenance": maintenance_fingerprint, "drain": drain_fingerprint,
             "compatibility_digest": compatibility_digest, "restore_evidence_digest": restore_evidence_digest,
             "backup_config_fingerprint": backup_config_fingerprint,
-            "schema_start": SCHEMA_START, "schema_final": SCHEMA_FINAL,
-            "sources": sources, "facials": facial_sources})
+            "schema_start": SCHEMA_FINAL if expansion_source is not None else SCHEMA_START,
+            "schema_final": SCHEMA_FINAL, "sources": sources, "facials": facial_sources,
+            **({"expansion_source": deepcopy(expansion_source)} if expansion_source is not None else {})})
     except PublicationProgramError:
         raise
     except Exception:  # noqa: BLE001 - private source metadata never enters errors
