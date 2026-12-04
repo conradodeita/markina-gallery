@@ -169,6 +169,8 @@ União deduplicada de #458, #460 e carteira finita: 141 paths. Excluem-se os doi
 
 ## B1 — backup global
 
+- `backend/requirements.txt`
+
 - `scripts/test_third_party_report.py`
 
 - `openspec/changes/add-protected-global-postgresql-backup-release/engine-unset-validation.md`
