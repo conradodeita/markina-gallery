@@ -116,6 +116,11 @@ O executor SHALL conferir identidades e configuração efetiva dos seis escritor
 - **WHEN** não existe prova de saída graciosa dos seis escritores e de ausência de sessões/transações de escrita incompatíveis com a migration
 - **THEN** o executor MUST NOT aplicar schema nem escalar automaticamente para kill, limpar leases ou declarar quiescência pela ausência de mensagens de erro
 
+#### Scenario: Upstream estático indisponível durante a drenagem aprovada
+- **WHEN** a candidata Nginx já foi validada sintaticamente e entrou em `maintenance_verified`, e um writer atendido por upstream estático para durante a drenagem
+- **THEN** a revalidação SHALL manter binding, modelo, bytes/hashes e HTTP503 local/público, sem repetir `nginx -t` contra o upstream já parado
+- **AND** a validação sintática SHALL continuar obrigatória antes do primeiro sinal e nos demais caminhos de aplicação/reversão
+
 ### Requirement: Preparação B1 de modelos privados é pura e vinculada ao runtime
 O preparador local SHALL traduzir somente um writer explicitamente identificado por papel/projeto/IDs/fingerprint de configuração, saudável e em execução, preservando a configuração efetiva suportada. O resultado MUST permanecer review_required até resolução Compose, revalidação e autorização operacional próprias. A tradução MUST NOT ampliar as allowlists mutáveis ou as entradas públicas da adoção API/web.
 

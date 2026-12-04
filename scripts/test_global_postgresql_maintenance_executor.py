@@ -135,6 +135,8 @@ class Host:
                 value = self.candidate.payload if self.maintenance and command[3] == execution.ROOT_TARGET else self.files[command[3]]
                 return sha(value) + "  " + command[3] + "\n"
             assert command[2:] == ["nginx", "-t"]
+            if self.maintenance and not self.peer["State"]["Running"]:
+                raise ValueError("synthetic-upstream-api-unresolvable")
             return ""
         if command[0] == "create":
             assert self.record()["phase"] == "syntax_create_attempted"
@@ -232,6 +234,31 @@ def test_private_install_and_apply_reverse_roundtrip_with_attempts_before_comman
     result = host.executor.reverse(approval=host.executor.fingerprint)
     assert result["phase"] == "restored_verified" and result["maintenance_verified"] is False
     assert host.counter == 2
+
+
+def test_drain_recheck_uses_prior_syntax_proof_after_api_upstream_stops(host, monkeypatch):
+    host.install()
+    host.executor.apply(approval=host.executor.fingerprint)
+    assert any(call[3] == "exec" and call[-2:] == ["nginx", "-t"] for call in host.calls)
+
+    host.calls.clear()
+    host.peer["State"].update(Running=False, Status="exited")
+    monkeypatch.setattr(host.executor, "_collect", lambda **_: host.item)
+    original_verify = host.executor._verify
+    syntax_modes = []
+
+    def verify(item, model, hashes, *, check_syntax=True):
+        syntax_modes.append(check_syntax)
+        return original_verify(item, model, hashes, check_syntax=check_syntax)
+
+    monkeypatch.setattr(host.executor, "_verify", verify)
+    with host.executor._guard("quiesce", host.executor.fingerprint):
+        assert host.executor._active_for_writers({"api": host.peer["Id"]}) is True
+
+    assert syntax_modes == [False]
+    assert not any(call[3] == "exec" and call[-2:] == ["nginx", "-t"] for call in host.calls)
+    assert any(call[3] == "exec" and call[5] == "sha256sum" for call in host.calls)
+    assert any(call[0] == "/usr/bin/curl" for call in host.calls)
 
 
 def test_uncertain_stop_cannot_be_retried_and_does_not_recreate(host):
