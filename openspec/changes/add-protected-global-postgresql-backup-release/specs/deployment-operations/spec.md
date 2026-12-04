@@ -478,3 +478,7 @@ A continuidade em schema expandido SHALL preservar vínculo histórico de backup
 #### Scenario: Dependência ou ferramenta adicional muda
 - **WHEN** há qualquer diferença fora do delta autorizado
 - **THEN** a prova histórica MUST ser recusada
+
+#### Scenario: Restore histórico depende da expansão autenticada
+- **WHEN** a publicação continua com schema expandido e o restore histórico tem somente o delta HTTP aprovado
+- **THEN** o executor SHALL autenticar a expansão para o mesmo SHA antes do restore, sem efeitos enquanto qualquer prova estiver pendente ou recusada

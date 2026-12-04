@@ -661,13 +661,14 @@ class PublicationExecutor:
                 and restore_evidence["status"] == "validated"
                 and restore_evidence["schema_head"] == SCHEMA_START
                 and restore_evidence["cleanup"] == "verified"
-                and authenticate("compatibility", deepcopy(compatibility_evidence), plan["sha"]) is True
-                and authenticate("restore", deepcopy(restore_evidence), plan["sha"]) is True)
+                and authenticate("compatibility", deepcopy(compatibility_evidence), plan["sha"]) is True)
+        if self._expansion_source is not None:
+            require(authenticate("expansion", deepcopy(self._expansion_source), plan["sha"]) is True)
+        require(authenticate("restore", deepcopy(restore_evidence), plan["sha"]) is True)
         self._initial_sources()
         require(self._schema() == plan["schema_start"]
                 and self._config_fingerprint() == plan["backup_config_fingerprint"])
         if self._expansion_source is not None:
-            require(authenticate("expansion", deepcopy(self._expansion_source), plan["sha"]) is True)
             return self._prior_backup()
         return None
 

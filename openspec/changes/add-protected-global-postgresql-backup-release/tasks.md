@@ -223,3 +223,5 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 34. Proveniência histórica e pins HTTP
 - [x] 34.1 Reproduzir recusa do blob requirements e reconhecer somente delta HTTP aprovado na continuidade expandida, mantendo caminho inicial estrito.
 - [ ] 34.2 Validar recusas para dependências/ferramentas alteradas, revisão e CI; preparar novo pacote sem repetir programa recusado.
+
+- [x] 34.3 Validar na entrada protegida a ordem expansão antes de restore, mantendo a rejeição sem efeitos e o caminho inicial estrito.
