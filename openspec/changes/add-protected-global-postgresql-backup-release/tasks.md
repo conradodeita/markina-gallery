@@ -195,3 +195,9 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 29.1 Acrescentar modo preflight_only explícito/default verdadeiro no workflow de publicação, selecionado e autenticado pelo caller e recibo próprios; validar as mesmas evidências/estado/modelos/saúde antes de qualquer execução, sem criar/parar/remover containers, alterar arquivos de estado ou migrar. Aprovação de preflight não pode autorizar execução mutável.
 - [x] 29.2 Compartilhar os checks de dados entre preflight e execução para evitar divergência; exigir pré-validação também antes de publicação mutável e registrar somente códigos/tipos/frames internos sanitizados em falha, nunca mensagens/locals/token/headers.
 - [ ] 29.3 Validar permissão restrita, ausência de efeitos e recibos cruzados recusados, integrar CI, atualizar somente pin B1 do caller preservando os outros canais do wrapper e preparar unidade conforme SHA final. Executar primeiro preflight real com revisão autenticada; publicar somente com esse caminho comprovado e dentro da autorização vigente.
+
+## 30. Continuidade após a expansão concluída no run 47308398162
+
+- [ ] 30.1 Implementar e validar a prova anterior vinculada ao run, revisão, journals, mesmo banco, custódia, backup, schema e ausência de alteração de serviços. Recusar prova ausente, divergente ou com publicação iniciada.
+- [ ] 30.2 Ligar a prova a um programa novo, incluindo preparação, preflight e publicação sem fase de dados, com rechecagem do schema e das sessões após drenagem. Validar o caminho normal e o de continuidade com fixtures isoladas.
+- [ ] 30.3 Validar o SHA final no CI, preparar bundle e inventário protegidos e executar o preflight somente leitura do novo programa. Concluir a publicação e verificar o recibo e a saúde no host sob as aprovações da janela.

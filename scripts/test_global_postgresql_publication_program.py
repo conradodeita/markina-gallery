@@ -22,6 +22,7 @@ from scripts.global_postgresql_publication_executor import PublicationExecutor
 from scripts.global_postgresql_publication_models import prepare_publication_models
 from scripts.global_postgresql_publication_program import (
     FACIALS,
+    PublicationProgram,
     PublicationProgramError,
     prepare_publication_program,
 )
@@ -521,3 +522,71 @@ def test_protected_preflight_keeps_journals_and_runtime_untouched(staged_publica
                 call[3] in {'inspect', 'container', 'image', 'network', 'compose', 'exec'})
                or call[0] == '/usr/bin/curl' for call in setup.host.calls)
     assert not any(call[3] == 'compose' and 'up' in call for call in setup.host.calls)
+
+
+@pytest.mark.parametrize("fault", [None, "historical_evidence", "drain_schema", "drain_sessions"])
+def test_expanded_continuity_skips_data_phase_and_keeps_guards(staged_publication, monkeypatch, fault):
+    setup = staged_publication
+    source = {"sha": "6" * 40, "candidate": "7" * 64, "program": "8" * 64, "run_id": 9, "backup_digest": "a" * 64}
+    plan = PublicationProgram(setup.plan.payload | {"schema_start": "20261201_0133", "expansion_source": source})
+    executor = PublicationExecutor(plan, setup.maintenance, setup.drain, setup.executor._receipt)
+    setup.state["schema"] = "20261201_0133"
+    backup = {"snapshot_id": "b" * 64}
+    monkeypatch.setattr(executor, "_prior_backup", lambda: backup)
+    executor.stage(approval=plan.fingerprint)
+    events = []
+
+    def apply(**_):
+        events.append("maintenance")
+
+    def drain(**_):
+        events.append("drain")
+        if fault == "drain_schema":
+            setup.state["schema"] = "20261113_0126"
+        return {"phase": "quiescence_verified", "result": {"status": "verified"}}
+
+    def publish(**_):
+        _, journal = executor._load()
+        assert journal["phase"] == "schema_expanded" and journal["backup"] == backup
+        assert journal["expansion_source"] == source and journal["migration_authorized"] is False
+        events.append("publish")
+
+    def reopen(**_):
+        events.append("reopen")
+        return executor._record("published_verified")
+
+    monkeypatch.setattr(setup.maintenance, "apply", apply)
+    monkeypatch.setattr(setup.drain, "run", drain)
+    monkeypatch.setattr(setup.drain._observer, "database_counts", lambda: {
+        "queued_or_processing": 0, "open_transactions": 0, "other_client_sessions": int(fault == "drain_sessions")})
+    monkeypatch.setattr(executor, "publish_services", publish)
+    monkeypatch.setattr(executor, "reopen", reopen)
+    args = {"approval": plan.fingerprint, "compatibility_evidence": setup.compatibility,
+            "restore_evidence": setup.restore,
+            "authenticate": lambda kind, evidence, sha: kind != "expansion" or (
+                fault != "historical_evidence" and evidence == source and sha == plan.payload["sha"])}
+    with pytest.raises(MaintenanceExecutionError):
+        executor.expand_schema(**args)
+    assert events == []
+    if fault is None:
+        assert executor.execute(**args)["phase"] == "published_verified"
+        assert events == ["maintenance", "drain", "publish", "reopen"]
+    else:
+        with pytest.raises(MaintenanceExecutionError):
+            executor.execute(**args)
+        assert events == ([] if fault == "historical_evidence" else ["maintenance", "drain"])
+    assert setup.state["oneoffs"] == {} and setup.state["created"] == []
+
+
+def test_preparer_requires_explicit_proof_for_schema_0133():
+    source = {"sha": "6" * 40, "candidate": "7" * 64, "program": "8" * 64, "run_id": 9, "backup_digest": "a" * 64}
+    normal = program()
+    expanded = program(expansion_source=source)
+    assert normal.payload["schema_start"] == "20261113_0126" and normal.expansion_source is None
+    assert expanded.payload["schema_start"] == "20261201_0133" and expanded.expansion_source == source
+    assert expanded.fingerprint != normal.fingerprint
+    with pytest.raises(PublicationProgramError):
+        program(expansion_source=source | {"program": "../program"})
+    unbound = PublicationProgram(normal.payload | {"schema_start": "20261201_0133"})
+    with pytest.raises(PublicationProgramError):
+        _ = unbound.expansion_source

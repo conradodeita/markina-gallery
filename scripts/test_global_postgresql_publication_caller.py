@@ -407,3 +407,44 @@ def test_nonnetwork_gate_failure_is_not_repeated(monkeypatch, kind):
     monkeypatch.setattr(caller.time, 'sleep', lambda _: pytest.fail('invalid evidence must not retry'))
     with pytest.raises((EvidenceError, URLError, ValueError)): caller.retry_api_read(read)
     assert calls == ['get']
+
+
+@pytest.mark.parametrize("fault", [None, "title", "review", "migration"])
+def test_expansion_authenticates_failed_apply_and_preserves_migration_tree(approved, monkeypatch, fault):
+    setup = approved
+    setup.auth.validate()
+    prior = "a" * 39 + "9"
+    source = {"sha": prior, "candidate": "e" * 64, "program": "f" * 64, "run_id": 8, "backup_digest": "0" * 64}
+    setup.responses["/actions/runs/8"] = dict(setup.run, head_sha=prior, status="completed", conclusion="failure",
+        display_title=f"B1 apply {prior} {source['candidate']} {source['program']}")
+    setup.responses["/actions/runs/8/approvals"] = deepcopy(setup.review)
+    if fault == "title": setup.responses["/actions/runs/8"]["display_title"] += " altered"
+    if fault == "review": setup.responses["/actions/runs/8/approvals"][0]["state"] = "rejected"
+
+    def git(*args):
+        if args[0] == "merge-base":
+            assert args == ("merge-base", "--is-ancestor", prior, SHA)
+            return b""
+        return b"changed" if fault == "migration" and args[1] == SHA + ":backend/migrations" else b"pinned"
+
+    monkeypatch.setattr(caller, "git", git)
+    if fault is None:
+        assert setup.auth.authenticate("expansion", source, SHA) is True
+    else:
+        with pytest.raises(caller.CallerError):
+            setup.auth.authenticate("expansion", source, SHA)
+
+
+def test_expanded_program_authorization_excludes_apply_schema(approved):
+    setup = approved
+    setup.auth.validate()
+    setup.responses["/actions/runs/9"] = dict(setup.run, path=".github/workflows/global-postgresql-backup-release.yml",
+                                            status="completed", conclusion="success")
+    setup.responses["/actions/runs/9/approvals"] = setup.bundle_review
+    program = SimpleNamespace(fingerprint="c" * 64, payload={"sha": SHA, "run_id": 9, "expansion_source": {}})
+    executor = SimpleNamespace(_program=program, _maintenance=SimpleNamespace(fingerprint="d" * 64),
+                               _drain=SimpleNamespace(fingerprint="e" * 64))
+    setup.auth.bind(executor)
+    assert setup.auth.authorize("continue-expanded", SHA, "c" * 64) is True
+    with pytest.raises(caller.CallerError):
+        setup.auth.authorize("apply-schema", SHA, "c" * 64)

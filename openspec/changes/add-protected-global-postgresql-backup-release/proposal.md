@@ -52,3 +52,7 @@ Em03/12/2026 o proprietário autorizou expressamente o ajuste restrito descrito 
 ## Pré-validação protegida da janela
 
 Adicionar somente ao canal operacional B1 um modo de pré-validação sem efeitos, aprovado/restrito por identidade real do workflow, compartilhando checks com a publicação. É resposta à ausência de diagnóstico da recusa pré-operacional47233863680; não declara causa corrigida sem evidência. Aprovação desse modo não autoriza publicação mutável. Em falha, registrar tipo/status/frames internos sanitizados para localizar o contrato afetado sem vazar credenciais. A autorização vigente do proprietário cobre continuar esta entrega e aprovar revisões reais em seu nome; não afrouxa CI, privacidade, identidade de programa, guards ou dados.
+
+## Continuidade após expansão comprovada do schema
+
+Preparar uma publicação B1 nova para o caso em que a migração protegida terminou e a tentativa recusou antes de iniciar a troca de qualquer serviço. É o estado registrado para a execução `47308398162`. O objetivo é publicar os serviços no banco que já está em `20261201_0133`, com aprovação própria e sem uma segunda fase de dados. O fluxo inicial continua exigindo `20261113_0126`.

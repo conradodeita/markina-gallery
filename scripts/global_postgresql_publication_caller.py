@@ -194,7 +194,8 @@ class GitHubApproval:
         self._fingerprints["preflight-publication"] = fp
         if self._request.get("preflight"):
             return
-        self._fingerprints.update(dict.fromkeys(("execute-publication", "apply-schema", "publish-services",
+        data_operation = "continue-expanded" if "expansion_source" in executor._program.payload else "apply-schema"
+        self._fingerprints.update(dict.fromkeys(("execute-publication", data_operation, "publish-services",
                                                 "reopen-publication", "reverse-publication"), fp))
         self._fingerprints["apply"] = executor._maintenance.fingerprint
         self._fingerprints["quiesce"] = executor._drain.fingerprint
@@ -209,7 +210,32 @@ class GitHubApproval:
                 and time.monotonic() < self._deadline and self.get("/commits/main").get("sha") == sha)
         return True
 
+    def _authenticate_expansion(self, source, sha):
+        from scripts.global_postgresql_publication_program import (
+            validate_expansion_source,
+        )
+
+        validate_expansion_source(source)
+        prior, run_id = source["sha"], source["run_id"]
+        require(prior != sha)
+        git("merge-base", "--is-ancestor", prior, sha)
+        require(git("rev-parse", prior + ":backend/migrations") == git("rev-parse", sha + ":backend/migrations"))
+        for path in TOOLS:
+            require(git("rev-parse", prior + ":" + path) == git("rev-parse", sha + ":" + path))
+        run = self.get(f"/actions/runs/{run_id}")
+        require(run.get("head_sha") == prior and run.get("head_branch") == "main"
+                and run.get("head_repository", {}).get("full_name") == REPOSITORY
+                and run.get("path") == WORKFLOW and run.get("event") == "workflow_dispatch"
+                and run.get("run_attempt") == 1 and run.get("status") == "completed"
+                and run.get("conclusion") == "failure"
+                and run.get("display_title") == "B1 apply " + prior + " " + source["candidate"] + " " + source["program"])
+        self._review(run_id, "production")
+        return True
+
     def authenticate(self, kind, evidence, sha):
+        if kind == "expansion":
+            require(self._validated and sha == self._sha)
+            return self._authenticate_expansion(evidence, sha)
         require(self._validated and sha == self._sha and kind in {"compatibility", "restore"} and evidence["status"] == "validated")
         provenance = evidence["provenance"]
         run_id, attempt, source = provenance["run_id"], provenance["attempt"], provenance["sha"]
