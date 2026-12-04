@@ -215,16 +215,20 @@ class HostObservation:
             self._baseline = None
             raise ObservationError("b1_observation_preflight_failed") from None
 
-    def _observe(self):
+    def _stable_lifecycle(self, role, item):
+        binding = lifecycle_configuration(item)
+        if (binding != self._baseline[role]["configuration"]
+                or item["RestartCount"] != self._baseline[role]["restart_count"]):
+            raise ObservationError("b1_lifecycle_configuration_changed")
+        return binding
+
+    def _observe(self, *, signaled=frozenset()):
         if self._baseline is None:
             raise ObservationError("b1_preflight_required")
         items = self._collect()
         result = {}
         for role, item in items.items():
-            binding = lifecycle_configuration(item)
-            if (binding != self._baseline[role]["configuration"]
-                    or item["RestartCount"] != self._baseline[role]["restart_count"]):
-                raise ObservationError("b1_lifecycle_configuration_changed")
+            binding = self._stable_lifecycle(role, item)
             state = item["State"]
             if role == "db":
                 if not self._healthy(item):
@@ -232,12 +236,24 @@ class HostObservation:
                 continue
             handler = False
             if state["Running"] and role in self._handlers and item["Image"] != LEGACY_IMAGE:
-                value = json.loads(self._docker([
-                    "exec", "-e", "PYTHONDONTWRITEBYTECODE=1", item["Id"],
-                    "python", "-B", "-c", HANDLER_PROBE, HANDLER_FILES[role],
-                ]))
-                if value != {"sha256": self._handlers[role]}:
-                    raise ObservationError("b1_handler_source_changed")
+                try:
+                    output = self._docker([
+                        "exec", "-e", "PYTHONDONTWRITEBYTECODE=1", item["Id"],
+                        "python", "-B", "-c", HANDLER_PROBE, HANDLER_FILES[role],
+                    ])
+                except bridge.BridgeError as error:
+                    if role not in signaled or str(error) != "protected_command_failed":
+                        raise
+                    # SIGTERM may complete between inspect and the read-only probe.
+                    item = self._collect()[role]
+                    binding = self._stable_lifecycle(role, item)
+                    state = item["State"]
+                    if (state["Running"] or state["OOMKilled"] or type(state.get("ExitCode")) is not int
+                            or state["ExitCode"] != 0):
+                        raise
+                else:
+                    if json.loads(output) != {"sha256": self._handlers[role]}:
+                        raise ObservationError("b1_handler_source_changed")
                 handler = True
             elif not state["Running"]:
                 handler = role in self._handlers and item["Image"] != LEGACY_IMAGE
@@ -248,9 +264,11 @@ class HostObservation:
                             "oom_killed": state["OOMKilled"]}
         return result
 
-    def observe(self):
+    def observe(self, *, signaled=frozenset()):
         try:
-            return self._observe()
+            if not isinstance(signaled, frozenset) or not signaled <= WRITERS:
+                raise ObservationError("b1_observation_signal_scope_invalid")
+            return self._observe(signaled=signaled)
         except Exception:  # noqa: BLE001 - do not return private raw inspect/error data
             raise ObservationError("b1_observation_failed") from None
 

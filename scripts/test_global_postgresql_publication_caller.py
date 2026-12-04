@@ -448,3 +448,18 @@ def test_expanded_program_authorization_excludes_apply_schema(approved):
     assert setup.auth.authorize("continue-expanded", SHA, "c" * 64) is True
     with pytest.raises(caller.CallerError):
         setup.auth.authorize("apply-schema", SHA, "c" * 64)
+
+
+
+def test_refusal_diagnostic_reaches_inner_drain_failure_without_exception_text():
+    from scripts.global_postgresql_host_observation import ObservationError
+
+    origin = ObservationError(TOKEN)
+    nested = origin
+    for _ in range(8):
+        wrapper = ValueError(TOKEN)
+        wrapper.__cause__ = nested
+        nested = wrapper
+    chain = caller.refusal_diagnostic(nested)["chain"]
+    assert len(chain) == 9 and chain[-1]["type"] == "ObservationError"
+    assert TOKEN not in json.dumps(chain)

@@ -109,7 +109,8 @@ class HostDrain:
 
             def observed():
                 active()
-                return observer.observe()
+                signaled = frozenset(a["role"] for a in attempts if a["signal"] == "SIGTERM")
+                return observer.observe(signaled=signaled)
 
             def signal(cid, name):
                 # Recheck the authenticated maintenance and the entire observed

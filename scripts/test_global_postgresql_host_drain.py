@@ -208,3 +208,36 @@ def test_observer_plan_cannot_change_after_approval_fingerprint_was_prepared(hos
     observer._handlers["worker"] = "f" * 64
     with pytest.raises(MaintenanceExecutionError): drain.run(approval=drain.fingerprint)
     assert signals == [] and not drain._journal.exists()
+
+
+
+def test_drain_handles_normal_exit_between_inspect_and_handler_probe(host, monkeypatch):
+    drain, observer, items, signals, _ = connected(host, monkeypatch, legacy=True)
+    role = "face-maintenance-worker"
+    item = items[role]
+    execute = drain._maintenance._run
+    observe = observer._docker
+    interrupted_probes = []
+
+    def run(args, **kwargs):
+        result = execute(args, **kwargs)
+        if args[3:] == ["kill", "--signal", "SIGTERM", item["Id"]]:
+            item["State"].update(Status="running", Running=True)
+            item["NetworkSettings"]["Networks"]["markina-gallery_internal"]["NetworkID"] = "1" * 64
+        return result
+
+    def docker(args, **kwargs):
+        if (args[0] == "exec" and item["Id"] in args and "python" in args
+                and (role, "SIGTERM") in signals and not interrupted_probes):
+            item["State"].update(Status="exited", Running=False, ExitCode=0)
+            item["NetworkSettings"]["Networks"]["markina-gallery_internal"]["NetworkID"] = ""
+            interrupted_probes.append(role)
+            raise bridge.BridgeError("protected_command_failed")
+        return observe(args, **kwargs)
+
+    monkeypatch.setattr(drain._maintenance, "_run", run)
+    monkeypatch.setattr(observer, "_docker", docker)
+    result = drain.run(approval=drain.fingerprint)
+    assert result["phase"] == "quiescence_verified"
+    assert interrupted_probes == [role] and signals.count((role, "SIGTERM")) == 1
+    assert signals[-1] == ("preview-adjustment-worker", "SIGINT")

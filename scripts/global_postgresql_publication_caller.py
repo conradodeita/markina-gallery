@@ -363,8 +363,10 @@ def refusal_diagnostic(error):
     """No messages, paths, source lines, locals, request data or credentials."""
     chain, seen = [], set()
     allowed_types = {"CallerError", "PublicationStateError", "MaintenanceExecutionError", "PublicationProgramError",
-                     "HTTPError", "URLError", "EvidenceError", "ValueError", "TypeError", "KeyError", "OSError", "TimeoutError"}
-    while error is not None and id(error) not in seen and len(chain) < 4:
+                     "ObservationError", "QuiescenceError", "InitialQuiescenceError", "LegacyTransitionError",
+                     "BridgeError", "HTTPError", "URLError", "EvidenceError", "ValueError", "TypeError", "KeyError",
+                     "OSError", "TimeoutError"}
+    while error is not None and id(error) not in seen and len(chain) < 12:
         seen.add(id(error))
         frames, trace = [], error.__traceback__
         while trace is not None:
