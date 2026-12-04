@@ -561,10 +561,19 @@ def test_expanded_continuity_skips_data_phase_and_keeps_guards(staged_publicatio
         "queued_or_processing": 0, "open_transactions": 0, "other_client_sessions": int(fault == "drain_sessions")})
     monkeypatch.setattr(executor, "publish_services", publish)
     monkeypatch.setattr(executor, "reopen", reopen)
+    proofs = []
+
+    def authenticate(kind, evidence, sha):
+        assert sha == plan.payload["sha"]
+        proofs.append(kind)
+        if kind == "expansion":
+            return fault != "historical_evidence" and evidence == source
+        if kind == "restore":
+            return "expansion" in proofs and evidence == setup.restore
+        return kind == "compatibility" and evidence == setup.compatibility
+
     args = {"approval": plan.fingerprint, "compatibility_evidence": setup.compatibility,
-            "restore_evidence": setup.restore,
-            "authenticate": lambda kind, evidence, sha: kind != "expansion" or (
-                fault != "historical_evidence" and evidence == source and sha == plan.payload["sha"])}
+            "restore_evidence": setup.restore, "authenticate": authenticate}
     with pytest.raises(MaintenanceExecutionError):
         executor.expand_schema(**args)
     assert events == []
@@ -575,6 +584,8 @@ def test_expanded_continuity_skips_data_phase_and_keeps_guards(staged_publicatio
         with pytest.raises(MaintenanceExecutionError):
             executor.execute(**args)
         assert events == ([] if fault == "historical_evidence" else ["maintenance", "drain"])
+    assert proofs == (["compatibility", "expansion"] if fault == "historical_evidence"
+                      else ["compatibility", "expansion", "restore"])
     assert setup.state["oneoffs"] == {} and setup.state["created"] == []
 
 

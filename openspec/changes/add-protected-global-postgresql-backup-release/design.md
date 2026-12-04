@@ -329,3 +329,5 @@ Fixar FastAPI0.165.1 e OpenTelemetryAPI1.44.0, combinação comprovada por requi
 
 ## Reuso da prova histórica após pins HTTP
 A prova histórica permanece vinculada ao SHA original do restore/expansão, não é reetiquetada. Na continuidade de schema expandido, o caller pode reconhecer somente o delta exato aprovado: fastapi>=0.115 substituído por fastapi==0.165.1 e opentelemetry-api==1.44.0, com comentário versionado; demais bytes de requirements permanecem idênticos. Código de backup, lock das ferramentas, Dockerfile e smoke continuam exigindo blobs idênticos. Não amplia reuso para outro pin, dependência, alteração de migration ou execução de dados. O caminho normal de restore mantém comparação estrita. Smoke HTTP da imagem final obrigatório e compatibilidade/preflight atuais permanecem gates.
+
+Na continuidade expandida, o executor autentica a prova de expansão do mesmo SHA antes de avaliar a prova de restore. Ambas são obrigatórias antes de qualquer efeito. Sem continuidade, não chama autenticação de expansão, preservando a igualdade estrita no restore inicial.
