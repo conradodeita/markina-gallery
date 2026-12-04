@@ -36,7 +36,8 @@ class ThirdPartyReportTests(unittest.TestCase):
 
         image_lines = [line.strip().split("image:", 1)[1].strip() for line in compose.splitlines() if "image:" in line]
         self.assertTrue(any("@sha256:" in line for line in image_lines))
-        self.assertIn("fastapi>=", (monitor.ROOT / "backend/requirements.txt").read_text(encoding="utf-8"))
+        requirements = (monitor.ROOT / "backend/requirements.txt").read_text(encoding="utf-8")
+        self.assertRegex(requirements, r"(?m)^fastapi(?:==|>=|~=|<=|>|<)[0-9][^\r\n]*$")
         image, tag, digest = monitor.parse_image_reference(
             "evoapicloud/evolution-api:v2.3.7@sha256:" + "a" * 64
         )

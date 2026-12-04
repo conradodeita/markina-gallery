@@ -169,6 +169,8 @@ União deduplicada de #458, #460 e carteira finita: 141 paths. Excluem-se os doi
 
 ## B1 — backup global
 
+- `scripts/test_third_party_report.py`
+
 - `openspec/changes/add-protected-global-postgresql-backup-release/engine-unset-validation.md`
 
 Transição coordenada autorizada em 01/12/2026. Fonte de produto: main fb404f891499a7689b61c1b2b26364e82c5407a8, CI 46783570600 success; o novo SHA de contrato deverá receber CI própria. Base preservada ad2e7ec171657862b6293be5260c912c47a5c815. Inclui hotfixes, carteira finita, arquivo frio e controles B1; não amplia o gate API/web. Blobs do candidato final são fixados pelo manifesto existente; esta lista não é autorização operacional. Referências W1 e snapshots anteriores abaixo são históricos.
