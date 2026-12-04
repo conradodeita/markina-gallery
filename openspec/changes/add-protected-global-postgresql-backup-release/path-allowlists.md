@@ -169,6 +169,8 @@ União deduplicada de #458, #460 e carteira finita: 141 paths. Excluem-se os doi
 
 ## B1 — backup global
 
+- `openspec/changes/add-protected-global-postgresql-backup-release/engine-unset-validation.md`
+
 Transição coordenada autorizada em 01/12/2026. Fonte de produto: main fb404f891499a7689b61c1b2b26364e82c5407a8, CI 46783570600 success; o novo SHA de contrato deverá receber CI própria. Base preservada ad2e7ec171657862b6293be5260c912c47a5c815. Inclui hotfixes, carteira finita, arquivo frio e controles B1; não amplia o gate API/web. Blobs do candidato final são fixados pelo manifesto existente; esta lista não é autorização operacional. Referências W1 e snapshots anteriores abaixo são históricos.
 
 Reconciliação em02/12/2026 contra candidato54eb3477:235paths desde a mesma base,19adições de controle já implementadas nas tasks13–20. Modelos privados instalados, observação, coordenadores, preparação/aplicação/reversão Nginx, drenagem e seus testes/plano estão enumerados abaixo por path exato; nenhum prefixo genérico foi autorizado. PR484/485 ainda exigem seus gates finais/integração; essa enumeração não alega CI verde desses SHAs ou autoriza operação. O manifesto final deve ser recalculado no SHA efetivamente integrado, sem renovar a base para esconder alterações. Ferramentas/credenciais/arquivos privados do host e artefatos de temp permanecem fora do pacote fonte.
