@@ -62,13 +62,28 @@ def lifecycle_configuration(item):
     return bridge.digest(value)
 
 
+def _never_started_candidate(state, name, restarts):
+    return (state.get("Status") == "created" and restarts == 0
+            and state.get("Pid") == 0 and state.get("ExitCode") == 0
+            and state.get("StartedAt") == "0001-01-01T00:00:00Z"
+            and state.get("FinishedAt") == "0001-01-01T00:00:00Z"
+            and isinstance(name, str)
+            and re.fullmatch(r"/pyp-b1-failed-[1-9][0-9]*-(?:api|worker|preview-adjustment-worker)-[a-f0-9]{12}", name) is not None)
+
+
 def retained_peer_snapshot(item):
     """Private exact snapshot of a reviewed, stopped historical writer."""
     state = item["State"]
     labels = item["Config"].get("Labels") or {}
+    if state.get("Status") == "created":
+        role = labels.get("com.docker.compose.service", "")
+        if (not _hex(labels.get("org.opencontainers.image.revision"), r"[a-f0-9]{40}")
+                or not isinstance(item.get("Name"), str)
+                or not item["Name"].endswith("-" + role + "-" + item["Id"][:12])):
+            raise ObservationError("b1_retained_peer_invalid")
     if (not _hex(item["Id"]) or labels.get("com.docker.compose.service") not in HISTORICAL_ROLES
             or not _hex(labels.get("com.docker.compose.project"), r"markina-gallery(?:-[a-z0-9-]+)?")
-            or state.get("Running") is not False or state.get("Status") != "exited"
+            or state.get("Running") is not False or (state.get("Status") != "exited" and not _never_started_candidate(state, item.get("Name"), item.get("RestartCount")))
             or any(state.get(key) is not False for key in ("Paused", "Restarting", "OOMKilled"))
             or type(item.get("RestartCount")) is not int or item["RestartCount"] < 0
             or not isinstance(item.get("Name"), str) or not item["Name"].startswith("/")):
@@ -114,7 +129,7 @@ class HostObservation:
                     or not _hex(snapshot["binding"]["configuration"])
                     or not isinstance(snapshot["state"], dict)
                     or snapshot["state"].get("Running") is not False
-                    or snapshot["state"].get("Status") != "exited"
+                    or (snapshot["state"].get("Status") != "exited" and not _never_started_candidate(snapshot["state"], snapshot.get("name"), snapshot.get("restart_count")))
                     or any(snapshot["state"].get(key) is not False for key in ("Paused", "Restarting", "OOMKilled"))
                     or type(snapshot["restart_count"]) is not int or snapshot["restart_count"] < 0
                     or not isinstance(snapshot["name"], str) or not snapshot["name"].startswith("/")):

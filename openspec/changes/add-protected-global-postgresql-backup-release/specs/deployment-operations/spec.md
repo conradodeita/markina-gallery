@@ -445,3 +445,18 @@ A observação SHALL exigir identidade, lifecycle, handler previstos antes de ca
 - **WHEN** o journal anterior comprova a reversão e um novo inventário autenticado encontra outro ID de Nginx para a mesma imagem, arquivos, redes, projeção e modelo original resolvido
 - **THEN** a prova histórica SHALL continuar válida, com o binding atual do proxy conferido pelo programa novo
 - **AND** se qualquer configuração protegida divergir, o preflight MUST recusar
+
+
+### Requirement: Inspeção preserva unset explícito do worker
+O executor SHALL aceitar a representação bare LANG do Engine somente quando o modelo autorizado remove LANG num worker originalmente sem essa variável. SHALL preservar o snapshot bruto e recusar duplicatas, outros unsets e valores inesperados.
+
+#### Scenario: Engine retorna marcador de remoção
+- **WHEN** Config.Env contém LANG sem valor e o modelo autorizado exige sua remoção
+- **THEN** as provas semânticas SHALL considerar LANG ausente sem alterar o binding bruto
+
+### Requirement: Candidato nunca iniciado permanece preservado
+O observador SHALL aceitar candidato B1 created somente no inventário privado explícito e autenticado, com nome de falha, revisão identificada, zero reinícios/PID/exit e timestamps nunca iniciados. MUST recusar candidatos desconhecidos ou qualquer alteração do snapshot.
+
+#### Scenario: Worker criado e preservado após falha
+- **WHEN** o operador inventaria individualmente o candidato nunca iniciado
+- **THEN** o observador SHALL conferir seu snapshot sem selecioná-lo como writer e sem iniciar ou remover o container
