@@ -1,89 +1,45 @@
-name: Publicação protegida B1
-run-name: B1 apply ${{ github.sha }} ${{ inputs.candidate_sha256 }} ${{ inputs.program_fingerprint }}
-
+name: Diagnostico somente leitura dos gates B1
+run-name: B1 readonly token diagnosis
 on:
   workflow_dispatch:
-    inputs:
-      candidate_sha256:
-        description: Hash completo da candidata Nginx já preparada e revisada no host.
-        required: true
-        type: string
-      program_fingerprint:
-        description: Fingerprint completo do programa privado e da janela revisados.
-        required: true
-        type: string
-
 permissions: {}
-concurrency:
-  group: global-postgresql-publication
-  cancel-in-progress: false
-
 jobs:
-  validate-source:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+  github-token-readonly:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Conferir CI e seletores exatos antes da revisão
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          B1_CANDIDATE: ${{ inputs.candidate_sha256 }}
-          B1_PROGRAM: ${{ inputs.program_fingerprint }}
-        run: |
-          set -Eeuo pipefail
-          [[ "$B1_CANDIDATE" =~ ^[a-f0-9]{64}$ && "$B1_PROGRAM" =~ ^[a-f0-9]{64}$ ]]
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
-          printf 'sha=%s\ncandidate=%s\nprogram=%s\n' "$GITHUB_SHA" "$B1_CANDIDATE" "$B1_PROGRAM" >> "$GITHUB_STEP_SUMMARY"
-  publish:
-    needs: validate-source
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    environment: production
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
           fetch-depth: 0
-          persist-credentials: false
-      - name: Revalidar SHA e CI após revisão humana
+      - name: Conferir apenas leituras autenticadas da API
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
-      - name: Executar exclusivamente o programa preparado
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          B1_CANDIDATE: ${{ inputs.candidate_sha256 }}
-          B1_PROGRAM: ${{ inputs.program_fingerprint }}
-          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
-          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
-          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
-          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
         run: |
-          set -Eeuo pipefail
-          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
-          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
-          [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
-          umask 077
-          b1_temp="$(mktemp -d "$RUNNER_TEMP/pyp-b1.XXXXXX")"
-          trap 'rm -f -- "$b1_temp/request.json" "$b1_temp/receipt.txt" "$b1_temp/key" "$b1_temp/known_hosts"; rmdir -- "$b1_temp"' EXIT
-          printf '%s\n' "$SSH_KEY" > "$b1_temp/key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$b1_temp/known_hosts"
-          python -m scripts.render_global_postgresql_publication_request "$b1_temp/request.json"
-          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
-          ssh -i "$b1_temp/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$b1_temp/known_hosts" -o ConnectTimeout=15 \
-            "$SSH_USER@$SSH_HOST" "SSH_ORIGINAL_COMMAND=MARKINA_B1_TARGET_SHA=$GITHUB_SHA /usr/local/sbin/markina-gallery-preflight-ssh-wrapper" \
-            < "$b1_temp/request.json" | tee "$b1_temp/receipt.txt"
-          python -m scripts.render_global_postgresql_publication_request --verify-receipt "$b1_temp/receipt.txt"
-          cat "$b1_temp/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY'
+          import json,os,sys,traceback
+          from scripts.global_postgresql_publication_caller import GitHubApproval
+          from scripts.verify_main_ci_evidence import verify_remote
+          sha='fd6bd84c9cddd342caeae3f4be585150e01495bf'
+          token=os.environ['GITHUB_TOKEN']
+          review=GitHubApproval({'sha':sha,'program':'f04d2767a9a407886ae2c6e7e8b04850d02493135375f8c64b4372f30c860d5d','token':token})
+          checks=[]
+          def check(name,fn):
+              try:
+                  fn();checks.append({'gate':name,'status':'passed'})
+              except Exception as error:
+                  checks.append({'gate':name,'status':'refused','type':type(error).__name__,'http_status':getattr(error,'code',None),'frames':[{'function':f.name,'line':f.lineno} for f in traceback.extract_tb(error.__traceback__)]})
+          check('current_main_ci',lambda:verify_remote(sha,token))
+          check('publication_identity_read',lambda:review.get('/actions/runs/47233863680'))
+          check('production_policy_and_review',lambda:review._review(47233863680,'production'))
+          check('bundle_policy_and_review',lambda:review._bundle(47231274034))
+          check('compatibility_review',lambda:review._review(47232703667,'production'))
+          check('restore_review',lambda:review._review(46916820161,'production'))
+          check('compatibility_jobs',lambda:review._ci.paginate('actions/runs/47232703667/attempts/1/jobs','jobs',token))
+          check('restore_jobs',lambda:review._ci.paginate('actions/runs/46916820161/attempts/1/jobs','jobs',token))
+          print('b1_readonly_token_diagnosis='+json.dumps({'checks':checks,'host_access':False,'operations_executed':False}))
+          sys.exit(1 if any(x['status']=='refused' for x in checks) else 0)
+          PY

@@ -182,4 +182,10 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 ## 27. Comparação semântica de MaskedPaths sem perda de proteção
 
 - [x] 27.1 Reproduzir diferença somente de ordem e normalizar exclusivamente MaskedPaths na projeção Nginx B1, preservando comparação dos demais campos, hashes brutos de peers e plano/fingerprint privado; recusar valores inválidos/duplicados e alterações do conjunto pela prova semântica existente.
-- [ ] 27.2 Validar permutação e recusas em testes do executor/programa/loader, lint/OpenSpec/CI; reconciliar inventário/proveniência do Nginx recuperado antes de qualquer novo plano/janela. Nenhum deploy autorizado por esta correção.
+- [x] 27.2 Validar permutação e recusas em testes do executor/programa/loader, lint/OpenSpec/CI; reconciliar inventário/proveniência do Nginx recuperado antes de qualquer novo plano/janela. Nenhum deploy autorizado por esta correção. Evidência:61testes/Ruff/OpenSpec, CI496/mainfd6bd84c verdes, proveniência/inventário do Nginx recuperado conferidos; bundle47231274034/prova47232703667 aprovados, programa f04d2767 relido e _verify/HTTP reais readonly passaram. Janela operacional pendente.
+
+## 28. Diagnóstico somente leitura da autenticação do workflow
+
+- [ ] 28.1 Delimitar recusa47233863680 antes de operações: journals prepared/zero tentativas, nove bindings preservados, loader/_verify/HTTP passam. Validar CI/main, identidades e revisões/bundle/provas em leitura, sem fabricar estado _validated nem reexecutar programa.
+- [ ] 28.2 Executar diagnóstico de GitHubAPI com token efêmero do próprio Actions em branch isolada, apenas GET e logs de gate/tipo/status sanitizados, sem environment/SSH/secrets de produção/comandos de deploy. Não modificar política de revisão. Resultado deve diferenciar falha de permissão/metadados de hipótese transitória; não declarar causa sem evidência.
+- [ ] 28.3 Aplicar somente correção sustentada, validar gates afetados e observabilidade sanitizada antes de nova janela. Permissão expressa do proprietário cobre continuidade e aprovação de deployments dentro desta entrega, sem perguntas repetidas; preservar limite sem retry/rollback/restore cego.
