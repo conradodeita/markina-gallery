@@ -480,3 +480,30 @@ def test_invalid_later_phase_deadline_is_refused_before_data_changes(staged_publ
         setup.executor.execute(approval=setup.plan.fingerprint, compatibility_evidence=setup.compatibility,
                                restore_evidence=setup.restore, authenticate=lambda *_: True, proxy_timeout_seconds=0)
     assert setup.state["events"] == [] and setup.executor._load()[1]["phase"] == "prepared"
+
+@pytest.mark.parametrize('refuse', [False, True])
+def test_protected_preflight_keeps_journals_and_runtime_untouched(staged_publication, monkeypatch, refuse):
+    setup = staged_publication
+    before = {path: path.read_bytes() for path in (setup.executor.directory / 'journal.json',
+                                                  setup.maintenance.directory / 'journal.json')}
+    # Read-only adapter collaborators have independent model/handler/host contracts.
+    # This fixture targets evidence, real files/lock, ordering and the absence of effects.
+    reads = []
+    monkeypatch.setattr(setup.drain._observer, 'preflight', lambda: reads.append('observer'))
+    monkeypatch.setattr(setup.drain, '_model_proof', lambda _: reads.append('models'))
+    setup.host.calls.clear()
+    kwargs = {'approval': setup.plan.fingerprint, 'compatibility_evidence': setup.compatibility,
+              'restore_evidence': setup.restore, 'authenticate': lambda *_: not refuse}
+    if refuse:
+        with pytest.raises(MaintenanceExecutionError): setup.executor.preflight(**kwargs)
+    else:
+        result = setup.executor.preflight(**kwargs)
+        assert result == {'phase': 'preflight_verified', 'sha': setup.plan.payload['sha'],
+                          'fingerprint': setup.plan.fingerprint, 'read_only': True}
+        assert reads == ['observer', 'models']
+    assert all(path.read_bytes() == content for path, content in before.items())
+    assert setup.state['events'] == [] and setup.state['oneoffs'] == {} and setup.state['schema'] == '20261113_0126'
+    assert all((call[:3] == maintenance_module.DOCKER and
+                call[3] in {'inspect', 'container', 'image', 'network', 'compose', 'exec'})
+               or call[0] == '/usr/bin/curl' for call in setup.host.calls)
+    assert not any(call[3] == 'compose' and 'up' in call for call in setup.host.calls)

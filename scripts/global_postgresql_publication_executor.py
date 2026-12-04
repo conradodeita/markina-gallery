@@ -628,6 +628,48 @@ class PublicationExecutor:
                 self._record("refused", error_code="b1_publication_reopen_refused")
                 raise PublicationProgramError("b1_publication_reopen_refused") from None
 
+    def _validate_data_preflight(self, compatibility_evidence, restore_evidence, authenticate):
+        plan = self._program.payload
+        require(callable(authenticate) and self._drain._current_fingerprint() == self._drain.fingerprint)
+        require(bridge.digest(compatibility_evidence) == plan["compatibility_digest"]
+                and bridge.digest(restore_evidence) == plan["restore_evidence_digest"]
+                and compatibility_evidence["status"] == "validated"
+                and compatibility_evidence["schema_head"] == SCHEMA_FINAL
+                and compatibility_evidence["images"] == {
+                    role: source["item"]["Image"] for role, source in plan["facials"].items()}
+                and restore_evidence["status"] == "validated"
+                and restore_evidence["schema_head"] == SCHEMA_START
+                and restore_evidence["cleanup"] == "verified"
+                and authenticate("compatibility", deepcopy(compatibility_evidence), plan["sha"]) is True
+                and authenticate("restore", deepcopy(restore_evidence), plan["sha"]) is True)
+        self._initial_sources()
+        require(self._schema() == SCHEMA_START
+                and self._config_fingerprint() == plan["backup_config_fingerprint"])
+
+    def preflight(self, *, approval, compatibility_evidence, restore_evidence, authenticate):
+        """Read-only checks under the real lock; never creates a probe or journal."""
+        maintenance, plan = self._maintenance, self._program.payload
+        with maintenance._guard("preflight-publication", approval,
+                                authorization_fingerprint=self._program.fingerprint):
+            require(self._load()[1]["phase"] == "prepared" and self._load()[1]["attempts"] == [])
+            self._validate_data_preflight(compatibility_evidence, restore_evidence, authenticate)
+            files, _ = maintenance._load()
+            require(maintenance.phase == "prepared")
+            proxy = maintenance._collect()
+            maintenance._verify(proxy, files["original.compose.json"], maintenance._plan["files"])
+            maintenance._http(False)
+            self._drain._observer.preflight()
+            self._drain._model_proof(None)
+            for kind in ("backup", "migrate"):
+                self._oneoff_body(kind)
+            for role in TARGETS:
+                self._service_request(role)
+            self._initial_sources()
+            maintenance._collect()
+            require(self._load()[1]["phase"] == "prepared" and self._load()[1]["attempts"] == [])
+            return {"phase": "preflight_verified", "sha": plan["sha"],
+                    "fingerprint": self._program.fingerprint, "read_only": True}
+
     def execute(self, *, approval, compatibility_evidence, restore_evidence, authenticate,
                 data_timeout_seconds=1800, service_timeout_seconds=180, proxy_timeout_seconds=120):
         """Protected entry point: retain one real lock across the entire window.
@@ -656,28 +698,13 @@ class PublicationExecutor:
         evidence and unchanged engine/tools, not accept a JSON approval flag.
         No evidence callback is defaulted to success.
         """
-        maintenance, plan = self._maintenance, self._program.payload
+        maintenance = self._maintenance
         with maintenance._guard("apply-schema", approval, authorization_fingerprint=self._program.fingerprint):
             _, journal = self._load()
             require(journal["phase"] == "prepared")
             try:
-                require(callable(authenticate)
-                        and type(timeout_seconds) is int and 0 < timeout_seconds <= 3600
-                        and self._drain._current_fingerprint() == self._drain.fingerprint)
-                require(bridge.digest(compatibility_evidence) == plan["compatibility_digest"]
-                        and bridge.digest(restore_evidence) == plan["restore_evidence_digest"]
-                        and compatibility_evidence["status"] == "validated"
-                        and compatibility_evidence["schema_head"] == SCHEMA_FINAL
-                        and compatibility_evidence["images"] == {
-                            role: source["item"]["Image"] for role, source in plan["facials"].items()}
-                        and restore_evidence["status"] == "validated"
-                        and restore_evidence["schema_head"] == SCHEMA_START
-                        and restore_evidence["cleanup"] == "verified"
-                        and authenticate("compatibility", deepcopy(compatibility_evidence), plan["sha"]) is True
-                        and authenticate("restore", deepcopy(restore_evidence), plan["sha"]) is True)
-                self._initial_sources()
-                require(self._schema() == SCHEMA_START
-                        and self._config_fingerprint() == plan["backup_config_fingerprint"])
+                require(type(timeout_seconds) is int and 0 < timeout_seconds <= 3600)
+                self._validate_data_preflight(compatibility_evidence, restore_evidence, authenticate)
                 self._attempt("maintenance_attempted",
                     lambda: maintenance.apply(approval=maintenance.fingerprint),
                     evidence={"fingerprint": maintenance.fingerprint})

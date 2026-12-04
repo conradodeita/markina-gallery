@@ -48,3 +48,7 @@ Concretização local do executor dessa manutenção: instalar conjunto privado 
 ## Contrato adicional aprovado — peers históricos parados
 
 Em03/12/2026 o proprietário autorizou expressamente o ajuste restrito descrito no plano: reconhecer apenas containers históricos individualmente inventariados e comprovadamente parados/intactos, manter recusa de duplicatas desconhecidas/ativas e integrar por CI. Não autoriza deploy, migration ativa ou remoção de containers. Tarefa25 limita-se a esse contrato e substitui somente a ausência de representação dos peers históricos anteriores no observador; a retenção futura criada pela própria publicação continua com os guards próprios do programa.
+
+## Pré-validação protegida da janela
+
+Adicionar somente ao canal operacional B1 um modo de pré-validação sem efeitos, aprovado/restrito por identidade real do workflow, compartilhando checks com a publicação. É resposta à ausência de diagnóstico da recusa pré-operacional47233863680; não declara causa corrigida sem evidência. Aprovação desse modo não autoriza publicação mutável. Em falha, registrar tipo/status/frames internos sanitizados para localizar o contrato afetado sem vazar credenciais. A autorização vigente do proprietário cobre continuar esta entrega e aprovar revisões reais em seu nome; não afrouxa CI, privacidade, identidade de programa, guards ou dados.

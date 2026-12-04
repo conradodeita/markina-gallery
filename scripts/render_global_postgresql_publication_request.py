@@ -10,8 +10,13 @@ from scripts.global_postgresql_publication_caller import parse_request, require
 
 
 def render(destination, environment):
+    mode = environment.get("B1_PREFLIGHT_ONLY", "false")
+    require(mode in {"true", "false"})
     selectors = {"compatibility": environment["B1_COMPATIBILITY"]} if environment.get("B1_COMPATIBILITY") else {
         "candidate": environment["B1_CANDIDATE"], "program": environment["B1_PROGRAM"]}
+    require(not environment.get("B1_COMPATIBILITY") or mode == "false")
+    if mode == "true":
+        selectors["preflight"] = True
     request = parse_request(json.dumps({"sha": environment["GITHUB_SHA"], **selectors,
         "run_id": int(environment["GITHUB_RUN_ID"]), "attempt": int(environment["GITHUB_RUN_ATTEMPT"]),
         "token": environment["GITHUB_TOKEN"]}).encode())
@@ -26,7 +31,11 @@ def verify_receipt(raw, environment):
     """An SSH success without a complete bound receipt must fail the workflow."""
     require(isinstance(raw, str) and len(raw.encode('utf-8')) <= 131072)
     compatibility = bool(environment.get('B1_COMPATIBILITY'))
-    marker = 'b1_facial_compatibility_receipt=' if compatibility else 'b1_publication_receipt='
+    mode = environment.get('B1_PREFLIGHT_ONLY', 'false')
+    require(mode in {'true', 'false'} and (not compatibility or mode == 'false'))
+    preflight = mode == 'true'
+    marker = ('b1_facial_compatibility_receipt=' if compatibility else
+              'b1_publication_preflight_receipt=' if preflight else 'b1_publication_receipt=')
     lines = [line for line in raw.splitlines() if line.strip()]
     require(len(lines) == 1 and lines[0].startswith(marker))
 
@@ -58,8 +67,12 @@ def verify_receipt(raw, environment):
                     and type(proof.get('tables')) is int and proof['tables'] > 0)
     else:
         require(re.fullmatch(r'[a-f0-9]{64}', environment['B1_PROGRAM'])
-                and value.get('phase') == 'published_verified' and value.get('sha') == sha
+                and value.get('phase') == ('preflight_verified' if preflight else 'published_verified') and value.get('sha') == sha
                 and value.get('fingerprint') == environment['B1_PROGRAM'])
+        if preflight:
+            require(value.get('read_only') is True and value.get('provenance') == {
+                'sha': sha, 'run_id': int(environment['GITHUB_RUN_ID']), 'attempt': 1}
+                and type(value['provenance']['run_id']) is int and type(value['provenance']['attempt']) is int)
     return value
 
 
