@@ -219,3 +219,7 @@ Evidência7.2: API e worker geral comprovados; quatro consumidores recusados por
 - [x] 33.1 Reproduzir FastAPI0.165.1/API1.46.0 falhando por get_logger e comprovar HTTP200 com API1.44.0.
 - [x] 33.2 Fixar combinação e validar HTTP por socket local, pip check e gates aplicáveis antes do push.
 - [ ] 33.3 Integrar por CI e revalidar imagem candidata antes da próxima publicação.
+
+## 34. Proveniência histórica e pins HTTP
+- [x] 34.1 Reproduzir recusa do blob requirements e reconhecer somente delta HTTP aprovado na continuidade expandida, mantendo caminho inicial estrito.
+- [ ] 34.2 Validar recusas para dependências/ferramentas alteradas, revisão e CI; preparar novo pacote sem repetir programa recusado.

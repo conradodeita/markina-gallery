@@ -53,6 +53,24 @@ def git(*args):
     return result.stdout
 
 
+
+def same_historical_tools(source, target, *, http_pins=False):
+    for path in TOOLS:
+        if git("rev-parse", source + ":" + path) == git("rev-parse", target + ":" + path):
+            continue
+        if path != "backend/requirements.txt" or not http_pins:
+            return False
+        before = git("cat-file", "blob", source + ":" + path)
+        after = git("cat-file", "blob", target + ":" + path)
+        first = b"fastapi>=0.115\n"
+        approved = (b"fastapi==0.165.1\n"
+                    b"# Compatibilidade HTTP comprovada; API1.46 altera assinatura de get_logger.\n"
+                    b"opentelemetry-api==1.44.0\n")
+        if not before.startswith(first) or after != approved + before[len(first):]:
+            return False
+    return True
+
+
 def hex_value(value, size=64):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{" + str(size) + "}", value) is not None
 
@@ -220,8 +238,7 @@ class GitHubApproval:
         require(prior != sha)
         git("merge-base", "--is-ancestor", prior, sha)
         require(git("rev-parse", prior + ":backend/migrations") == git("rev-parse", sha + ":backend/migrations"))
-        for path in TOOLS:
-            require(git("rev-parse", prior + ":" + path) == git("rev-parse", sha + ":" + path))
+        require(same_historical_tools(prior, sha, http_pins=True))
         run = self.get(f"/actions/runs/{run_id}")
         require(run.get("head_sha") == prior and run.get("head_branch") == "main"
                 and run.get("head_repository", {}).get("full_name") == REPOSITORY
@@ -230,6 +247,7 @@ class GitHubApproval:
                 and run.get("conclusion") == "failure"
                 and run.get("display_title") == "B1 apply " + prior + " " + source["candidate"] + " " + source["program"])
         self._review(run_id, "production")
+        self._authenticated_expansion_sha = sha
         return True
 
     def authenticate(self, kind, evidence, sha):
@@ -262,8 +280,8 @@ class GitHubApproval:
                                                     support_sha=source, cleanup=False, result_code=0)
             require(receipt["status"] == "validated" and receipt["cleanup"] == "verified"
                     and receipt["schema_head"] == evidence["schema_head"] == "20261113_0126")
-            for path in TOOLS:
-                require(git("rev-parse", source + ":" + path) == git("rev-parse", sha + ":" + path))
+            require(same_historical_tools(source, sha,
+                http_pins=getattr(self, "_authenticated_expansion_sha", None) == sha))
         else:
             require(source == sha and evidence["schema_head"] == "20261201_0133"
                     and evidence["cleanup"] == "verified")

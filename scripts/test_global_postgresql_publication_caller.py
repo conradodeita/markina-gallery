@@ -430,9 +430,11 @@ def test_expansion_authenticates_failed_apply_and_preserves_migration_tree(appro
     monkeypatch.setattr(caller, "git", git)
     if fault is None:
         assert setup.auth.authenticate("expansion", source, SHA) is True
+        assert setup.auth._authenticated_expansion_sha == SHA
     else:
         with pytest.raises(caller.CallerError):
             setup.auth.authenticate("expansion", source, SHA)
+        assert not hasattr(setup.auth, "_authenticated_expansion_sha")
 
 
 def test_expanded_program_authorization_excludes_apply_schema(approved):
@@ -463,3 +465,23 @@ def test_refusal_diagnostic_reaches_inner_drain_failure_without_exception_text()
     chain = caller.refusal_diagnostic(nested)["chain"]
     assert len(chain) == 9 and chain[-1]["type"] == "ObservationError"
     assert TOKEN not in json.dumps(chain)
+
+
+@pytest.mark.parametrize("fault", [None, "normal", "other_pin", "other_dependency", "dockerfile", "lock", "backup", "smoke"])
+def test_historical_tools_allow_only_exact_http_delta(monkeypatch, fault):
+    before = b"fastapi>=0.115\nuvicorn[standard]>=0.30\n"
+    after = (b"fastapi==0.165.1\n"
+             b"# Compatibilidade HTTP comprovada; API1.46 altera assinatura de get_logger.\n"
+             b"opentelemetry-api==1.44.0\nuvicorn[standard]>=0.30\n")
+    if fault == "other_pin": after = after.replace(b"1.44.0", b"1.46.0")
+    if fault == "other_dependency": after += b"redis==1.0\n"
+    changed = {"dockerfile":"backend/Dockerfile", "lock":"backend/backup-tools.lock",
+               "backup":"backend/app/global_postgresql_backup.py", "smoke":"scripts/smoke_backup_worker_tools.sh"}.get(fault)
+    def git(*args):
+        revision = args[-1]; target = revision.startswith("new:"); path = revision.split(":", 1)[1]
+        if args[0] == "rev-parse":
+            return b"new" if target and path in {"backend/requirements.txt", changed} else b"old"
+        assert args[:2] == ("cat-file", "blob") and path == "backend/requirements.txt"
+        return after if target else before
+    monkeypatch.setattr(caller, "git", git)
+    assert caller.same_historical_tools("old", "new", http_pins=fault != "normal") is (fault is None)
