@@ -513,8 +513,12 @@ class PublicationExecutor:
         require(self._maintenance.phase == "maintenance_verified")
         target, _ = self._publication_inventory()
         require(_binding(target) == journal["binding"])
+        services = journal.get("services", {})
+        api_record = services.get("api") if isinstance(services, dict) else None
+        api_healthy = isinstance(api_record, dict) and api_record.get("phase") == "healthy"
         self._maintenance._verify(target, files["candidate.compose.json"],
-            {**self._maintenance._plan["files"], ROOT_TARGET: self._maintenance._plan["models"]["candidate_sha256"]})
+            {**self._maintenance._plan["files"], ROOT_TARGET: self._maintenance._plan["models"]["candidate_sha256"]},
+            check_syntax=api_healthy)
         self._maintenance._http(True)
 
     def _wait_healthy(self, role, cid, *, timeout_seconds):
