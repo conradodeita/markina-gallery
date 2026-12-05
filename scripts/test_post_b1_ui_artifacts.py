@@ -48,7 +48,8 @@ def test_create_verify_review_share_exact_git_blobs_and_cannot_overwrite(reposit
     assert capsys.readouterr().out.strip() == expected
     assert artifacts.main(arguments("review", path, target)) == 0
     review = capsys.readouterr().out
-    assert expected in review and "manifesto pós-B1 verificado" in review and "application.txt" in review
+    assert [line for line in review.splitlines() if line.startswith("release_manifest_sha256=")] == [expected]
+    assert "manifesto pós-B1 verificado" in review and "application.txt" in review
     with pytest.raises(FileExistsError): artifacts.main(arguments("create", path, target))
 
 

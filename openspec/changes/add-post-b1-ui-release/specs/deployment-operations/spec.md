@@ -4,6 +4,8 @@
 
 O release pós-B1 SHALL exigir candidato revisado em main, CI aprovado do mesmo SHA, artefatos verificáveis e inventário protegido. A preparação SHALL permanecer sem efeitos de publicação. CI de pull request ou fixture visual MUST NOT substituir evidência operacional.
 
+A saída de revisão do manifesto SHALL emitir uma única linha `release_manifest_sha256` com o digest validado, além da tabela de paths e blobs. Saída ausente, duplicada ou divergente MUST bloquear o resumo de revisão.
+
 #### Scenario: Candidata muda após CI
 - **WHEN** o SHA da candidata difere do SHA aprovado
 - **THEN** a publicação é recusada antes de acessar o caminho mutável e exige CI correspondente
