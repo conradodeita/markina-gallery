@@ -13,6 +13,14 @@ import { OverviewShell } from "./overview-shell";
 afterEach(cleanup);
 
 describe("shell administrativo por contexto", () => {
+  it("identifica o contexto técnico sem oferecer ações do fotógrafo", () => {
+    render(<OverviewShell context="monitor"><h1>Monitor do sistema</h1></OverviewShell>);
+    expect(screen.getByText("Monitor técnico")).toBeTruthy();
+    expect(screen.getByText("Operador técnico")).toBeTruthy();
+    expect(screen.queryByText("Central do fotógrafo")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Nova galeria/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Aparência" })).toBeNull();
+  });
   it("identifica o proprietário e oferece busca e créditos no cabeçalho", () => {
     render(<OverviewShell context="owner"><h1>Plataforma</h1></OverviewShell>);
     expect(screen.getByText("Central do proprietário")).toBeTruthy();

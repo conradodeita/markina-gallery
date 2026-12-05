@@ -2,6 +2,18 @@
 
 ## ADDED Requirements
 
+### Requirement: Legados somente quando pertencem ao histórico da conta
+
+A UI do fotógrafo SHALL ocultar opções e avisos de legado sem registros correspondentes da própria conta. O filtro InfinitePay histórico SHALL depender de evidência autoritativa tenant-scoped, independente dos filtros e da página corrente, e permanecer somente leitura. Histórico de outro tenant ou papel de proprietário MUST NOT liberar a opção.
+
+#### Scenario: Nova conta sem legado
+- **WHEN** a conta não tem pedido visível com pagamento legado
+- **THEN** a opção InfinitePay histórico não aparece, mesmo que outra conta tenha esses registros
+
+#### Scenario: Histórico próprio fora do filtro corrente
+- **WHEN** a conta possui pedido legado visível, mas a pesquisa ou paginação atual não o inclui
+- **THEN** o filtro histórico continua disponível para consultar esse histórico autorizado
+
 ### Requirement: Apresentação responsiva da Visão Geral do fotógrafo
 
 A Visão Geral SHALL reunir navegação, busca de galerias e ações de sessão no mesmo enquadramento visual que os indicadores, galerias e ações reais da conta. No desktop, a navegação SHALL ficar na barra lateral da Visão Geral. No celular, a navegação SHALL ser recolhível e as seções empilhadas. A carteira SHALL distinguir carregamento, saldo disponível, ausência de movimentações e erro. A tela MUST preservar navegação por teclado, foco visível e preferência de movimento reduzido.

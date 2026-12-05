@@ -14369,6 +14369,11 @@ def _payment_dashboard_data(
     cursor=None, limit=20, export_all=False, include_selections=True, payment_provider=None,
     payment_method=None,
 ) -> dict[str, object]:
+    legacy_provider_history = bool(db.scalar(select(select(SaleOrder.id).where(
+        SaleOrder.tenant_id == tenant_id,
+        SaleOrder.provider_payment_id.is_not(None),
+        visible_sale_order_condition(tenant_id=tenant_id),
+    ).exists())))
     if payment_provider or payment_method:
         include_selections = False
     if created_from and created_to and created_from > created_to:
@@ -14893,6 +14898,7 @@ def _payment_dashboard_data(
             "financial_statuses": dict(financial_counts),
         },
         "facets": {
+            "legacy_provider_history": legacy_provider_history,
             "parent_galleries": [
                 {"id": gallery_id, "name": name, "count": count}
                 for (gallery_id, name), count in sorted(

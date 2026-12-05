@@ -12,8 +12,9 @@ export function AppearanceToolbar({ children }: { children: ReactNode }) {
   const previousPathname = useRef<string | null>(null);
   const ownerArea = pathname === "/admin/platform" || pathname.startsWith("/admin/platform/")
     || pathname === "/admin/credits" || pathname.startsWith("/admin/credits/");
-  const integrated = usesPhotographerShell(pathname) || ownerArea;
-  const photographerAdmin = (pathname === "/admin" || pathname.startsWith("/admin/")) && !ownerArea;
+  const monitorArea = pathname === "/admin/system-monitor";
+  const integrated = usesPhotographerShell(pathname) || ownerArea || monitorArea;
+  const photographerAdmin = (pathname === "/admin" || pathname.startsWith("/admin/")) && !ownerArea && !monitorArea;
   useEffect(() => {
     const controller = new AbortController();
     const previousPath = previousPathname.current;

@@ -10,6 +10,20 @@ Reconstruir a composição da rota `/admin` e manter seus fluxos autenticados. R
 
 ## Decisions
 
+### Monitor técnico — ajuste solicitado em 04/12/2026
+
+O Monitor estava fora da lista de shells migrados e um teste preservava o admin-frame legado. O proprietário pediu alinhamento ao conferir a candidata integrada. A rota usa OverviewShell com contexto monitor: navegação responsiva, identificação de operador técnico e cabeçalho próprio, sem Nova galeria ou edição de paleta nesse contexto. A toolbar global reconhece o shell integrado para evitar controles duplicados. Permanecem as capabilities técnicas, o gate da instalação, consultas/intervalos e exportações. Título e cartões usam os componentes/tokens aprovados, sem transformar dado ausente em zero.
+
+A fixture de acesso foi corrigida separadamente, mas não comprova migração visual. O Browser está indisponível; registrar contratos/SSR e aguardar conferência humana sem declarar aceite visual.
+
+### Decisões anteriores preservadas
+
+### Legado por conta — revisão de 04/12/2026
+
+O filtro InfinitePay era estático e aparecia mesmo em contas sem registros. Acrescentar em facets da consulta financeira existente um booleano tenant-scoped de histórico legado consultável, independente de filtro/data/página corrente; a opção só monta quando esse campo é true. Usar existência de pedido visível da própria conta com referência ao pagamento legado, sem coletar identidades, consultar provedor externo, alterar valores ou adicionar endpoints. Não inferir a disponibilidade pelos itens da página, pelo papel PlatformOwner ou pelo histórico de outra conta. O detalhe legado já depende do registro retornado e permanece somente leitura; o aviso de consumo antigo no ledger já depende de movimentos presentes. Concessões/consumos de abertura do proprietário não se aplicam a novos Tenants e continuam fora desta implementação.
+
+### Decisões anteriores preservadas — continuação
+
 - Encapsular a composição em um módulo CSS, com Plus Jakarta Sans e subconjunto de Material Symbols distribuídos localmente e acompanhados das licenças OFL e Apache 2.0. A estrutura reutiliza a navegação administrativa, a sessão e as variantes de aparência. O filtro do cabeçalho leva à busca existente em Galerias; a Visão Geral não introduz índice global.
 - Priorizar a sequência hero, indicadores, prática de publicação, galerias, seleções e carteira. Preservar as cinco métricas já oferecidas pela aplicação e manter a carteira após a operação recente.
 - Preservar os destinos reais dos links, as permissões de console e monitor, as notificações da sessão e a saída. O tema completo continua disponível junto ao perfil. O instalador mantém uma única instância global, apresentada como ação flutuante quando disponível nas rotas com a navegação Dourado Claro.

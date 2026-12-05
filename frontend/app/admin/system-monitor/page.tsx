@@ -9,17 +9,18 @@ import { MonitorHint } from "./monitor-hint";
 import { monitorFetch } from "./request";
 import { bytes, date, incidentLabel, numeric, operations, states, type Incidents, type Report } from "./types";
 import { Trend } from "./trend-chart";
+import { MetricCard, PageHeading } from "../../ui-kit";
 import styles from "./monitor.module.css";
 
 const jobStates: Record<string, string> = { queued: "Na fila", processing: "Em processamento", failed: "Falhou", completed: "Concluído", ready: "Pronto", cancelled: "Cancelado", open: "Aberto", closed: "Fechado" };
 
 function Metric({ title, value, detail }: { title: string; value: string; detail?: string }) {
-  return <div className={styles.metric}><span>{title}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</div>;
+  return <MetricCard label={title} value={value} detail={detail ?? ""} />;
 }
 
 export default function SystemMonitorPage() {
   const { permissions, loading, revoke, revision } = useMonitorPermissions();
-  if (!permissions || !Object.values(permissions).some(Boolean)) return <div className={styles.monitor}><h1>Monitor do sistema</h1><p role="status">{loading ? "Verificando permissões…" : "Sem permissão para o monitor, ou autorização temporariamente indisponível."}</p></div>;
+  if (!permissions || !Object.values(permissions).some(Boolean)) return <div className={styles.monitor}><PageHeading eyebrow="Administração técnica" title="Monitor do sistema" /><p role="status">{loading ? "Verificando permissões…" : "Sem permissão para o monitor, ou autorização temporariamente indisponível."}</p></div>;
   return <MonitorContent key={revision} permissions={permissions} revoke={revoke} revision={revision} />;
 }
 
@@ -96,7 +97,7 @@ function MonitorContent({ permissions, revoke, revision }: { permissions: Permis
   const allowed = permissions && Object.values(permissions).some(Boolean);
 
   return <div className={styles.monitor}>
-    <header><p className="eyebrow">Administração da plataforma</p><h1>Monitor do sistema</h1><p>Atividade, desempenho e evidências operacionais. A capacidade máxima depende de testes autorizados.</p></header>
+    <PageHeading eyebrow="Administração técnica" title="Monitor do sistema" detail="Atividade, desempenho e evidências operacionais. A capacidade máxima depende de testes autorizados." />
     {loading && <p role="status">Verificando permissões…</p>}
     {!loading && !allowed && <p role="status">Sem permissão para o monitor, ou autorização temporariamente indisponível.</p>}
     {allowed && <>

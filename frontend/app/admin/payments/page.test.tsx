@@ -83,6 +83,15 @@ const emptyDashboard = {
 };
 
 describe("controle operacional de pagamentos", () => {
+  it.each([false, true])("exibe InfinitePay apenas com histórico próprio confirmado (%s)", async (hasHistory) => {
+    const data = { ...emptyDashboard, facets: { ...emptyDashboard.facets, legacy_provider_history: hasHistory } };
+    vi.stubGlobal("fetch", vi.fn((path: string) => Promise.resolve(new Response(JSON.stringify(
+      path === "/api/admin/gallery-reopening-requests" ? { requests: [] } : data,
+    ), { status: 200 }))));
+    render(<AdminPaymentsPage />);
+    await screen.findByText("Nenhuma pendência prioritária");
+    expect(Boolean(screen.queryByText("InfinitePay (histórico)", { selector: "option" }))).toBe(hasHistory);
+  });
   it("abre uma seleção pelo link do painel sem impor filtro financeiro e move o foco até o carrinho", async () => {
     window.history.replaceState(null, "", "/admin/payments?client_id=client-cart&parent_gallery_id=gallery-public-1#open-selection-gallery-cart-client-cart");
     const fetchMock = vi.fn((path: string) => Promise.resolve(new Response(JSON.stringify(

@@ -96,6 +96,7 @@ type Dashboard = {
     financial_statuses: Record<string, number>;
   };
   facets: {
+    legacy_provider_history?: boolean;
     parent_galleries: Array<{ id: string; name: string; count: number }>;
     financial_statuses: Record<string, number>;
     delivery_statuses: Record<string, number>;
@@ -478,7 +479,7 @@ function PaymentsDashboard() {
               <option value="mercadopago:pix">Mercado Pago — PIX</option>
               <option value="mercadopago:credit_card">Mercado Pago — cartão de crédito</option>
             </optgroup>
-            <optgroup label="Histórico"><option value="infinitepay">InfinitePay (histórico)</option></optgroup>
+            {dashboard.facets.legacy_provider_history === true && <optgroup label="Histórico"><option value="infinitepay">InfinitePay (histórico)</option></optgroup>}
           </select></label>
           <label>De<input type="date" name="created_from" value={draftFilters.created_from?.slice(0, 10) ?? ""} onChange={(event) => setDraftFilters({ ...draftFilters, created_from: event.target.value })} /></label>
           <label>Até<input type="date" name="created_to" value={draftFilters.created_to?.slice(0, 10) ?? ""} onChange={(event) => setDraftFilters({ ...draftFilters, created_to: event.target.value })} /></label>

@@ -242,6 +242,18 @@
 
 ## Evidência de integração da CI — 28/11/2026
 
+## 29. Monitor no enquadramento Stitch — revisão de 04/12/2026
+
+- [x] 29.1 Migrar shell e apresentação do Monitor para contexto técnico Stitch, preservando permissões e contratos; proteger contexto, toolbar única e gates com regressões dirigidas. Duas regressões de shell falharam antes; após implementação, 43 testes em quatro módulos e ESLint passaram. Build/TypeScript no D: aprovados; nenhum contrato de coleta/autorização foi alterado.
+- [ ] 29.2 Validar testes afetados, lint/typecheck/build e OpenSpec, atualizar a prévia e registrar limites; obter conferência humana antes de marcar aceite visual e repetir CI do SHA alterado após consolidar os ajustes. Validações locais passaram; prévia atualizada e conferência automatizada desktop/390 px realizada; aceite humano/CI do novo SHA pendentes. CI #1687 não cobre esse delta.
+
+## 30. Legados aplicáveis ao Tenant
+
+- [x] 30.1 Fornecer evidência de histórico InfinitePay da própria conta, independente de filtros/página, e ocultar a opção quando ausente; validar conta nova, histórico de outro tenant e histórico próprio fora da pesquisa com testes backend/UI. Duas regressões backend e uma UI falharam antes; após correção passaram oito testes backend financeiros e 53 frontend em quatro módulos. Flag booleana em facets é derivada de existência tenant-scoped e não modifica cobrança/histórico. Ruff/ESLint passaram após ajuste de formatação do import do teste.
+- [ ] 30.2 Executar qualidade/integração dos consumidores financeiros afetados, atualizar a prévia e registrar limites; consolidar com os ajustes visuais para CI do novo SHA e conferência humana. Testes dirigidos, build/TypeScript e lint passaram no D:; conferência humana e CI do novo SHA permanecem pendentes. A CI #1687 não cobre este delta.
+
+## Evidência histórica da integração
+
 - A execução [46146800262](https://github.com/conradodeita/markina-gallery/actions/runs/46146800262) terminou com `success` para o SHA `b15ade15b7eeb2c09914379c230ef9ac6d87fa7a` da PR #458. No [job frontend](https://github.com/conradodeita/markina-gallery/actions/runs/46146800262/job/140984545434), instalação reproduzível, ESLint, Vitest e build terminaram com sucesso. Os jobs OpenSpec, Gitleaks e imagens AMD64/ARM64 também passaram; não foi iniciada outra execução de CI.
 - Esse resultado fecha o gate de build ainda indicado nos checkpoints anteriores. A task 1.2 está concluída no escopo da change, combinando os testes locais e as verificações responsivas/autenticadas já registrados com a CI do código final. O roteiro de demonstração permanece acima. A CI não comprova envio real de mensagens, pagamento, recuperação operacional ou operação com dados de clientes.
 - Esta reconciliação altera somente este registro de tarefas. O diff preexistente de `frontend/next-env.d.ts` foi preservado. Revisão humana da PR, integração, publicação e sincronização/arquivamento permanecem etapas separadas; não foram executadas nem autorizadas por este resultado.

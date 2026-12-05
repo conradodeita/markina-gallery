@@ -12,14 +12,15 @@ import { OverviewIcon } from "./overview-icon";
 import styles from "./overview.module.css";
 import { TenantAddressNotice } from "./tenant-address-notice";
 
-type ShellContext = "photographer" | "owner" | "credits";
+type ShellContext = "photographer" | "owner" | "credits" | "monitor";
 
 export function OverviewShell({ children, context = "photographer" }: { children: ReactNode; context?: ShellContext }) {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const owner = context === "owner";
+  const monitor = context === "monitor";
   const photographer = context === "photographer";
-  const subtitle = owner ? "Central do proprietário" : photographer ? "Central do fotógrafo" : "Área administrativa";
-  const accountLabel = owner ? "Proprietário" : photographer ? "Fotógrafo" : "Conta autenticada";
+  const subtitle = monitor ? "Monitor técnico" : owner ? "Central do proprietário" : photographer ? "Central do fotógrafo" : "Área administrativa";
+  const accountLabel = monitor ? "Operador técnico" : owner ? "Proprietário" : photographer ? "Fotógrafo" : "Conta autenticada";
 
   return (
     <div className={styles.shell}>
@@ -48,7 +49,8 @@ export function OverviewShell({ children, context = "photographer" }: { children
             <OverviewIcon name="search" />Consultar fotógrafos
           </Link> : photographer ? <Link className={styles.searchLink} href="/admin/galleries#gallery-search">
             <OverviewIcon name="search" />Buscar galerias, eventos e clientes
-          </Link> : <span className={styles.searchLink}><OverviewIcon name="account_balance_wallet" />Créditos e carteiras</span>}
+          </Link> : monitor ? <span className={styles.searchLink}><OverviewIcon name="monitoring" />Monitor do sistema</span>
+            : <span className={styles.searchLink}><OverviewIcon name="account_balance_wallet" />Créditos e carteiras</span>}
           <div className={styles.topbarActions}>
             <ThemeControl quickIcons={{ light: <OverviewIcon name="light_mode" />, dark: <OverviewIcon name="dark_mode" /> }} />
             {owner ? <MarkinaLink href="/admin/credits" className={styles.headerCreate}>

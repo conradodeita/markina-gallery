@@ -10,6 +10,16 @@ vi.mock("next/navigation", () => ({ usePathname: vi.fn() }));
 vi.mock("./admin-session-toolbar", () => ({ AdminSessionToolbar: () => null }));
 
 let dark = false;
+
+it("não duplica controles globais no shell técnico do Monitor", () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ appearance_palette: "neutral" }), { status: 200 })));
+  vi.mocked(usePathname).mockReturnValue("/admin/system-monitor");
+  render(<AppearanceToolbar><button>Instalar</button></AppearanceToolbar>);
+  expect(screen.getByRole("button", { name: "Instalar" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Claro" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Escuro" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Aparência" })).toBeNull();
+});
 let listeners: Set<() => void>;
 
 beforeEach(() => {

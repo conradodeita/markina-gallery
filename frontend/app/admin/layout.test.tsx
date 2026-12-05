@@ -29,10 +29,10 @@ describe("shell administrativo Stitch", () => {
     expect(screen.getByText("Área protegida")).toBeTruthy();
   });
 
-  it("preserva o shell técnico independente do monitor", () => {
+  it("integra o monitor ao shell Stitch preservando contexto técnico", () => {
     route.pathname = "/admin/system-monitor";
     render(<AdminLayout><p>Monitor</p></AdminLayout>);
-    expect(screen.queryByTestId("stitch-shell")).toBeNull();
+    expect(screen.getByTestId("stitch-shell").getAttribute("data-context")).toBe("monitor");
     expect(screen.getByText("Monitor")).toBeTruthy();
   });
 });

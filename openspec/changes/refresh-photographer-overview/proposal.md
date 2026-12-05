@@ -38,11 +38,16 @@ A direção Dourado Claro aprovada no Stitch reúne navegação, ações e indic
 
 ## Capabilities
 
+O recorte de revisão de 04/12/2026 também integra o Monitor à navegação e hierarquia Stitch, com contexto técnico próprio, preservando capabilities, fontes, consultas e exportações.
+
+O proprietário também definiu que futuros Tenants não devem ver referências a legados que nunca usaram. O filtro InfinitePay histórico passa a depender de evidência autoritativa do histórico da própria conta, preservando sua consulta somente leitura quando aplicável.
+
 ### Modified Capabilities
 
 - `gallery-sales/operational-gallery-interface`: navegação e apresentação responsiva da Visão Geral, catálogos e consulta financeira do fotógrafo.
 - `gallery-sales/original-gallery-experience`: apresentação responsiva da biblioteca autenticada da cliente.
 - `auth`: apresentação acessível da entrada, da confirmação de acesso e das ações de conta.
+- `deployment-operations/system-monitor`: apresentação Stitch do Monitor sem alterar autorização ou coleta.
 
 ## Impact
 
