@@ -257,3 +257,13 @@
 - A execução [46146800262](https://github.com/conradodeita/markina-gallery/actions/runs/46146800262) terminou com `success` para o SHA `b15ade15b7eeb2c09914379c230ef9ac6d87fa7a` da PR #458. No [job frontend](https://github.com/conradodeita/markina-gallery/actions/runs/46146800262/job/140984545434), instalação reproduzível, ESLint, Vitest e build terminaram com sucesso. Os jobs OpenSpec, Gitleaks e imagens AMD64/ARM64 também passaram; não foi iniciada outra execução de CI.
 - Esse resultado fecha o gate de build ainda indicado nos checkpoints anteriores. A task 1.2 está concluída no escopo da change, combinando os testes locais e as verificações responsivas/autenticadas já registrados com a CI do código final. O roteiro de demonstração permanece acima. A CI não comprova envio real de mensagens, pagamento, recuperação operacional ou operação com dados de clientes.
 - Esta reconciliação altera somente este registro de tarefas. O diff preexistente de `frontend/next-env.d.ts` foi preservado. Revisão humana da PR, integração, publicação e sincronização/arquivamento permanecem etapas separadas; não foram executadas nem autorizadas por este resultado.
+
+
+## 31. Retirada da conferência avulsa — decisão do proprietário em 05/12/2026
+
+A seção 23 registra a implementação histórica, substituída por esta decisão.
+
+- [x] 31.1 Retirar tela, CSS exclusivo, navegação e registro de shell; preservar APIs/visualizador/prévias das galerias.
+- [x] 31.2 Validar navegação, contratos dos consumidores, lint/typecheck/build e OpenSpec; atualizar prévia e allowlist da candidata. Não publicar nem executar operação de dados.
+
+Evidência 05/12: 16 testes em quatro módulos (navegação, layout, shell e PWA), ESLint dirigido e build/TypeScript aprovados na cópia isolada do D:. A rota removida retornou HTTP 404 no Next local; busca encontrou o nome apenas na expectativa negativa do teste. Nenhum endpoint de mídia/visualizador compartilhado foi alterado. A allowlist existente já contém os paths afetados e admite a remoção por status D; preservadas as três alterações locais de fechamento B1. CI e aceite da candidata continuam gates próprios.

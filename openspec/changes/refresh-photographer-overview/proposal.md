@@ -29,7 +29,7 @@ A direção Dourado Claro aprovada no Stitch reúne navegação, ações e indic
 - Aplicar a tela Suas galerias à biblioteca autenticada da cliente, mantendo os estados e as ações autorizados.
 - Adaptar a Galeria da cliente ao Stitch, com destaque para a coleção, os prazos e a seleção real.
 - Adaptar Minhas compras, mantendo os pedidos, comprovantes de estado e as entregas autorizadas.
-- Adaptar Conferência de prévias, com consulta por identificador e apresentação da mídia administrativa.
+- Retirar a tela avulsa Conferência de prévias e a navegação por UUID, conforme decisão do proprietário em 05/12/2026; preservar prévias nos fluxos de galeria.
 - Adaptar a ampliação de foto da cliente à tela de visualização, preservando as funções e proteções da galeria.
 - Adaptar a revisão do carrinho, os meios de pagamento disponíveis e o recibo de comunicação do PIX ao Stitch.
 - Adaptar a entrada e a confirmação por WhatsApp ao Stitch, mantendo o fluxo autorizado de autenticação.

@@ -33,11 +33,9 @@ describe("navegação administrativa", () => {
     expect(screen.getByRole("link", { name: "Créditos" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("indica a Conferência de prévias como rota ativa", () => {
-    mockPathname.mockReturnValue("/admin/previews");
+  it("omite a conferência avulsa por identificador", () => {
+    mockPathname.mockReturnValue("/admin");
     render(<AdminNavigation />);
-    const preview = screen.getByRole("link", { name: "Conferência de prévias" });
-    expect(preview.getAttribute("href")).toBe("/admin/previews");
-    expect(preview.getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("link", { name: "Conferência de prévias" })).toBeNull();
   });
 });

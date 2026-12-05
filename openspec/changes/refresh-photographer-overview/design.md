@@ -163,10 +163,9 @@ O filtro InfinitePay era estático e aparecia mesmo em contas sem registros. Acr
 - `GET /api/library/purchases` fornece pedidos individuais, grupos PIX, Mercado Pago, registros legados InfinitePay e movimentos removidos. A interface preserva esses grupos, seus estados existentes, links por âncora e a sequência da resposta. As etapas financeiras seguem em seus próprios destinos.
 - Fotos ficam reunidas no pedido correspondente. As prévias mantêm proteção e a abertura do álbum usa a URL autorizada já validada. A demonstração de download ZIP e os filtros de pedido do Stitch ficam fora deste recorte, pois disponibilidade de prévia, entrega externa e confirmação de pagamento têm contratos distintos.
 
-### Conferência de prévias
+### Retirada da conferência avulsa — 05/12/2026
 
-- Referência Stitch `921325db234946b2b4fd536cac35a2a0`: item de navegação do fotógrafo, consulta curta por identificador, enquadramento da imagem e estados de carregamento e indisponibilidade.
-- A página usa `GET /api/admin` para confirmar o acesso e solicita somente `GET /api/admin/photo-assets/{photo_id}/preview` para a mídia. O endpoint entrega o derivado autorizado sem marca-d'água, com a resolução de conferência. O simulador e os metadados da amostra não têm dados nesse contrato.
+A decisão do proprietário substitui a adaptação anterior dessa tela. Remover `/admin/previews`, CSS exclusivo e entrada da navegação/shell. Acesso direto passa ao 404 padrão de rota inexistente. Não alterar endpoints administrativos de mídia, visualizador compartilhado, geração de derivados nem prévias das galerias.
 
 ### Visualização da foto
 

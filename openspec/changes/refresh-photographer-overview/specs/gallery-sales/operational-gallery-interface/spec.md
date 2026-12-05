@@ -202,14 +202,14 @@ A prévia SHALL usar a apresentação compartilhada e indicar o modo fotógrafo.
 - **WHEN** os dados autorizados carregam ou uma seção está indisponível
 - **THEN** a interface apresenta as prévias e estados correspondentes, preservando as proteções e os caminhos de retorno
 
-### Requirement: Conferência responsiva de prévia por identificador
+### Requirement: Navegação sem conferência avulsa por identificador
 
-A Conferência de prévias SHALL apresentar o formulário e o derivado administrativo autorizado sem expor acesso ao original.
+O painel SHALL omitir a tela avulsa de Conferência de prévias e seu item de navegação. A rota `/admin/previews` SHALL deixar de existir. As prévias protegidas usadas nas galerias e demais fluxos MUST permanecer disponíveis conforme seus contratos de autorização.
 
-#### Scenario: Fotógrafo consulta uma foto
-
-- **WHEN** o fotógrafo autenticado informa o identificador e solicita a prévia
-- **THEN** a tela mostra carregamento, prévia disponível ou indisponibilidade conforme a resposta do endpoint protegido
+#### Scenario: Fotógrafo navega no painel
+- **WHEN** abre a navegação administrativa
+- **THEN** não encontra Conferência de prévias nem consulta avulsa por UUID
+- **AND** pode continuar visualizando as imagens nos fluxos de galeria existentes
 
 ### Requirement: Apresentação da conferência manual de PIX
 
