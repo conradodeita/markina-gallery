@@ -1,6 +1,20 @@
 # Validação local — candidata pós-B1
 
-## Estado e limites
+## Retomada da publicação — 05/12/2026
+
+O proprietário solicitou continuar com o deploy após a conferência da candidata e das páginas do cliente. Esse pedido permite avançar a preparação; o GO operacional continua dependente de inventário, provas e fingerprint concretos conforme o plano. Nenhuma instalação, parada, migration ou publicação foi realizada nesta retomada.
+
+A conferência cliente de `9a31ee3d` executou 47 verificações de viewport em Chromium (320×568, 390×844, 844×390, 768×1024, 1366×900), temas claro/escuro e OTP, além de 168 testes em nove módulos. Dados e autenticação são fixtures; aparelho físico, Safari, teclado virtual, push e pagamento reais não foram provados. Fontes do produto permaneceram inalteradas. Relatório regenerável externo: `C:/codex-data/temp/pyp-backup-ui-preview-20261204/client-device-review-20261205.md`.
+
+CI #1690 (`47498012278`, SHA `9a31ee3d`) terminou failure. Frontend, OpenSpec, escopo e Gitleaks passaram. Duas causas independentes foram delimitadas: smoke da imagem migrate chamando o verificador histórico B1 contra head 0134 (AMD64/ARM64, recusa correta), e UP017 nas linhas de backup do executor compartilhado. Backend ficou bloqueado pelo gate de qualidade; homolog/gemma são cascatas, sem prova de nova falha funcional. Correção em curso na task 4.1: selecionar o verificador pós-B1 offline e declarar `--target-version py310` no lint desse grupo de scripts do host. O executor permanece intacto, com timezone.utc compatível; nenhuma regra foi ignorada. A próxima CI SHALL corresponder ao novo SHA; não marcar 4.1 por checks anteriores.
+
+Correção local validada: comando `verified_config()` da candidata executou em container somente leitura, network none, sem criar banco SQLite ou conectar a banco. Usou a imagem de ferramentas já disponível e fontes atuais montadas somente leitura; o build nativo completo AMD64/ARM64 continua gate da nova CI. Passaram **78 contratos POSIX de release/transporte**, **13 contratos de manifesto com Git real** e **29 testes de migration pós-B1/B1**, incluindo a recusa histórica de head 0134. A primeira seleção combinada parou nos testes de manifesto porque o container de ferramentas não tem Git; esses 13 foram executados com Git no host, e os módulos de migration restantes no container isolado. Logs externos `deploy-ci-{profile-smoke,contracts,artifact-contracts,migration-contracts}.log`. Ruff passou com o target py310 explícito, a política do canal comum manteve a recusa e OpenSpec estrito passou. Nenhum binário/helper B1 foi modificado; a correção funcional limita-se ao workflow CI.
+
+Aceite da UI: após receber a candidata e a conferência cliente, o proprietário declarou em 05/12: “Podemos continuar com o deploy”. Isso encerra o gate de avanço da UI conferida para a publicação (task 4.2), preservando as limitações de fixtures e aparelhos físicos descritas acima. O ajuste de CI não muda fontes da UI. Não representa recibo de produção, GO por fingerprint ou prova individual de pagamentos/backup/arquivo frio/carteira. A revisão técnica/CI final permanece na task 4.1.
+
+## Checkpoint inicial — histórico de 04/12
+
+O estado atual está na seção de retomada acima; os resultados abaixo preservam o escopo do checkpoint inicial.
 
 Implementação local sobre `6fbdc4a7` na PR draft #508. O CI #1687 desse SHA foi conferido como success; ele não cobre estes deltas posteriores. A candidata combina Monitor Stitch, filtro legado tenant-scoped e adaptador protegido 0133 → 0134. CI do novo SHA, aceite visual humano, inventário operacional e publicação permanecem pendentes. Nenhum workflow operacional foi despachado; nenhum suporte remoto, segredo, configuração ou banco real foi alterado.
 

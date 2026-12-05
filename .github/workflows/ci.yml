@@ -90,7 +90,8 @@ jobs:
       - name: Lint (ruff)
         run: ruff check backend/app backend/tests
       - name: Lint do adaptador protegido pós-B1
-        run: ruff check scripts/post_b1_ui_*.py scripts/render_post_b1_ui_request.py scripts/test_post_b1_ui_*.py scripts/global_postgresql_publication_executor.py scripts/global_postgresql_publication_program.py scripts/global_postgresql_publication_state.py scripts/global_postgresql_facial_compatibility.py
+        # Esses scripts também executam no Python 3.10 do host de produção.
+        run: ruff check --target-version py310 scripts/post_b1_ui_*.py scripts/render_post_b1_ui_request.py scripts/test_post_b1_ui_*.py scripts/global_postgresql_publication_executor.py scripts/global_postgresql_publication_program.py scripts/global_postgresql_publication_state.py scripts/global_postgresql_facial_compatibility.py
       - name: Lint do inventário APP_ENV
         run: ruff check scripts/app_env_transition_inventory.py scripts/app_env_transition_inventory_report.py scripts/test_app_env_transition_inventory.py scripts/test_production_release_workflow_policy.py scripts/test_prod_release_state.py
       - name: Lint do bundle de release API/web
@@ -420,7 +421,7 @@ jobs:
       - name: Build local da API (sem publicar ou iniciar serviços)
         if: ${{ matrix.arch == 'amd64' && needs.ci-scope.outputs.backend_image == 'true' }}
         run: docker build --tag backend:validation --file backend/Dockerfile backend
-      - name: Build e smoke offline do target de migration B1
+      - name: Build e smoke offline do target de migration pós-B1
         if: ${{ needs.ci-scope.outputs.backend_image == 'true' }}
         shell: bash
         run: |
@@ -430,7 +431,7 @@ jobs:
             --target migrate --file backend/Dockerfile backend
           docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
             --entrypoint python pyp-backup-migrate:validation-${{ matrix.arch }} \
-            -c 'from app.global_postgresql_backup_release_migration import _verified_config; _verified_config()'
+            -c 'from app.post_b1_ui_migration import verified_config; verified_config()'
       - name: Build do target isolado do worker de backup
         if: ${{ needs.ci-scope.outputs.backend_image == 'true' }}
         run: >-

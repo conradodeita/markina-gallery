@@ -22,6 +22,12 @@ O deploy comum fixa 0126 em deploy-prod-app-services.sh e production_app_compose
 6. **Recuperação aditiva.** Antes da migration, falha volta ao runtime inventariado por caminho aprovado. Após 0134, manter expansão e dados; retorno aos binários anteriores somente com compatibilidade demonstrada e autorização. O journal registra as fronteiras e recusa estados desconhecidos. Não downgrade, stamp, restauração automática nem repetição cega de operações.
 7. **Gates de negócio independentes.** A conversão finita já implementada depende de quiescência e autorização próprias; o par histórico +N/−N aceito em conversa ainda exige change e implementação próprias. A publicação não escreve esses lançamentos nem declara concluídos 3.7c, arquivo frio real ou funcionamento automático do backup.
 
+## CI do perfil pós-B1
+
+Na retomada de 05/12, a CI #1690 da candidata `9a31ee3d` confirmou que o smoke genérico da imagem ainda chamava `_verified_config` da B1. A recusa `global_backup_image_revision_mismatch` em AMD64/ARM64 é o comportamento histórico correto quando a imagem tem head 0134. O smoke do target migrate da candidata SHALL chamar `post_b1_ui_migration.verified_config`, como o bundle dedicado já faz, mantendo o teste backend de recusa histórica e sem acessar banco. Não alterar o helper B1 nem seus pins para aprovar a imagem nova.
+
+O lint dos scripts do host também apontou UP017 em duas chamadas `datetime.now(timezone.utc)`. Essas chamadas SHALL preservar compatibilidade com Python 3.10 do host; executar o lint desse grupo com `--target-version py310`, em vez de introduzir `datetime.UTC`, indisponível nesse runtime. As regras continuam ativas com o runtime mínimo correto, sem ignorar UP017 ou adicionar noqa. Nenhum comportamento de tempo, backup ou publicação muda.
+
 ## Risks / Trade-offs
 
 - Helpers compartilhados afetam o canal histórico → regressões devem provar recusa 0126/0133 inalterada e compatibilidade das evidências existentes.

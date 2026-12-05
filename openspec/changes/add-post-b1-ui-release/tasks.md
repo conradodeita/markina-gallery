@@ -20,7 +20,7 @@
 ## 4. Revisão integrada
 
 - [ ] 4.1 Revisar diff e consumidores por duplicação, código morto e regressões na área alterada; executar testes focados, lint, checks de workflow, OpenSpec e CI do SHA combinado. Registrar evidências reutilizadas, limites e revisão humana; não marcar por CI de um SHA anterior.
-- [ ] 4.2 Concluir os esclarecimentos e ajustes solicitados da UI com conferência visual autorizada, inclusive Monitor e Aparência, preservando gates técnicos e distinção de fixtures; registrar aceite explícito e testes afetados no SHA final.
+- [x] 4.2 Concluir os esclarecimentos e ajustes solicitados da UI com conferência visual autorizada, inclusive Monitor e Aparência, preservando gates técnicos e distinção de fixtures; registrar aceite explícito e testes afetados no SHA final.
 
 ## 5. Operação autorizada
 
@@ -35,12 +35,12 @@
 
 ## Evidência e pendências da candidata local
 
-As seis tasks marcadas correspondem ao código/contratos locais descritos em validation.md e operational-plan.md: **219 testes POSIX e 24 subtests**, **13 contratos de manifesto com Git real**, **35 testes backend**, **110 testes frontend em nove módulos**, build/TypeScript, lint e OpenSpec. Não representam execução do canal no servidor.
+Os seis itens técnicos previamente concluídos correspondem ao código/contratos locais descritos em validation.md e operational-plan.md: **219 testes POSIX e 24 subtests**, **13 contratos de manifesto com Git real**, **35 testes backend**, **110 testes frontend em nove módulos**, build/TypeScript, lint e OpenSpec. O aceite posterior da UI consta em 4.2. Essas evidências não representam execução do canal no servidor.
 
 - **2.2 parcial:** pause/backup/falhas, preservação de evidências e retomada estrita antes da troca estão implementados/testados. Não existe retry/recuperação automática após troca parcial de serviços. O procedimento específico de recuperação requer reconciliação do inventário, compatibilidade real dos binários e autorização antes de GO; preservar originais não basta para marcar rollback concluído.
 - **2.3 parcial:** PostgreSQL sintético real e probes com imagem local anterior passaram; o ensaio com as três imagens realmente retidas no servidor depende do bundle/inventário aprovados e do workflow protegido. Prova 08b5f9c301b542c28eea603876dc311f reutilizada somente no escopo de dados/paletas de dois Tenants.
-- **4.1 parcial:** revisão e gates locais aprovados; CI do novo SHA e revisão humana pendentes. CI #1687 não substitui esse gate.
-- **4.2 pendente:** conferência automatizada realizada em fixtures; proprietário testará a candidata e esclarecerá funcionalidades ao retornar. Nenhum aceite inventado.
+- **4.1 parcial:** CI #1690 de 9a31ee3d falhou por smoke B1 contra imagem 0134 e lint com runtime mínimo implícito. Correções focadas e validações locais registradas; nova CI do SHA corrigido pendente. CI #1687 e frontend verde da #1690 não substituem esse gate.
+- **4.2 concluída:** após a prévia e conferência cliente (47 checks e 168 testes), o proprietário solicitou “Podemos continuar com o deploy” em 05/12. Aceite para avançar com a UI de 9a31ee3d; o ajuste posterior modifica somente CI/documentação. Fixtures não provam operação real nem aparelho físico. O GO operacional permanece separado.
 - **5.1/5.2 pendentes:** inventário/capacidade/recibos compatíveis e autorização operacional específica. Nenhuma instalação remota ou publicação realizada.
 
-Restam seis tasks nesta change, agrupadas nas três etapas maiores: CI/revisão da candidata, conferência humana local e preparação/publicação operacional protegida. A change continua ativa, sem sincronização/arquivamento automático.
+Restam cinco tasks nesta change (2.2, 2.3, 4.1, 5.1 e 5.2), agrupadas em três etapas: CI/revisão técnica da candidata, fechamento das provas/inventário e publicação/verificação pelo caminho protegido. A change continua ativa, sem sincronização/arquivamento automático.
