@@ -167,7 +167,7 @@ def staged_publication(host, monkeypatch, request):
     host.executor = maintenance
     original = host.run
     by_id = {item["Id"]: item for item in peers.values()}
-    state = {"schema": "20261113_0126", "oneoffs": {}, "created": [], "events": [],
+    state = {"schema": PublicationExecutor.schema_start, "oneoffs": {}, "created": [], "events": [],
              "bad_exit": False, "wrong_schema": False, "bad_identity": False}
 
     def run(args, input_text=None, timeout=45):
@@ -194,7 +194,7 @@ def staged_publication(host, monkeypatch, request):
                     return json.dumps(document)
             if command[0] == "start" and command[-1] in state["oneoffs"]:
                 item = state["oneoffs"][command[-1]]
-                kind = item["Config"]["Labels"]["io.pickyourpic.b1.kind"]
+                kind = item["Config"]["Labels"][PublicationExecutor.label_prefix + ".kind"]
                 current = executor._load()[1]
                 assert current["phase"] == kind + "_start_attempted"
                 state["events"].append(kind)
@@ -202,8 +202,8 @@ def staged_publication(host, monkeypatch, request):
                 if state["bad_exit"]: raise ValueError("synthetic-private-failure")
                 if kind == "migrate":
                     assert current["backup"]["snapshot_id"] == "a" * 64
-                    if not state["wrong_schema"]: state["schema"] = "20261201_0133"
-                    return "schema_revision=20261201_0133\n"
+                    if not state["wrong_schema"]: state["schema"] = PublicationExecutor.schema_final
+                    return "schema_revision=" + PublicationExecutor.schema_final + "\n"
                 assert json.loads(input_text)["database_url"].startswith("postgresql+psycopg://synthetic:")
                 return json.dumps({"snapshot_id": "a" * 64, "archive_size_bytes": 100,
                                    "archive_sha256": "b" * 64, "validated_at": datetime.now(timezone.utc).isoformat()})
@@ -230,9 +230,9 @@ def staged_publication(host, monkeypatch, request):
         path = config / filename; path.write_bytes(content); path.chmod(0o600)
         import hashlib
         digests[filename] = hashlib.sha256(content).hexdigest()
-    compatibility = {"status": "validated", "schema_head": "20261201_0133",
+    compatibility = {"status": "validated", "schema_head": PublicationExecutor.schema_final,
                      "images": {role: item["Image"] for role, item in facials.items()}}
-    restore = {"status": "validated", "schema_head": "20261113_0126", "cleanup": "verified"}
+    restore = {"status": "validated", "schema_head": PublicationExecutor.schema_start, "cleanup": "verified"}
     plan = program(values, maintenance_fingerprint=maintenance.fingerprint, drain_fingerprint=drain.fingerprint,
                    backup_config_fingerprint=bridge.digest(digests), compatibility_digest=bridge.digest(compatibility),
                    restore_evidence_digest=bridge.digest(restore))
@@ -240,7 +240,7 @@ def staged_publication(host, monkeypatch, request):
     executor = PublicationExecutor(plan, maintenance, drain, receipt)
     result = executor.stage(approval=plan.fingerprint)
     def create(name, body):
-        kind = body["Labels"]["io.pickyourpic.b1.kind"]
+        kind = body["Labels"][PublicationExecutor.label_prefix + ".kind"]
         assert executor._load()[1]["phase"] == kind + "_create_attempted"
         cid = f"{len(state['created']) + 300:064x}"
         state["created"].append(deepcopy(body))
@@ -530,7 +530,7 @@ def test_expanded_continuity_skips_data_phase_and_keeps_guards(staged_publicatio
     source = {"sha": "6" * 40, "candidate": "7" * 64, "program": "8" * 64, "run_id": 9, "backup_digest": "a" * 64}
     plan = PublicationProgram(setup.plan.payload | {"schema_start": "20261201_0133", "expansion_source": source})
     executor = PublicationExecutor(plan, setup.maintenance, setup.drain, setup.executor._receipt)
-    setup.state["schema"] = "20261201_0133"
+    setup.state["schema"] = PublicationExecutor.schema_final
     backup = {"snapshot_id": "b" * 64}
     monkeypatch.setattr(executor, "_prior_backup", lambda: backup)
     executor.stage(approval=plan.fingerprint)

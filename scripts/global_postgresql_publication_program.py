@@ -80,6 +80,19 @@ def prepare_publication_program(receipt, imported, models, *, maintenance_finger
     Root execution later checks those protected evidences against this program;
     this pure result alone never authorizes publication or claims compatibility.
     """
+    return PublicationProgram(_prepare_publication_payload(
+        receipt, imported, models, maintenance_fingerprint=maintenance_fingerprint,
+        drain_fingerprint=drain_fingerprint, originals=originals, facial_originals=facial_originals,
+        compatibility_digest=compatibility_digest, restore_evidence_digest=restore_evidence_digest,
+        backup_config_fingerprint=backup_config_fingerprint, expansion_source=expansion_source,
+        schema_start=SCHEMA_FINAL if expansion_source is not None else SCHEMA_START,
+        schema_final=SCHEMA_FINAL, retained_prefix="pyp-b1-retained-"))
+
+
+def _prepare_publication_payload(receipt, imported, models, *, maintenance_fingerprint,
+        drain_fingerprint, originals, facial_originals, compatibility_digest, restore_evidence_digest,
+        backup_config_fingerprint, schema_start, schema_final, retained_prefix, expansion_source=None):
+    """Shared source/model validation, with no host I/O or authorization."""
     try:
         if expansion_source is not None:
             validate_expansion_source(expansion_source)
@@ -112,7 +125,7 @@ def prepare_publication_program(receipt, imported, models, *, maintenance_finger
                 require(item["Config"].get("StopSignal", "SIGTERM") == "SIGTERM")
             sources[role] = {"item": deepcopy(item), "binding": binding,
                              "lifecycle": lifecycle_configuration(item), "name": name,
-                             "retained_name": "pyp-b1-retained-" + role + "-" + item["Id"][:12],
+                             "retained_name": retained_prefix + role + "-" + item["Id"][:12],
                              "model": documents[role]}
         for role in FACIALS:
             item = facial_originals[role]
@@ -125,14 +138,14 @@ def prepare_publication_program(receipt, imported, models, *, maintenance_finger
                     and item["State"].get("Health", {}).get("Status") == "healthy")
             facial_sources[role] = {"item": deepcopy(item), "lifecycle": lifecycle_configuration(item)}
         require(len({source["item"]["Id"] for source in [*sources.values(), *facial_sources.values()]}) == 7)
-        return PublicationProgram({"version": 1, "sha": receipt.target_sha, "run_id": receipt.run_id,
+        return {"version": 1, "sha": receipt.target_sha, "run_id": receipt.run_id,
             "bundle_sha256": receipt.bundle_sha256, "source_manifest_sha256": receipt.source_manifest_sha256,
             "images": verified, "maintenance": maintenance_fingerprint, "drain": drain_fingerprint,
             "compatibility_digest": compatibility_digest, "restore_evidence_digest": restore_evidence_digest,
             "backup_config_fingerprint": backup_config_fingerprint,
-            "schema_start": SCHEMA_FINAL if expansion_source is not None else SCHEMA_START,
-            "schema_final": SCHEMA_FINAL, "sources": sources, "facials": facial_sources,
-            **({"expansion_source": deepcopy(expansion_source)} if expansion_source is not None else {})})
+            "schema_start": schema_start,
+            "schema_final": schema_final, "sources": sources, "facials": facial_sources,
+            **({"expansion_source": deepcopy(expansion_source)} if expansion_source is not None else {})}
     except PublicationProgramError:
         raise
     except Exception:  # noqa: BLE001 - private source metadata never enters errors

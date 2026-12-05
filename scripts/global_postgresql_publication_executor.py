@@ -76,8 +76,16 @@ class PublicationExecutor:
     are not authentication, and no callback defaults to success.
     """
 
+    schema_start = SCHEMA_START
+    schema_final = SCHEMA_FINAL
+    program_type = PublicationProgram
+    directory_prefix = "publication-"
+    resource_prefix = "pyp-b1-"
+    label_prefix = "io.pickyourpic.b1"
+    migration_command = ("-B", "-m", "app.global_postgresql_backup_release_migration", "apply-backup-chain")
+
     def __init__(self, program, maintenance, drain, receipt):
-        require(isinstance(program, PublicationProgram) and isinstance(maintenance, MaintenanceExecutor)
+        require(type(program) is self.program_type and isinstance(maintenance, MaintenanceExecutor)
                 and isinstance(drain, HostDrain)
                 and program.payload["maintenance"] == maintenance.fingerprint
                 and program.payload["drain"] == drain.fingerprint
@@ -97,7 +105,7 @@ class PublicationExecutor:
                 require(bridge.adoption_runtime_binding({role: source["item"]})[role] == binding)
         for source in plan["sources"].values():
             require(maintenance._plan["peers"].get(source["item"]["Id"]) == source["binding"])
-        self.directory = maintenance.directory / ("publication-" + program.fingerprint)
+        self.directory = maintenance.directory / (self.directory_prefix + program.fingerprint)
 
     def __repr__(self):
         return "PublicationExecutor(private_program=True)"
@@ -142,7 +150,7 @@ class PublicationExecutor:
                 self._prior_backup()
             for role in TARGETS:
                 self._service_request(role)
-            stage = maintenance.directory / (".publication-staging-" + uuid.uuid4().hex)
+            stage = maintenance.directory / ("." + self.directory_prefix + "staging-" + uuid.uuid4().hex)
             stage.mkdir(mode=0o700)
             private_files._private_directory(stage)
             bridge._write_private_file(stage / "program.json", json.dumps(plan, sort_keys=True).encode())
@@ -247,7 +255,7 @@ class PublicationExecutor:
         memory = (2 if kind == "backup" else 1) * 1024**3
         body = {"Image": plan["images"][target], "Entrypoint": ["python"], "User": "0:0",
                 "WorkingDir": "/app", "Env": [key + "=" + value for key, value in env.items()],
-                "Labels": {"io.pickyourpic.b1.oneoff": self._program.fingerprint, "io.pickyourpic.b1.kind": kind},
+                "Labels": {self.label_prefix + ".oneoff": self._program.fingerprint, self.label_prefix + ".kind": kind},
                 "Healthcheck": {"Test": ["NONE"]}, "AttachStdout": True, "AttachStderr": True,
                 "HostConfig": {"NetworkMode": "container:" + observer._plan["db"]["container_id"],
                     "ReadonlyRootfs": True, "Privileged": False, "CapDrop": ["ALL"],
@@ -259,7 +267,7 @@ class PublicationExecutor:
             body["HostConfig"]["Mounts"] = [{"Type": "bind", "Source": str(CONFIG_ROOT),
                 "Target": "/run/pyp-backup", "ReadOnly": True, "BindOptions": {"Propagation": "rprivate"}}]
             return body, json.dumps({"database_url": env["DATABASE_URL"]})
-        body["Cmd"] = ["-B", "-m", "app.global_postgresql_backup_release_migration", "apply-backup-chain"]
+        body["Cmd"] = list(self.migration_command)
         return body, None
 
     def _owned_oneoff(self, cid, kind, name):
@@ -268,8 +276,8 @@ class PublicationExecutor:
         target = "backup-worker" if kind == "backup" else "migrate"
         labels, host = item["Config"]["Labels"], item["HostConfig"]
         require(item["Name"] == "/" + name and item["Image"] == plan["images"][target]
-                and labels.get("io.pickyourpic.b1.oneoff") == self._program.fingerprint
-                and labels.get("io.pickyourpic.b1.kind") == kind
+                and labels.get(self.label_prefix + ".oneoff") == self._program.fingerprint
+                and labels.get(self.label_prefix + ".kind") == kind
                 and host["NetworkMode"] == "container:" + self._drain._observer._plan["db"]["container_id"]
                 and host["ReadonlyRootfs"] is True and not host.get("Privileged")
                 and host["RestartPolicy"] == {"Name": "no", "MaximumRetryCount": 0}
@@ -294,7 +302,7 @@ class PublicationExecutor:
         return item
 
     def _oneoff(self, kind, *, timeout_seconds):
-        name = "pyp-b1-" + kind + "-" + self._program.fingerprint[:20]
+        name = self.resource_prefix + kind + "-" + self._program.fingerprint[:20]
         body, private_input = self._oneoff_body(kind)
         cid = self._attempt(kind + "_create_attempted", lambda: self._create(name, body), evidence={"name": name})
         item = self._owned_oneoff(cid, kind, name)
@@ -326,7 +334,7 @@ class PublicationExecutor:
 
     def _backup(self, *, timeout_seconds):
         plan, journal = self._load()
-        require(journal["phase"] == "quiescence_verified" and self._schema() == SCHEMA_START
+        require(journal["phase"] == "quiescence_verified" and self._schema() == self.schema_start
                 and self._config_fingerprint() == plan["backup_config_fingerprint"])
         started = datetime.now(timezone.utc)
         cid, name, output = self._oneoff("backup", timeout_seconds=timeout_seconds)
@@ -345,14 +353,14 @@ class PublicationExecutor:
 
     def _migrate(self, *, timeout_seconds):
         _, journal = self._load()
-        require(journal["phase"] == "backup_verified" and self._schema() == SCHEMA_START)
+        require(journal["phase"] == "backup_verified" and self._schema() == self.schema_start)
         counts = self._drain._observer.database_counts()
         require(all(type(counts[key]) is int and counts[key] == 0
                     for key in ("queued_or_processing", "open_transactions", "other_client_sessions")))
         cid, name, _ = self._oneoff("migrate", timeout_seconds=timeout_seconds)
-        require(self._schema() == SCHEMA_FINAL)
+        require(self._schema() == self.schema_final)
         self._cleanup_oneoff(cid, "migrate", name)
-        return self._record("schema_expanded", schema_revision=SCHEMA_FINAL)
+        return self._record("schema_expanded", schema_revision=self.schema_final)
 
     def _service_request(self, role):
         """Build Engine input from the proven model and pinned original only."""
@@ -603,10 +611,10 @@ class PublicationExecutor:
             _, journal = self._load()
             require(journal["phase"] == "schema_expanded")
             try:
-                require(journal["schema_revision"] == SCHEMA_FINAL
+                require(journal["schema_revision"] == self.schema_final
                         and journal.get("backup") and journal.get("expansion_source") == self._expansion_source
                         and type(timeout_seconds) is int and 0 < timeout_seconds <= 600
-                        and self._schema() == SCHEMA_FINAL)
+                        and self._schema() == self.schema_final)
                 # Resolve and prove every candidate before changing any source.
                 for role in TARGETS:
                     self._service_request(role)
@@ -615,7 +623,7 @@ class PublicationExecutor:
                     self._publish_service(role, timeout_seconds=timeout_seconds)
                 self._resume_facials(timeout_seconds=timeout_seconds)
                 self._publication_inventory(final=True)
-                require(self._schema() == SCHEMA_FINAL)
+                require(self._schema() == self.schema_final)
                 return self._record("services_verified")
             except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - preserve IDs and uncertain attempts
                 self._record("refused", error_code="b1_publication_services_refused")
@@ -628,7 +636,7 @@ class PublicationExecutor:
             require(journal["phase"] == "services_verified")
             try:
                 require(type(timeout_seconds) is int and 0 < timeout_seconds <= 300
-                        and self._schema() == SCHEMA_FINAL)
+                        and self._schema() == self.schema_final)
                 self._barrier()
                 _, peers = self._publication_inventory(final=True)
                 self._record("reopen_prepared", final_peers=peers)
@@ -638,7 +646,7 @@ class PublicationExecutor:
                     evidence={"fingerprint": self._program.fingerprint, "peer_digest": bridge.digest(peers)})
                 _, current = self._publication_inventory(final=True)
                 require(result["phase"] == "restored_verified" and current == peers
-                        and self._schema() == SCHEMA_FINAL)
+                        and self._schema() == self.schema_final)
                 return self._record("published_verified", proxy=result["binding"], peer_digest=bridge.digest(peers))
             except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - no automatic rollback or retry
                 self._record("refused", error_code="b1_publication_reopen_refused")
@@ -649,22 +657,27 @@ class PublicationExecutor:
 
         return verify_prior_expansion(self, self._expansion_source)
 
-    def _validate_data_preflight(self, compatibility_evidence, restore_evidence, authenticate):
+    def _validate_evidence(self, compatibility_evidence, restore_evidence, authenticate):
         plan = self._program.payload
-        require(callable(authenticate) and self._drain._current_fingerprint() == self._drain.fingerprint)
+        require(callable(authenticate))
         require(bridge.digest(compatibility_evidence) == plan["compatibility_digest"]
                 and bridge.digest(restore_evidence) == plan["restore_evidence_digest"]
                 and compatibility_evidence["status"] == "validated"
-                and compatibility_evidence["schema_head"] == SCHEMA_FINAL
+                and compatibility_evidence["schema_head"] == self.schema_final
                 and compatibility_evidence["images"] == {
                     role: source["item"]["Image"] for role, source in plan["facials"].items()}
                 and restore_evidence["status"] == "validated"
-                and restore_evidence["schema_head"] == SCHEMA_START
+                and restore_evidence["schema_head"] == self.schema_start
                 and restore_evidence["cleanup"] == "verified"
                 and authenticate("compatibility", deepcopy(compatibility_evidence), plan["sha"]) is True)
         if self._expansion_source is not None:
             require(authenticate("expansion", deepcopy(self._expansion_source), plan["sha"]) is True)
         require(authenticate("restore", deepcopy(restore_evidence), plan["sha"]) is True)
+
+    def _validate_data_preflight(self, compatibility_evidence, restore_evidence, authenticate):
+        plan = self._program.payload
+        require(callable(authenticate) and self._drain._current_fingerprint() == self._drain.fingerprint)
+        self._validate_evidence(compatibility_evidence, restore_evidence, authenticate)
         self._initial_sources()
         require(self._schema() == plan["schema_start"]
                 and self._config_fingerprint() == plan["backup_config_fingerprint"])
@@ -742,9 +755,9 @@ class PublicationExecutor:
                 backup = self._validate_data_preflight(compatibility_evidence, restore_evidence, authenticate)
                 self._quiesce(timeout_seconds)
                 counts = self._drain._observer.database_counts()
-                require(self._schema() == SCHEMA_FINAL and all(type(counts[key]) is int and counts[key] == 0
+                require(self._schema() == self.schema_final and all(type(counts[key]) is int and counts[key] == 0
                         for key in ("queued_or_processing", "open_transactions", "other_client_sessions")))
-                return self._record("schema_expanded", schema_revision=SCHEMA_FINAL, backup=backup,
+                return self._record("schema_expanded", schema_revision=self.schema_final, backup=backup,
                                     expansion_source=self._expansion_source)
             except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - retain sanitized attempt state
                 if self._load()[1]["attempts"]:

@@ -97,6 +97,14 @@ def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerpri
     the actual cached bundle; caller JSON cannot manufacture its provenance.
     Returning a private executor does not authorize or run its data phase.
     """
+    return _load_publication(target_sha=target_sha, candidate_sha256=candidate_sha256,
+        program_fingerprint=program_fingerprint, authorize=authorize,
+        program_type=PublicationProgram, executor_type=PublicationExecutor)
+
+
+def _load_publication(*, target_sha, candidate_sha256, program_fingerprint, authorize,
+                      program_type, executor_type, resume_schema=None):
+    """Shared protected cache loader; public adapters select fixed types."""
     try:
         require(sys.platform == "linux" and os.geteuid() == os.getegid() == 0 and callable(authorize)
                 and isinstance(target_sha, str) and re.fullmatch(r"[a-f0-9]{40}", target_sha)
@@ -113,9 +121,11 @@ def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerpri
         with maintenance._guard("load-publication", program_fingerprint,
                                 authorization_fingerprint=program_fingerprint):
             maintenance._load()
-            require(maintenance.phase == "prepared")
-            maintenance._collect()
-            publication_directory = directory / ("publication-" + program_fingerprint)
+            prepared = maintenance.phase == "prepared"
+            require(prepared or (resume_schema is not None and maintenance.phase == "maintenance_verified"))
+            if prepared:
+                maintenance._collect()
+            publication_directory = directory / (executor_type.directory_prefix + program_fingerprint)
             private_files._private_directory(publication_directory)
             payload = json.loads(maintenance._read(publication_directory / "program.json"))
             require(bridge.digest(payload) == program_fingerprint and payload["sha"] == target_sha
@@ -137,16 +147,21 @@ def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerpri
             bridge._root_metadata(bundle, mode=0o600)
             receipt = verify_release_bundle(bundle, expected_sha=target_sha, run_id=payload["run_id"],
                 source_manifest_sha256=payload["source_manifest_sha256"], expected_bundle_sha256=digest)
-            executor = PublicationExecutor(PublicationProgram(payload), maintenance, drain, receipt)
+            executor = executor_type(program_type(payload), maintenance, drain, receipt)
             require(executor.directory == publication_directory)
             _, journal = executor._load()
-            require(journal["phase"] == "prepared" and journal["attempts"] == [])
+            require((prepared and journal["phase"] == "prepared" and journal["attempts"] == [])
+                    or (not prepared and journal["phase"] == "schema_expanded"
+                        and journal["schema_revision"] == resume_schema))
             inspections = {target: json.loads(maintenance._docker(["image", "inspect", image]))
                            for target, image in payload["images"].items()}
             verify_imported_bundle_images(receipt, inspections)
-            executor._initial_sources()
-            require(executor._schema() == payload["schema_start"]
-                    and executor._config_fingerprint() == payload["backup_config_fingerprint"])
+            if prepared:
+                executor._initial_sources()
+                require(executor._schema() == payload["schema_start"]
+                        and executor._config_fingerprint() == payload["backup_config_fingerprint"])
+            else:
+                executor._validate_resume_state()
             return executor
     except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - private state/errors never enter public output
         raise PublicationStateError("b1_publication_state_refused") from None

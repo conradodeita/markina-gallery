@@ -89,6 +89,8 @@ jobs:
         run: pip install -r backend/requirements.txt -r backend/face-requirements.txt -r backend/benchmark-requirements.txt
       - name: Lint (ruff)
         run: ruff check backend/app backend/tests
+      - name: Lint do adaptador protegido pós-B1
+        run: ruff check scripts/post_b1_ui_*.py scripts/render_post_b1_ui_request.py scripts/test_post_b1_ui_*.py scripts/global_postgresql_publication_executor.py scripts/global_postgresql_publication_program.py scripts/global_postgresql_publication_state.py scripts/global_postgresql_facial_compatibility.py
       - name: Lint do inventário APP_ENV
         run: ruff check scripts/app_env_transition_inventory.py scripts/app_env_transition_inventory_report.py scripts/test_app_env_transition_inventory.py scripts/test_production_release_workflow_policy.py scripts/test_prod_release_state.py
       - name: Lint do bundle de release API/web
@@ -291,6 +293,14 @@ jobs:
           scripts/test_global_postgresql_publication_state.py
           scripts/test_global_postgresql_publication_caller.py
           scripts/test_global_postgresql_facial_compatibility.py
+      - name: Contratos do adaptador pós-B1 e proveniência do bundle
+        if: ${{ matrix.shard == 0 }}
+        run: >-
+          sudo env PYTHONPATH="$PWD:$PWD/scripts" PYTHONDONTWRITEBYTECODE=1
+          "$(command -v python)" -m pytest -q -p no:cacheprovider
+          scripts/test_post_b1_ui_release.py
+          scripts/test_post_b1_ui_transport.py
+          scripts/test_post_b1_ui_artifacts.py
       - name: Provisionar bancos PostgreSQL isolados para transição APP_ENV e concorrência TOTP
         run: |
           python - <<'PY'
