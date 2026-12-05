@@ -14161,6 +14161,46 @@ class NotificationSettingInput(BaseModel):
     push_body: str = Field(min_length=1, max_length=140)
 
 
+class OpenSelectionReminderInput(BaseModel):
+    intent_id: UUID
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@app.get("/admin/clients/{client_id}/selections/{gallery_id}/reminder")
+def preview_open_selection_reminder(client_id: UUID, gallery_id: UUID, request: Request,
+                                    response: Response, event_id: UUID | None = None,
+                                    db: Session = Depends(db_session)) -> dict:
+    from app.open_selection_reminder import preview, read_receipt
+    response.headers["Cache-Control"] = "private, no-store"
+    if event_id is not None:
+        return read_receipt(db, tenant_id=directory_tenant_id(db, request), client_id=client_id,
+                            gallery_id=gallery_id, event_id=event_id)
+    try:
+        result, _, _ = preview(db, tenant_id=directory_tenant_id(db, request),
+                               client_id=client_id, gallery_id=gallery_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    return result
+
+
+@app.post("/admin/clients/{client_id}/selections/{gallery_id}/reminder")
+def send_open_selection_reminder(client_id: UUID, gallery_id: UUID, payload: OpenSelectionReminderInput,
+                                 request: Request, response: Response, db: Session = Depends(db_session)) -> dict:
+    from app.open_selection_reminder import confirm
+    response.headers["Cache-Control"] = "private, no-store"
+    session = require_admin(request)
+    require_same_origin(request)
+    try:
+        result = confirm(db, tenant_id=directory_tenant_id(db, request), admin_id=session.subject_id,
+                         client_id=client_id, gallery_id=gallery_id,
+                         intent_id=payload.intent_id, fingerprint=payload.fingerprint)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    return result
+
+
 @app.get("/admin/notification-settings")
 def list_notification_settings(request: Request, db: Session = Depends(db_session)) -> dict:
     from app.whatsapp_channel import notification_channel_ready

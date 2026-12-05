@@ -92,6 +92,9 @@ def recipient_allowed(db, event, item) -> bool:
             return False
     elif item.recipient_id != event.client_id or not owned_record(db, Client, item.recipient_id, tenant_id=owner):
         return False
+    if event.event_type == "open_selection_reminder":
+        from app.open_selection_reminder import delivery_allowed
+        return delivery_allowed(db, event)
     if event.event_type == ORDER_DELIVERY_EVENT:
         return delivery_notice_allowed(db, event, item)
     if event.derived_gallery_id:

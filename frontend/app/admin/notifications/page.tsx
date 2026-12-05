@@ -21,6 +21,7 @@ const recipientFilters = [
 
 function preview(text: string, contextoPagamento = "da compra 1234abcd", whatsapp = false) {
   const values: Record<string, string> = {
+    numero_fotos: "12", url_carrinho: "https://fotografo.exemplo/library/cart",
     cliente: "Cliente", galeria: "Galeria", pedido: "1234abcd", contexto_pagamento: contextoPagamento,
     link_compras: whatsapp ? "https://fotografo.exemplo/library/purchases#order-00000000-0000-4000-8000-000000000000" : "",
     link_galeria: whatsapp ? "https://fotografo.exemplo/public-galleries/00000000-0000-4000-8000-000000000000" : "",
@@ -64,6 +65,7 @@ function EventCard({ initial, whatsappEditable, hidden, onWhatsAppUnavailable }:
       <span className={styles.arrow} aria-hidden="true">⌄</span>
     </summary>
     <form className={styles.content} onSubmit={save} aria-labelledby={`event-${item.event_type}`}>
+    {item.event_type === "open_selection_reminder" ? <p>Envie este lembrete individualmente em <Link href="/admin/payments">Vendas e pagamentos</Link>, no card de uma seleção em aberto.</p> : null}
     <p className={styles.variables}>Variáveis do push: {item.allowed_variables.map((variable) => <code key={variable}>{`{{${variable}}}`}</code>)}</p>
     <fieldset disabled={busy}><legend>Canais e mensagens</legend>
       <label className={styles.toggle}><input type="checkbox" checked={item.push_enabled} onChange={(event) => setItem({ ...item, push_enabled: event.target.checked })} />Enviar notificação Push</label>
@@ -129,7 +131,7 @@ export default function NotificationsPage() {
   }, [settings, error]);
 
   return <div className={styles.page}>
-    <PageHeading title="Notificações" detail="Escolha os canais e personalize os avisos automáticos." />
+    <PageHeading title="Notificações" detail="Escolha os canais e personalize os avisos da sua conta." />
     <aside className={styles.notice}>
       <span className={styles.eventIcon}><OverviewIcon name="notifications" /></span>
       <div><strong>As alterações afetam os clientes da sua conta.</strong><p>Os textos podem aparecer na tela bloqueada. Evite dados sensíveis. Ligar um canal vale para novos eventos, sem reenviar o histórico. O push depende da ativação no dispositivo e da configuração do servidor.</p></div>

@@ -179,3 +179,19 @@ it("bloqueia os controles se o canal cair entre a consulta e o salvamento", asyn
   expect(payload.whatsapp_body).toBe(settings[0].whatsapp_body);
   expect(payload.push_body).toBe("Push após queda");
 });
+
+
+it("configura o lembrete individual com quantidade e URL do carrinho nas duas prévias", async () => {
+  const reminder: NotificationSetting = { ...settings[0], event_type: "open_selection_reminder",
+    label: "Lembrete de seleção em aberto", recipient: "client", allowed_variables: ["numero_fotos", "url_carrinho"],
+    whatsapp_variables: ["numero_fotos", "url_carrinho"], push_body: "{{numero_fotos}} foto(s). {{url_carrinho}}",
+    whatsapp_body: "{{numero_fotos}} foto(s). {{url_carrinho}}", push_enabled: false, whatsapp_enabled: false };
+  const fetch=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({settings:[reminder],whatsapp_editable:true})))
+    .mockResolvedValueOnce(new Response(JSON.stringify({...reminder,push_enabled:true,version:2})));
+  vi.stubGlobal("fetch",fetch);render(<NotificationsPage />);await openCard(reminder.label);
+  expect(screen.getAllByText("12 foto(s). https://fotografo.exemplo/library/cart")).toHaveLength(2);
+  fireEvent.click(screen.getByLabelText("Enviar notificação Push"));fireEvent.click(screen.getByRole("button",{name:"Salvar evento"}));
+  await screen.findByText("Configuração da sua conta salva.");
+  expect(fetch.mock.calls[1][0]).toBe("/api/admin/notification-settings/open_selection_reminder");
+  expect(JSON.parse(fetch.mock.calls[1][1].body).push_enabled).toBe(true);
+});
