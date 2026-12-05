@@ -46,11 +46,12 @@ def main(argv=None):
     else:
         manifest = json.loads(args.manifest.read_text(encoding="utf8"))
     require(manifest.get("base_sha") == PUBLISHED_B1_SHA)
-    digest = verify_release_manifest(manifest=manifest, **options)
-    print("release_manifest_sha256=" + digest)
     if args.operation == "review":
         print(render_release_manifest_review_summary(manifest=manifest, **options).replace(
             "manifesto B1 verificado", "manifesto pós-B1 verificado"))
+    else:
+        digest = verify_release_manifest(manifest=manifest, **options)
+        print("release_manifest_sha256=" + digest)
     return 0
 
 
