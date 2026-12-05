@@ -219,3 +219,219 @@ def test_post_b1_compatibility_uncertainty_preserves_resources_and_originals(pos
         test_failure_preserves_uncertain_resources_and_originals,
     )
     test_failure_preserves_uncertain_resources_and_originals(post_compatibility, fault)
+
+@pytest.mark.parametrize("fault", [None, "name", "unattributed", "missing", "duplicate", "model"])
+def test_recovery_inventory_requires_create_intent_and_exact_candidate(fault, monkeypatch):
+    from types import SimpleNamespace
+
+    executor = post.PostB1Executor.__new__(post.PostB1Executor)
+    executor._program = SimpleNamespace(payload={"sources": {"api": {"name": "app-api"}}})
+    executor._maintenance = SimpleNamespace(_plan={"peers": {"original": {}}})
+    item = {"Name": "/app-api"}
+    observed = {"original": {}, "candidate": item}
+    attempt = {"phase": "api_create_attempted", "name": "app-api"}
+    journal = {"attempts": [attempt]}
+    if fault == "name":
+        attempt["name"] = "elsewhere"
+    if fault == "unattributed":
+        observed["unknown"] = {"Name": "/another-api"}
+    if fault == "missing":
+        observed.pop("candidate")
+        journal["services"] = {"api": {"id": "candidate", "phase": "created"}}
+    if fault == "duplicate":
+        journal["attempts"].append(dict(attempt))
+
+    def inspect_candidate(role, cid, *, healthy, allow_exited):
+        assert (role, cid, healthy, allow_exited) == ("api", "candidate", False, True)
+        if fault == "model":
+            raise ValueError("refused")
+        return item
+
+    monkeypatch.setattr(executor, "_candidate", inspect_candidate)
+    if fault is None:
+        assert executor._recovery_candidates(observed, journal) == {"api": "candidate"}
+    else:
+        with pytest.raises(ValueError):
+            executor._recovery_candidates(observed, journal)
+
+@pytest.mark.parametrize("fault", [None, "schema", "proxy", "peer", "previous_attempt"])
+def test_recovery_inventory_fingerprints_only_verified_state(fault, tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    executor = post.PostB1Executor.__new__(post.PostB1Executor)
+    executor.directory = tmp_path
+    plan = {"sources": {}, "facials": {}, "sha": "a" * 40, "backup_config_fingerprint": "config"}
+    executor._program = SimpleNamespace(fingerprint="program", payload=plan)
+    journal = {"phase": "refused", "error_code": "b1_publication_services_refused",
+               "schema_revision": post.SCHEMA_FINAL, "attempts": []}
+    peer = {"Id": "peer", "Image": "image", "Name": "/peer", "State": {"Status": "running"}}
+    proxy = {"Id": "proxy", "Image": "image"}
+    binding = post.bridge.adoption_runtime_binding({"peer": peer})["peer"]
+    proxy_binding = post.bridge.adoption_runtime_binding({"proxy": proxy})["proxy"]
+    executor._maintenance = SimpleNamespace(
+        _plan={"peers": {"peer": binding}, "files": {}, "models": {"candidate_sha256": "model"}},
+        phase="maintenance_verified",
+        _guard=lambda op, approval, **kwargs: nullcontext(), _check_lock=lambda: None,
+        _load=lambda: ({"candidate.compose.json": b"model"}, {
+            "binding": {} if fault == "proxy" else proxy_binding}),
+        _verify=lambda *args, **kwargs: None,
+        _http=lambda maintenance: None,
+    )
+    executor._load = lambda: (plan, journal)
+    executor._schema = lambda: post.SCHEMA_START if fault == "schema" else post.SCHEMA_FINAL
+    executor._config_fingerprint = lambda: "config"
+    executor._inspect_publication_containers = lambda: (proxy, [proxy, peer])
+    monkeypatch.setattr(post, "verify_published_origin", lambda executor: True)
+    if fault == "peer":
+        peer["Image"] = "unexpected"
+    if fault == "previous_attempt":
+        (tmp_path / "recovery.json").touch()
+    if fault:
+        with pytest.raises(ValueError):
+            executor.recovery_inventory(approval="program")
+    else:
+        first = executor.recovery_inventory(approval="program")
+        assert first["phase"] == "recovery_inventory_verified" and first["candidate_count"] == 0
+        assert executor.recovery_inventory(approval="program") == first
+        peer["State"]["StartedAt"] = "new-start"
+        assert executor.recovery_inventory(approval="program")["fingerprint"] != first["fingerprint"]
+
+
+@pytest.mark.parametrize("fault", [None, "fingerprint", "candidate_stop", "proxy"])
+def test_recovery_compensates_in_order_and_never_replays_journal(fault, tmp_path, monkeypatch):
+    import json
+    from contextlib import nullcontext
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    executor = post.PostB1Executor.__new__(post.PostB1Executor)
+    executor.directory = tmp_path
+    original = {"Id": "original", "Name": "/api-retained", "Image": "old", "RestartCount": 0,
+                "State": {"Status": "exited", "Running": False}}
+    candidate = {"Id": "candidate", "Name": "/api", "Image": "new", "RestartCount": 0,
+                 "State": {"Status": "running", "Running": True}}
+    target = {"Id": "proxy", "Name": "/nginx", "Image": "proxy"}
+    executor._program = SimpleNamespace(payload={
+        "sha": "f" * 40, "sources": {"api": {"item": deepcopy(original) | {"Name": "/api"}, "name": "api"}},
+        "facials": {},
+    })
+    items = {"original": original, "candidate": candidate}
+    journal = {"phase": "refused"}
+    context = {"program": "program", "journal": post.bridge.digest(journal),
+               "candidates": {"api": "candidate"}, "proxy": post.maintenance_module._binding(target),
+               "bindings": post.bridge.adoption_runtime_binding(items),
+               "status": {"candidate": executor._recovery_status(candidate)}}
+    executor._load = lambda: (executor._program.payload, journal)
+    executor._inspect = lambda cid: deepcopy(items[cid])
+    executor._candidate = lambda *args, **kwargs: deepcopy(candidate)
+    executor._recovered_peers = lambda *args: (target, {"peer": "verified"})
+
+    def inspect_original(role, *, retained, running):
+        assert role == "api" and original["State"]["Running"] is running
+        assert original["Name"] == ("/api-retained" if retained else "/api")
+        return deepcopy(original)
+
+    def snapshot():
+        if (tmp_path / "recovery.json").exists():
+            raise ValueError("recovery already attempted")
+        return context
+
+    executor._original = inspect_original
+    executor._recovery_snapshot = snapshot
+    monkeypatch.setattr(post, "lifecycle_configuration", lambda item: item["Image"])
+    monkeypatch.setattr(post.private_files, "_sync_directory", lambda path: None)
+    calls = []
+
+    def docker(args, *, timeout):
+        calls.append(args[0])
+        item = items[args[3] if args[0] == "stop" else args[1]]
+        if args[0] == "stop":
+            if fault == "candidate_stop":
+                raise ValueError("stop refused")
+            item["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
+        elif args[0] == "rename":
+            item["Name"] = "/" + args[2]
+        elif args[0] == "start":
+            item["State"] = {"Status": "running", "Running": True, "OOMKilled": False,
+                             "Restarting": False, "Health": {"Status": "healthy"}}
+
+    def reverse(*args, **kwargs):
+        calls.append("reverse")
+        assert not candidate["State"]["Running"] and original["State"]["Running"]
+        assert original["Name"] == "/api" and candidate["Name"].startswith("/pyp-post-b1-failed-api-")
+        if fault == "proxy":
+            raise ValueError("proxy refused")
+        return {"phase": "restored_verified"}
+
+    executor._maintenance = SimpleNamespace(_guard=lambda *args, **kwargs: nullcontext(), _check_lock=lambda: None,
+                                            _docker=docker, _reverse_for_recovery=reverse)
+    approval = post.bridge.digest(context)
+    if fault:
+        with pytest.raises(ValueError):
+            executor.recover(approval="wrong" if fault == "fingerprint" else approval)
+    else:
+        assert executor.recover(approval=approval)["phase"] == "recovered_verified"
+    if fault == "fingerprint":
+        assert calls == [] and list(tmp_path.iterdir()) == []
+        return
+    expected = ["stop"] if fault == "candidate_stop" else ["stop", "rename", "rename", "start", "reverse"]
+    assert calls == expected
+    recovery = json.loads((tmp_path / "recovery.json").read_bytes())
+    assert recovery["phase"] == ("refused" if fault else "recovered_verified")
+    with pytest.raises(ValueError):
+        executor.recover(approval=approval)
+    assert calls == expected
+
+
+def test_refused_publication_recovers_via_real_proxy_executor(post_fixture, monkeypatch):
+    setup = post_fixture
+    executor = setup.executor
+    apply = setup.maintenance.apply
+    shared.data_phase(setup, monkeypatch)
+    apply(approval=setup.maintenance.fingerprint)
+    originals = {role: entry["item"]["Id"] for role, entry in
+                 (setup.plan.payload["sources"] | setup.plan.payload["facials"]).items()}
+    for role, cid in originals.items():
+        if role != "web":
+            setup.peers[cid]["State"].update(Running=False, Status="exited", ExitCode=0)
+    shared.wire_publication_runtime(setup, monkeypatch)
+    setup.state["bad_service"] = "worker"
+    with pytest.raises(MaintenanceExecutionError):
+        executor.publish_services(approval=setup.plan.fingerprint)
+    journal = executor._load()[1]
+    assert journal["phase"] == "refused" and journal["schema_revision"] == post.SCHEMA_FINAL
+    assert set(journal["services"]) >= {"api", "worker"}
+    candidates = {v["id"] for v in journal["services"].values()}
+    prior_run = setup.maintenance._run
+
+    def runtime(args, input_text=None, timeout=45):
+        command = args[3:]
+        if args[:3] == post.maintenance_module.DOCKER and command[0] in {"stop", "rename", "start"}:
+            cid = command[-1] if command[0] == "stop" else command[1]
+            if cid in setup.peers:
+                recovery = json.loads((executor.directory / "recovery.json").read_bytes())
+                assert recovery["attempts"][-1]["arguments"] == command
+                item = setup.peers[cid]
+                if command[0] == "rename":
+                    item["Name"] = "/" + command[2]
+                elif command[0] == "stop":
+                    item["State"].update(Status="exited", Running=False, ExitCode=0)
+                else:
+                    item["State"].update(Status="running", Running=True, ExitCode=0,
+                                         Health={"Status": "healthy"})
+                return ""
+        return prior_run(args, input_text=input_text, timeout=timeout)
+
+    monkeypatch.setattr(setup.maintenance, "_run", runtime)
+    inventory = executor.recovery_inventory(approval=setup.plan.fingerprint)
+    assert inventory["candidate_count"] == len(candidates)
+    with pytest.raises(MaintenanceExecutionError):
+        executor.recover(approval="9" * 64)
+    assert not (executor.directory / "recovery.json").exists()
+    result = executor.recover(approval=inventory["fingerprint"])
+    assert result["phase"] == "recovered_verified" and executor._load()[1] == journal
+    assert setup.maintenance._load()[1]["phase"] == "restored_verified"
+    assert setup.state["schema"] == post.SCHEMA_FINAL
+    assert all(setup.peers[cid]["State"]["Running"] for cid in originals.values())
+    assert all(cid in setup.peers and not setup.peers[cid]["State"]["Running"] for cid in candidates)

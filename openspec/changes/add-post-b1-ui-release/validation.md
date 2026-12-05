@@ -86,3 +86,9 @@ Em Créditos: processamento com 2/4 arquivos, 95 disponíveis/5 reservados; suce
 - Arquivo frio: pasta/ciclo inteiro por 30 dias e progresso por arquivo; nenhuma seleção de arquivo isolado. Reserva e débito após sucesso verificado são contratos implementados, mas os cenários desta prévia não comprovam a operação completa real.
 - Carteira finita do proprietário tem código e concessão própria explícita. Conversão operacional e abertura histórica +N/−N ainda não executadas; abertura histórica requer change própria antes de implementação. Nenhuma reposição automática ou contabilização retroativa foi inventada.
 - Scheduler/destino/dispatch, credenciais e novos deploys mantêm gates próprios. Os três arquivos locais de fechamento B1 permanecem fora dos commits desta candidata, com hashes preservados.
+
+### Compensação, reversão e transporte da recuperação
+
+A implementação local ganhou journal exclusivo de recuperação e revalidação por fingerprint sob o lock. O executor para somente candidatos identificados, preserva seus IDs, restaura nomes e saúde dos originais, confere peers e schema 0134 e usa a reversão do Nginx após a compensação. O workflow post-b1-ui-recovery.yml vincula inventário e aplicação à execução recusada, SHA e aprovação production. O preflight, o deploy e a recuperação têm autorizações distintas.
+
+A prova em Linux executou a recusa após troca parcial e o retorno pelo executor real de manutenção sobre Docker e HTTP sintéticos, preservando o journal original, candidatos parados e schema 0134. O teste também rejeitou fingerprint divergente antes da primeira gravação. A validação do transporte testou a vinculação do run recusado e a recusa de autorização para publicar. O pin do caller foi atualizado somente no repositório. Sua instalação protegida e as evidências do novo SHA exigem revisão operacional própria.

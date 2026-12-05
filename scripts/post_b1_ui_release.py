@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
+import uuid
 from copy import deepcopy
 
 from scripts import global_postgresql_maintenance_executor as maintenance_module
 from scripts import global_postgresql_writer_models as private_files
 from scripts import production_app_compose_bridge as bridge
+from scripts.global_postgresql_host_observation import lifecycle_configuration
 from scripts.global_postgresql_publication_executor import PublicationExecutor
 from scripts.global_postgresql_publication_models import TARGETS
 from scripts.global_postgresql_publication_program import (
@@ -125,6 +129,204 @@ class PostB1Executor(PublicationExecutor):
                     for k in ("queued_or_processing", "open_transactions", "other_client_sessions")))
         self._barrier()  # actual retained proxy, original stopped writers, and all peers
 
+    def _recovery_candidates(self, observed, journal):
+        # Publication journals write the intent before Docker can create the container.
+        # An unjournaled ID must match the exact name and the full service model.
+        plan = self._program.payload
+        sources = plan["sources"]
+        records = journal.get("services", {})
+        require(set(records) <= set(TARGETS))
+        original_ids = set(self._maintenance._plan["peers"])
+        extras = set(observed) - original_ids
+        candidates = {}
+        for role, source in sources.items():
+            attempts = [entry for entry in journal["attempts"]
+                        if entry["phase"] == f"{role}_create_attempted"]
+            require(len(attempts) <= 1)
+            record = records.get(role)
+            if not attempts:
+                require(record is None)
+                continue
+            require(attempts[0] == {"phase": f"{role}_create_attempted", "name": source["name"]})
+            at_name = [cid for cid in extras if observed[cid]["Name"] == "/" + source["name"]]
+            require(len(at_name) <= 1)
+            if not at_name:
+                require(record is None)
+                continue
+            cid = at_name[0]
+            if record is not None:
+                require(record["id"] == cid and record["phase"] in {"created", "healthy"})
+            item = self._candidate(role, cid, healthy=False, allow_exited=True)
+            require(item == observed[cid] or (
+                item["State"]["Status"] == observed[cid]["State"]["Status"]
+                and bridge.adoption_runtime_binding({role: item})
+                == bridge.adoption_runtime_binding({role: observed[cid]})
+                and item["Name"] == observed[cid]["Name"]
+                and item["RestartCount"] == observed[cid]["RestartCount"]))
+            candidates[role] = cid
+        require(len(candidates) == len(extras) and set(candidates.values()) == extras)
+        return candidates
+
+    def recovery_inventory(self, *, approval):
+        maintenance = self._maintenance
+        with maintenance._guard("inventory-recovery", approval,
+                                authorization_fingerprint=self._program.fingerprint):
+            context = self._recovery_snapshot()
+            return {"phase": "recovery_inventory_verified", "fingerprint": bridge.digest(context),
+                    "sha": self._program.payload["sha"], "candidate_count": len(context["candidates"])}
+
+    def _recovery_snapshot(self):
+        maintenance = self._maintenance
+        maintenance._check_lock()
+        plan, journal = self._load()
+        require(journal["phase"] == "refused"
+                and journal.get("error_code") == "b1_publication_services_refused"
+                and journal.get("schema_revision") == SCHEMA_FINAL
+                and self._schema() == SCHEMA_FINAL
+                and self._config_fingerprint() == plan["backup_config_fingerprint"]
+                and not (self.directory / "recovery.json").exists())
+        verify_published_origin(self)
+        files, maintenance_journal = maintenance._load()
+        require(maintenance.phase == "maintenance_verified")
+        target, items = self._inspect_publication_containers()
+        require(maintenance_module._binding(target) == maintenance_journal["binding"])
+        observed = {item["Id"]: item for item in items if item["Id"] != target["Id"]}
+        original_ids = {data["item"]["Id"] for data in
+                        [*plan["sources"].values(), *plan["facials"].values()]}
+        require(original_ids <= set(observed))
+        for cid, expected in maintenance._plan["peers"].items():
+            require(cid in observed)
+            if cid not in original_ids:
+                require(maintenance_module._binding(observed[cid]) == expected)
+        for role, source in (plan["sources"] | plan["facials"]).items():
+            item = observed[source["item"]["Id"]]
+            name = item["Name"].lstrip("/")
+            require(name == source["item"]["Name"].lstrip("/") or name == source.get("retained_name"))
+            self._original(role, retained=name == source.get("retained_name"),
+                           running=item["State"]["Running"])
+        candidates = self._recovery_candidates(observed, journal)
+        maintenance._verify(target, files["candidate.compose.json"], {
+            **maintenance._plan["files"], maintenance_module.ROOT_TARGET:
+            maintenance._plan["models"]["candidate_sha256"]}, check_syntax=False)
+        maintenance._http(True)
+        bindings = bridge.adoption_runtime_binding(observed)
+        status = {cid: self._recovery_status(item) for cid, item in observed.items()}
+        context = {"program": self._program.fingerprint, "journal": bridge.digest(journal),
+                   "proxy": maintenance_journal["binding"], "bindings": bindings,
+                   "status": status, "candidates": candidates, "schema": SCHEMA_FINAL}
+        return context
+
+    @staticmethod
+    def _recovery_status(item):
+        return {key: item["State"].get(key) for key in ("StartedAt", "FinishedAt", "Status", "ExitCode")} | {
+            "name": item["Name"], "restarts": item.get("RestartCount")}
+
+    def _recovered_peers(self, context, parked):
+        plan = self._program.payload
+        proxy, items = self._inspect_publication_containers()
+        observed = {item["Id"]: item for item in items if item["Id"] != proxy["Id"]}
+        require(set(observed) == set(context["bindings"]))
+        originals = {source["item"]["Id"] for source in [*plan["sources"].values(), *plan["facials"].values()]}
+        changes = set(parked) | originals
+        for cid, item in observed.items():
+            binding = maintenance_module._binding(item)
+            if cid in parked:
+                require(binding == parked[cid]["binding"] and item["Name"] == parked[cid]["name"]
+                        and item["State"]["Status"] in {"created", "exited"} and item["State"]["Running"] is False)
+            elif cid not in changes:
+                require(binding == context["bindings"][cid]
+                        and self._recovery_status(item) == context["status"][cid])
+        for role in plan["sources"] | plan["facials"]:
+            self._original(role, retained=False, running=True)
+        require(self._schema() == SCHEMA_FINAL)
+        return proxy, bridge.adoption_runtime_binding(observed)
+
+    def recover(self, *, approval, timeout_seconds=120):
+        maintenance = self._maintenance
+        with maintenance._guard("apply-recovery", approval, authorization_fingerprint=approval):
+            require(type(timeout_seconds) is int and 0 < timeout_seconds <= 300)
+            context = self._recovery_snapshot()
+            require(bridge.digest(context) == approval)
+            journal_path = self.directory / "recovery.json"
+            record = {"phase": "started", "fingerprint": approval, "program": context["program"],
+                      "source_journal": context["journal"], "attempts": []}
+
+            def save(first=False):
+                value = json.dumps(record, sort_keys=True).encode()
+                if first:
+                    bridge._write_private_file(journal_path, value)
+                else:
+                    path = journal_path.with_name(".recovery-" + uuid.uuid4().hex)
+                    bridge._write_private_file(path, value)
+                    os.replace(path, journal_path)
+                private_files._sync_directory(self.directory)
+
+            def attempt(action, *args):
+                maintenance._check_lock()
+                require(bridge.digest(self._load()[1]) == context["journal"])
+                record["attempts"].append({"action": action, "arguments": list(args)})
+                save()
+                maintenance._docker(list(args), timeout=timeout_seconds)
+
+            save(first=True)
+            try:
+                parked = {}
+                for role, cid in sorted(context["candidates"].items()):
+                    item = self._candidate(role, cid, healthy=False, allow_exited=True)
+                    require(maintenance_module._binding(item) == context["bindings"][cid]
+                            and self._recovery_status(item) == context["status"][cid])
+                    if item["State"]["Running"]:
+                        attempt("stop-candidate", "stop", "--timeout", "-1", cid)
+                        item = self._candidate(role, cid, healthy=False, allow_exited=True)
+                        require(item["State"]["Status"] == "exited" and item["State"]["ExitCode"] in {0, 143})
+                    name = "pyp-post-b1-failed-" + role + "-" + cid[:12]
+                    attempt("park-candidate", "rename", cid, name)
+                    current = self._inspect(cid)
+                    require(current["Name"] == "/" + name and current["Image"] == item["Image"]
+                            and not current["State"]["Running"]
+                            and current["RestartCount"] == item["RestartCount"]
+                            and lifecycle_configuration(current) == lifecycle_configuration(item))
+                    parked[cid] = {"binding": maintenance_module._binding(current), "name": current["Name"]}
+
+                plan = self._program.payload
+                for role, source in (plan["sources"] | plan["facials"]).items():
+                    cid = source["item"]["Id"]
+                    item = self._inspect(cid)
+                    renamed = item["Name"] != source["item"]["Name"]
+                    self._original(role, retained=renamed, running=item["State"]["Running"])
+                    if renamed:
+                        require(not item["State"]["Running"])
+                        attempt("restore-original-name", "rename", cid, source["name"])
+                    if not item["State"]["Running"]:
+                        self._original(role, retained=False, running=False)
+                        attempt("start-original", "start", cid)
+                        deadline = time.monotonic() + timeout_seconds
+                        while True:
+                            item = self._inspect(cid)
+                            require(time.monotonic() < deadline and item["State"]["Running"]
+                                    and not item["State"]["OOMKilled"] and not item["State"]["Restarting"]
+                                    and item["RestartCount"] == source["item"]["RestartCount"])
+                            if item["State"].get("Health", {}).get("Status") == "healthy":
+                                break
+                            time.sleep(1)
+                    self._original(role, retained=False, running=True)
+
+                target, peers = self._recovered_peers(context, parked)
+                require(maintenance_module._binding(target) == context["proxy"])
+                record["phase"] = "proxy_reverse_attempted"
+                record["peer_digest"] = bridge.digest(peers)
+                save()
+                result = maintenance._reverse_for_recovery(self, context, parked, peers,
+                                                           approval=approval, timeout_seconds=timeout_seconds)
+                require(result["phase"] == "restored_verified" and self._recovered_peers(context, parked)[1] == peers)
+                record["phase"] = "recovered_verified"
+                save()
+                return {"phase": record["phase"], "sha": plan["sha"], "fingerprint": approval}
+            except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - preserve refused recovery evidence
+                record["phase"] = "refused"
+                save()
+                raise ValueError("post_b1_recovery_refused") from None
+
     def preflight(self, **arguments):
         if self._load()[1]["phase"] != "schema_expanded":
             return super().preflight(**arguments)
@@ -134,6 +336,17 @@ class PostB1Executor(PublicationExecutor):
             self._validate_resume_state()
             return {"phase": "preflight_verified", "sha": self._program.payload["sha"],
                     "fingerprint": self._program.fingerprint, "read_only": True}
+
+    def publish_services(self, *, approval, timeout_seconds=180):
+        run_id = getattr(self, "_publication_run_id", None)
+        if run_id is None:
+            return super().publish_services(approval=approval, timeout_seconds=timeout_seconds)
+        with self._maintenance._guard("publish-services", approval,
+                                      authorization_fingerprint=self._program.fingerprint):
+            journal = self._load()[1]
+            require(journal["phase"] == "schema_expanded" and "publication_run_id" not in journal)
+            self._record("schema_expanded", publication_run_id=run_id)
+            return super().publish_services(approval=approval, timeout_seconds=timeout_seconds)
 
     def execute(self, *, approval, compatibility_evidence, restore_evidence, authenticate,
                 data_timeout_seconds=1800, service_timeout_seconds=180, proxy_timeout_seconds=120):
@@ -151,7 +364,7 @@ class PostB1Executor(PublicationExecutor):
             return self.reopen(approval=approval, timeout_seconds=proxy_timeout_seconds)
 
 
-def load_prepared_post_b1(*, target_sha, candidate_sha256, program_fingerprint, authorize):
+def load_prepared_post_b1(*, target_sha, candidate_sha256, program_fingerprint, authorize, recovery=False):
     return _load_publication(target_sha=target_sha, candidate_sha256=candidate_sha256,
         program_fingerprint=program_fingerprint, authorize=authorize,
-        program_type=PostB1Program, executor_type=PostB1Executor, resume_schema=SCHEMA_FINAL)
+        program_type=PostB1Program, executor_type=PostB1Executor, resume_schema=SCHEMA_FINAL, recovery=recovery)

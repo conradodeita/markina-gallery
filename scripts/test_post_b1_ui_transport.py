@@ -284,3 +284,72 @@ def test_pinned_entry_uses_selected_git_objects_and_restores_checkout_modules():
     assert {path for path in reads if "post_b1_ui" in path} == {
         SHA + ":scripts/" + name + ".py" for name in
         ("post_b1_ui_caller", "post_b1_ui_release", "post_b1_ui_compatibility")}
+
+
+@pytest.mark.parametrize("mode", ["inventory", "apply"])
+def test_recovery_transport_separates_read_only_from_fingerprint_approval(tmp_path, mode):
+    inputs = environment() | {"POST_B1_PREFLIGHT_ONLY": "false", "POST_B1_RECOVERY_MODE": mode,
+                              "POST_B1_FAILED_RUN_ID": "42", "POST_B1_RECOVERY_FINGERPRINT": "d" * 64}
+    path = tmp_path / "recovery.json"
+    transport.render(path, inputs)
+    request = caller.parse_post_b1_request(path.read_bytes(), historical)
+    assert request["failed_run_id"] == 42 and request["recovery_mode"] == mode
+    assert request["recovery_fingerprint"] == ("d" * 64 if mode == "apply" else None)
+    assert "preflight" not in request
+    receipt = {"sha": SHA, "provenance": {"sha": SHA, "run_id": 7, "attempt": 1},
+               "phase": "recovered_verified" if mode == "apply" else "recovery_inventory_verified",
+               "fingerprint": "d" * 64, "candidate_count": 3}
+    assert transport.verify_receipt("post_b1_ui_receipt=" + json.dumps(receipt), inputs) == receipt
+    receipt["phase"] = "published_verified"
+    with pytest.raises(historical.CallerError):
+        transport.verify_receipt("post_b1_ui_receipt=" + json.dumps(receipt), inputs)
+    if mode == "apply":
+        inputs["POST_B1_RECOVERY_FINGERPRINT"] = "none"
+        with pytest.raises(historical.CallerError):
+            transport.render(tmp_path / "invalid.json", inputs)
+
+
+def test_recovery_workflow_is_dispatch_only_and_uses_production_environment():
+    path = Path(__file__).resolve().parents[1] / caller.RECOVERY_WORKFLOW
+    workflow = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert workflow["jobs"]["recover"]["environment"] == "production"
+    assert workflow["concurrency"]["group"] == "global-postgresql-publication"
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["mode"]["options"] == ["inventory", "apply"]
+
+
+@pytest.mark.parametrize("mode", ["inventory", "apply"])
+def test_recovery_gate_binds_the_failed_run_and_never_grants_publication(approval, monkeypatch, mode):
+    from types import SimpleNamespace
+
+    auth, responses = approval
+    request = auth._request
+    request.pop("preflight")
+    fingerprint = "d" * 64 if mode == "apply" else None
+    request.update(recovery_mode=mode, failed_run_id=42, recovery_fingerprint=fingerprint)
+    running = responses["/actions/runs/7"]
+    running.update(path=caller.RECOVERY_WORKFLOW,
+                   display_title=f"Post-B1 recovery {mode} {SHA} {'b' * 64} {'c' * 64} 42 {fingerprint or 'none'}")
+    prior = dict(running, path=caller.WORKFLOW, status="completed", conclusion="failure",
+                 display_title=f"Post-B1 apply {SHA} {'b' * 64} {'c' * 64}")
+    responses["/actions/runs/42"] = prior
+    responses["/actions/runs/42/approvals"] = responses["/actions/runs/7/approvals"]
+    auth.validate()
+    monkeypatch.setattr(auth, "bind", lambda executor: None)
+    executor = SimpleNamespace(_load=lambda: ({}, {"publication_run_id": 41}))
+    with pytest.raises(historical.CallerError):
+        auth.bind_recovery(executor)
+    executor._load = lambda: ({}, {"publication_run_id": 42})
+    auth.bind_recovery(executor)
+    if mode == "apply":
+        assert auth.authorize("apply-recovery", SHA, fingerprint)
+        assert auth.authorize("reverse-recovery", SHA, fingerprint)
+        with pytest.raises(historical.CallerError):
+            auth.authorize("apply-recovery", SHA, "e" * 64)
+    else:
+        assert auth.authorize("inventory-recovery", SHA, "c" * 64)
+        with pytest.raises(historical.CallerError):
+            auth.authorize("apply-recovery", SHA, "d" * 64)
+    for operation in ("apply", "publish-services", "execute-publication"):
+        with pytest.raises(historical.CallerError):
+            auth.authorize(operation, SHA, "c" * 64)
