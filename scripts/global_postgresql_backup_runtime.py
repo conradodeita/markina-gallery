@@ -40,6 +40,29 @@ def _require_writer_identity(
         raise bridge.BridgeError("b1_writer_identity_mismatch")
 
 
+def normalize_writer_lang(service: str, item: dict) -> tuple[dict, frozenset[str]]:
+    """Project the only bare Env entry a published B1 writer can carry."""
+    entries = item["Config"].get("Env") or []
+    if not isinstance(entries, list) or "LANG" not in entries:
+        return item, frozenset()
+    if service not in {"worker", "preview-adjustment-worker"} or entries.count("LANG") != 1:
+        raise bridge.BridgeError("environment_contract_invalid")
+    effective = [entry for entry in entries if entry != "LANG"]
+    if "LANG" in bridge.environment_map(effective):
+        raise bridge.BridgeError("environment_contract_ambiguous")
+    return item | {"Config": item["Config"] | {"Env": effective}}, frozenset({"LANG"})
+
+
+def writer_model_runtime(service: str, model: dict, item: dict) -> tuple[dict, frozenset[str]]:
+    """A bare LANG must agree with the reviewed model before semantic proof."""
+    effective, unset = normalize_writer_lang(service, item)
+    if unset:
+        environment = model.get("environment")
+        if not isinstance(environment, dict) or "LANG" not in environment or environment["LANG"] is not None:
+            raise bridge.BridgeError("environment_contract_invalid")
+    return effective, unset
+
+
 def prove_writer_model(
     service: str, document: dict, item: dict, image: dict, *,
     expected_container_id: str, expected_image_id: str, expected_project: str,
@@ -54,7 +77,9 @@ def prove_writer_model(
     if (document.get("name") != expected_project
             or not isinstance(services, dict) or service not in services):
         raise bridge.BridgeError("b1_writer_identity_mismatch")
-    return bridge._prove_service_model_fields(service, services[service], document, item, image)
+    model = services[service]
+    effective, unset = writer_model_runtime(service, model, item)
+    return bridge._prove_service_model_fields(service, model, document, effective, image, unset_environment=unset)
 
 
 @dataclass(frozen=True, repr=False)

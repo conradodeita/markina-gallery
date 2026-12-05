@@ -32,6 +32,10 @@ Na retomada de 05/12, a CI #1690 da candidata `9a31ee3d` confirmou que o smoke g
 
 O lint dos scripts do host também apontou UP017 em duas chamadas `datetime.now(timezone.utc)`. Essas chamadas SHALL preservar compatibilidade com Python 3.10 do host; executar o lint desse grupo com `--target-version py310`, em vez de introduzir `datetime.UTC`, indisponível nesse runtime. As regras continuam ativas com o runtime mínimo correto, sem ignorar UP017 ou adicionar noqa. Nenhum comportamento de tempo, backup ou publicação muda.
 
+### Preparação dos workers já publicados pela B1
+
+No runtime B1 publicado, os dois workers de aplicação têm um marcador literal LANG em Config.Env e LANG nulo no modelo privado, pois a imagem fornece LANG por padrão e a publicação preservou sua ausência efetiva. A preparação pós-B1 e a prova de drenagem SHALL reconhecer somente esse marcador e somente nesses dois roles, com conferência do modelo e da ausência de valor concorrente. Derivar uma cópia normalizada somente para a prova semântica, mantendo a projeção de identidade original. Se a imagem candidata fornece LANG, preservar a exclusão explícita. Se ela não o fornece, preservar a ausência sem inventar uma exclusão. A validação comum e a recusa para outras chaves ou serviços permanecem estritas.
+
 ## Risks / Trade-offs
 
 - Helpers compartilhados afetam o canal histórico → regressões devem provar recusa 0126/0133 inalterada e compatibilidade das evidências existentes.
