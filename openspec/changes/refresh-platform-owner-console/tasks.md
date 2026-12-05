@@ -60,8 +60,8 @@
 
 Plano, limites e critérios em `integration-b1.md`.
 
-- [ ] 8.1 Compor localmente a UI #458 sobre a B1 atual, reconciliando os conflitos e preservando os contratos posteriores, os três arquivos locais de fechamento B1 e a worktree fonte.
-- [ ] 8.2 Executar validações funcionais e de qualidade da composição, revisar diff/segredos e registrar evidências.
+- [x] 8.1 Compor localmente a UI #458 e a evolução de Aparência em `bind-tenant-appearance-palettes` sobre a B1 atual, preservando contratos e arquivos alheios. Fonte de dez paletas identificada e portada; hashes da fonte, fechamento B1 e hotfixes conferidos. Evidência em `integration-b1.md`.
+- [x] 8.2 Executar validações funcionais e de qualidade da composição, revisar diff/segredos e registrar evidências. Contratos dirigidos, build/TypeScript/lint, contraste e prova PostgreSQL 0134 A/B passaram; limites, skips e gates operacionais em `integration-b1.md`.
 - [ ] 8.3 Disponibilizar e conferir prévia navegável da nova composição com fixtures explicitamente identificadas.
 - [ ] 8.4 Publicar somente o commit da integração em branch de trabalho após gates locais e obter CI do SHA exato; aguardar resultado quando for a única pendência.
 - [ ] 8.5 Publicar a UI integrada somente após CI/revisão, inventário/plano de impacto e autorização operacional aplicável, por canal compatível com o schema 0133; verificar as telas autenticadas.

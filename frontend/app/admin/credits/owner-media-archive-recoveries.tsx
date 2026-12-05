@@ -116,7 +116,8 @@ export function OwnerMediaArchiveRecoveries({
         <li key={item.operation_id}>
           <div>
             <strong>{item.folder_name}</strong>
-            <span>{statusLabel(item.status)} · {item.duration_days} dias · {dateLabel(item.created_at)}</span>
+            <StatusBadge tone={item.status === "completed" ? "success" : item.status === "failed" ? "danger" : item.status === "queued" || item.status === "processing" ? "warning" : "neutral"}>{statusLabel(item.status)}</StatusBadge>
+            <span>{item.duration_days} dias · <time dateTime={item.created_at}>{dateLabel(item.created_at)}</time></span>
             <small>{item.owner_exempt ? "Isento" : `${item.fee_credits ?? "—"} créditos reservados/consumidos conforme o resultado`}</small>
             {item.last_error_code ? <small>Código: {item.last_error_code}</small> : null}
             {item.last_error ? <small>{item.last_error}</small> : null}
@@ -131,8 +132,8 @@ export function OwnerMediaArchiveRecoveries({
     </ol> : <SystemState title="Nenhuma recuperação registrada" detail="Pedidos, falhas e débitos desse tenant aparecerão aqui." />}
 
     {selected ? (
-      <form className={styles.retryForm} onSubmit={(event) => void retry(event)}>
-        <h4>Retry manual após falha comprovada</h4>
+      <form className={styles.retryForm} aria-labelledby="owner-archive-retry" onSubmit={(event) => void retry(event)}>
+        <h4 id="owner-archive-retry">Retry manual após falha comprovada</h4>
         <p>A mesma taxa do pedido que falhou será reservada novamente. Ela só será debitada após uma recuperação íntegra.</p>
         <label>Operação com falha
           <select required value={operationId} onChange={(event) => setOperationId(event.target.value)}>

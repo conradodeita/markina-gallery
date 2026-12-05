@@ -6,8 +6,8 @@ from fastapi import HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.acervo_context import owned_record, require_active_owner
-from app.auth import BrandingSettings, DerivedGallery, ParentGallery, Tenant, current_session
+from app.acervo_context import client_tenant_id, owned_record, require_active_owner
+from app.auth import BrandingSettings, DerivedGallery, ParentGallery, Role, Tenant, current_session
 from app.gallery_access import resolve_gallery_capability
 
 
@@ -31,6 +31,8 @@ def branding_tenant_id(db: Session, request: Request, access_token: str | None) 
         return capability.tenant_id
     try:
         session = current_session(request)
+        if session.role == Role.CLIENT:
+            return client_tenant_id(db, session.subject_id)
         require_active_owner(db, session.tenant_id)
         return session.tenant_id
     except HTTPException:
@@ -56,4 +58,4 @@ def technical_branding() -> dict:
     return {"login_title": "Sua galeria, do seu jeito.",
             "login_intro": "Entre para acessar fotos, seleções e entregas — ou gerenciar sua operação.",
             "login_helper": "Escolha seu tipo de acesso para continuar.",
-            "logo_url": None, "app_icon_url": None, "favicon_url": None}
+            "appearance_palette": "neutral", "logo_url": None, "app_icon_url": None, "favicon_url": None}

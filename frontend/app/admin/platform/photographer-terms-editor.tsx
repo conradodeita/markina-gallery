@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { MarkinaButton, SurfaceCard } from "../../ui-kit";
+import styles from "./platform-console.module.css";
 
 type Draft = {
   revision: string | null;
@@ -83,27 +84,35 @@ export function PhotographerTermsEditor() {
     finally { setBusy(false); }
   }
 
-  return <SurfaceCard>
+  return <SurfaceCard className={styles.panel}>
     <h2>Termos do fotógrafo</h2>
     <p>Edite e confira a prévia. Salvar cria apenas um rascunho; publicar exige confirmação e senha mais código do autenticador. Versões publicadas ficam preservadas.</p>
-    {!draft ? <p role="status">Carregando rascunho…</p> : <>
-      <form onSubmit={save}>
-        <label>Nome legal do provedor<input maxLength={160} value={draft.provider_legal_name} onChange={(event) => changeDraft({ provider_legal_name: event.target.value })} required /></label>
-        <label>E-mail público de suporte e privacidade<input type="email" maxLength={320} value={draft.provider_contact_email} onChange={(event) => changeDraft({ provider_contact_email: event.target.value })} required /></label>
+    {!draft ? <p className={styles.hint} role="status">Carregando rascunho…</p> : <>
+      <form className={styles.formPanel} onSubmit={save}>
+        <h3>Rascunho</h3>
+        <div className={styles.formFields}>
+          <label>Nome legal do provedor<input maxLength={160} value={draft.provider_legal_name} onChange={(event) => changeDraft({ provider_legal_name: event.target.value })} required /></label>
+          <label>E-mail público de suporte e privacidade<input type="email" maxLength={320} value={draft.provider_contact_email} onChange={(event) => changeDraft({ provider_contact_email: event.target.value })} required /></label>
+        </div>
         <label>Texto dos Termos<textarea rows={16} maxLength={50_000} value={draft.template_text} onChange={(event) => changeDraft({ template_text: event.target.value })} required /></label>
-        <details><summary>Prévia do rascunho</summary><pre style={{ whiteSpace: "pre-wrap", maxHeight: "30rem", overflow: "auto" }}>{preview}</pre></details>
+        <details className={styles.documentCard}><summary>Prévia do rascunho</summary><pre>{preview}</pre></details>
         <MarkinaButton disabled={busy}>Salvar rascunho</MarkinaButton>
       </form>
-      <form onSubmit={publish}>
+      <form className={styles.formPanel} onSubmit={publish}>
         <h3>Publicação explícita</h3>
-        <label><input type="checkbox" required checked={confirmPublish} onChange={(event) => setConfirmPublish(event.target.checked)} />Confirmo que revisei este rascunho e quero publicá-lo para novos aceites.</label>
-        <label>Senha atual do proprietário<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-        <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
+        <label className={styles.check}><input type="checkbox" required checked={confirmPublish} onChange={(event) => setConfirmPublish(event.target.checked)} />Confirmo que revisei este rascunho e quero publicá-lo para novos aceites.</label>
+        <div className={styles.formFields}>
+          <label>Senha atual do proprietário<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
+        </div>
         <MarkinaButton disabled={busy || !draft.revision || !confirmPublish}>Publicar nova versão</MarkinaButton>
       </form>
     </>}
-    {error ? <p role="alert">{error}</p> : null}{message ? <p role="status">{message}</p> : null}
+    {error ? <p className={styles.error} role="alert">{error}</p> : null}{message ? <p className={styles.hint} role="status">{message}</p> : null}
     <h3>Versões publicadas</h3>
-    {versions.length ? <ul>{versions.map((version) => <li key={version.version}>{version.version} · {new Date(version.published_at).toLocaleString("pt-BR")} · SHA-256 {version.template_sha256}</li>)}</ul> : <p>Nenhuma versão publicada.</p>}
+    {versions.length ? <ul className={styles.auditList}>{versions.map((version) => <li key={version.version}>
+      <p>{version.version} · {new Date(version.published_at).toLocaleString("pt-BR")}</p>
+      <p>SHA-256 <code>{version.template_sha256}</code></p>
+    </li>)}</ul> : <p>Nenhuma versão publicada.</p>}
   </SurfaceCard>;
 }

@@ -385,12 +385,17 @@ export function TenantClosureConsole({ tenantId, onUpdated }: { tenantId: string
     }
   }
 
-  const deletionOperations = data?.media_deletion.batch?.operations ?? [];
+  const deletionBatch = data?.media_deletion.batch;
+  const deletionOperations = deletionBatch?.operations ?? [];
   const deletionCompleted = deletionOperations.filter((item) => item.status === "completed").length;
   const deletionInProgress = deletionOperations.filter((item) => ["queued", "processing"].includes(item.status)).length;
   const deletionNeedsAttention = deletionOperations.filter((item) => ["failed", "cancelled", "reconciliation_required"].includes(item.status)).length;
 
-  return <section className={styles.panel} aria-labelledby="tenant-closure-heading">
+  const measurableDeletion = deletionBatch && Number.isSafeInteger(deletionBatch.object_count) &&
+    Number.isSafeInteger(deletionBatch.verified_deleted_object_count) && deletionBatch.object_count > 0 &&
+    deletionBatch.verified_deleted_object_count >= 0 && deletionBatch.verified_deleted_object_count <= deletionBatch.object_count;
+
+  return <section className={styles.panel} aria-labelledby="tenant-closure-heading" aria-busy={loading || busy}>
       <div className={styles.headingRow}>
         <div>
           <p className={styles.eyebrow}>Situação da conta</p>
@@ -434,8 +439,8 @@ export function TenantClosureConsole({ tenantId, onUpdated }: { tenantId: string
             </ul>}
           </div>
 
-          {data.profile_retention ? <div className={styles.deletion}>
-            <h4>Revisão dos dados cadastrais</h4>
+          {data.profile_retention ? <section className={styles.deletion} aria-labelledby="closure-profile-review">
+            <h4 id="closure-profile-review">Revisão dos dados cadastrais</h4>
             <p>Após dez anos do encerramento, você pode remover o CPF e o endereço cifrados do perfil. Nome, e-mail, referência protegida de CPF, histórico financeiro e aceites seguem suas regras de preservação.</p>
             <p>Se a conta for reaberta depois dessa redução, o fotógrafo deverá preencher novamente CPF e endereço antes de comprar créditos.</p>
             {data.profile_retention.state === "reduced" ? <p role="status">CPF e endereço não estão armazenados no perfil.{data.profile_retention.reduced_at ? ` Revisão registrada em ${utcDate(data.profile_retention.reduced_at)}.` : ""}</p>
@@ -447,10 +452,10 @@ export function TenantClosureConsole({ tenantId, onUpdated }: { tenantId: string
                   <label>Código do autenticador para reduzir o cadastro<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={profileTotp} onChange={(event) => setProfileTotp(event.target.value)} /></label>
                   <MarkinaButton variant="secondary" className="mk-button--danger" disabled={busy || loading || !confirmProfileReview || profilePhrase !== data.profile_retention.confirmation_phrase}>Remover CPF e endereço do perfil</MarkinaButton>
                 </form>}
-          </div> : null}
+          </section> : null}
 
-          <div className={styles.deletion}>
-            <h4>Revisão da mídia arquivada</h4>
+          <section className={styles.deletion} aria-labelledby="closure-media-review">
+            <h4 id="closure-media-review">Revisão da mídia arquivada</h4>
             <p>Esta ação é manual e permanente. Se iniciada, remove a mídia fria de todas as pastas desta conta e só conclui após conferir a ausência de cada arquivo. Pedidos, pagamentos e histórico financeiro permanecem registrados.</p>
             {data.media_deletion.batch ? <>
               <div className={styles.deletionSummary}>
@@ -458,6 +463,7 @@ export function TenantClosureConsole({ tenantId, onUpdated }: { tenantId: string
                 <p><span>Pastas</span><strong>{data.media_deletion.batch.cycle_count}</strong></p>
                 <p><span>Arquivos confirmados ausentes</span><strong>{data.media_deletion.batch.verified_deleted_object_count} de {data.media_deletion.batch.object_count}</strong></p>
               </div>
+              {measurableDeletion ? <progress className={styles.progress} aria-label="Verificação de ausência dos arquivos" value={deletionBatch.verified_deleted_object_count} max={deletionBatch.object_count} /> : null}
               <p role="status">{deletionCompleted} pasta(s) concluída(s), {deletionInProgress} na fila ou em andamento e {deletionNeedsAttention} com falha que requer atenção.</p>
               {deletionNeedsAttention > 0 && deletionInProgress > 0 ? <p>As demais pastas já autorizadas continuam na fila; operações com falha não são repetidas automaticamente.</p> : null}
               {data.media_deletion.batch.operations.some((item) => item.error_code) ? <ul className={styles.deletionErrors} aria-label="Falhas resumidas">
@@ -480,10 +486,10 @@ export function TenantClosureConsole({ tenantId, onUpdated }: { tenantId: string
               <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={deletionTotp} onChange={(event) => setDeletionTotp(event.target.value)} /></label>
               <MarkinaButton disabled={busy || loading || !acknowledgeDeletion || deletionPhrase !== data.media_deletion.confirmation_phrase}>Excluir mídia fria</MarkinaButton>
             </form> : <p className={styles.blocker}>{deletionBlockerLabel(data.media_deletion.blocker)}</p>}
-          </div>
+          </section>
 
-          <form className={styles.actionForm} onSubmit={requestRecovery}>
-            <h4>Solicitar recuperação do conteúdo arquivado</h4>
+          <form className={styles.actionForm} aria-labelledby="closure-request-recovery" onSubmit={requestRecovery}>
+            <h4 id="closure-request-recovery">Solicitar recuperação do conteúdo arquivado</h4>
             <p>A taxa configurada é fixa por pasta e ciclo; o saldo só é debitado após a recuperação verificada. Sem saldo suficiente, a operação não conclui. A capa isolada não tem cobrança adicional.</p>
             <label>Prazo de acesso após a recuperação
               <select value={duration} onChange={(event) => {
@@ -500,8 +506,8 @@ export function TenantClosureConsole({ tenantId, onUpdated }: { tenantId: string
             <MarkinaButton disabled={busy || loading || !acknowledgeRecovery}>Solicitar recuperação</MarkinaButton>
           </form>
 
-          {data.reopen_blocker === null ? <form className={styles.actionForm} onSubmit={reopen}>
-            <h4>Reabrir a conta</h4>
+          {data.reopen_blocker === null ? <form className={styles.actionForm} aria-labelledby="closure-reopen" onSubmit={reopen}>
+            <h4 id="closure-reopen">Reabrir a conta</h4>
             <p>A conta volta a ficar aberta. Se estiver suspensa, a suspensão será mantida. Os acessos anteriores não serão restaurados.</p>
             <label className={styles.confirm}><input type="checkbox" required checked={acknowledgeReopen} onChange={(event) => setAcknowledgeReopen(event.target.checked)} />Confirmo que a mídia foi recuperada e verificada e quero reabrir esta conta.</label>
             <label>Senha para reabrir a conta<input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>

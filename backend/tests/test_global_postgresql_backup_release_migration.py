@@ -138,14 +138,18 @@ def test_entrypoints_require_the_approved_migration_graph_before_database_access
     assert migration.main(["apply-backup-chain"]) == 1
 
 
-def test_versioned_image_graph_matches_the_approved_chain_without_database_access(
+def test_palette_image_requires_own_release_chain_before_database_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def unexpected_read() -> tuple[str, ...]:
         pytest.fail("image graph validation must not connect to a database")
 
     monkeypatch.setattr(migration, "_read_database_revisions", unexpected_read)
-    assert migration._verified_config().get_main_option("script_location")
+    scripts = migration.ScriptDirectory.from_config(migration._config())
+    assert scripts.get_heads() == ["20261204_0134"]
+    assert scripts.get_revision("20261204_0134").down_revision == "20261201_0133"
+    with pytest.raises(ReleaseMigrationError, match="image_revision_mismatch"):
+        migration._verified_config()
 
 
 def test_migration_target_only_checks_by_default_and_preserves_api_default() -> None:

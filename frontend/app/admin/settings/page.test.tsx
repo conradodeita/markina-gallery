@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import AdminSettingsPage, { calculateWatermarkPreviewFontSize } from "./page";
+import AdminSettingsPage from "./page";
+import { calculateWatermarkPreviewFontSize } from "./watermark-preview-font-size";
 
 
 const branding = {
@@ -50,7 +51,7 @@ describe("configurações administrativas de marca", () => {
     stubBrandingFetch(async () => new Response(JSON.stringify(branding)));
     render(<AdminSettingsPage />);
     await screen.findByRole("heading", { name: "Configurações" });
-    const groups = Array.from(document.querySelectorAll<HTMLDetailsElement>("main > details"));
+    const groups = Array.from(document.querySelectorAll<HTMLDetailsElement>("[data-settings-page] > details"));
     expect(groups).toHaveLength(7);
     expect(groups[0].open).toBe(true);
     expect(groups.slice(1).every((group) => !group.open)).toBe(true);

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import SystemMonitorPage, { Trend } from "./page";
+import SystemMonitorPage from "./page";
+import { Trend } from "./trend-chart";
 import { UserTree } from "./user-tree";
 import { MonitorActivity } from "../../monitor-activity";
 import { PUSH_LOGOUT_EVENT } from "../../push-device";

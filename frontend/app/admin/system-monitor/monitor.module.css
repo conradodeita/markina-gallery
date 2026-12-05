@@ -14,9 +14,9 @@
 .metric strong { font-size:1.5rem; overflow-wrap:anywhere; }
 .metric span, .metric small { color:var(--muted); }
 .badge { display:inline-block; font-size:.85rem; font-weight:500; border:1px solid currentColor; border-radius:20px; padding:5px 10px; color:var(--muted); }
-.badge[data-state="healthy"] { color:#25824f; }
-.badge[data-state="attention"], .badge[data-state="stale"] { color:#a16a00; }
-.badge[data-state="critical"] { color:#c33c40; }
+.badge[data-state="healthy"] { color:var(--mk-success); }
+.badge[data-state="attention"], .badge[data-state="stale"] { color:var(--mk-warning); }
+.badge[data-state="critical"] { color:var(--mk-danger); }
 .table { overflow:auto; max-width:100%; }
 .table table { width:100%; border-collapse:collapse; font-size:.9rem; }
 .table th, .table td { padding:12px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
@@ -36,5 +36,4 @@
 .hint summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:4px; }
 .hint p { margin:4px 0 12px; max-width:80ch; color:var(--muted); }
 
-.identity { --monitor-active:#166534; --monitor-inactive:#b91c1c; overflow-wrap:anywhere; text-align:left; }
-:global(html[data-theme="dark"]) .identity { --monitor-active:#86efac; --monitor-inactive:#fca5a5; }
+.identity { --monitor-active:var(--mk-success); --monitor-inactive:var(--mk-danger); overflow-wrap:anywhere; text-align:left; }

@@ -813,6 +813,17 @@ class BrandingSettingsInput(BaseModel):
         return cleaned
 
 
+APPEARANCE_PALETTE_VALUES = frozenset({
+    "neutral", "ruby", "green", "earth", "blue", "pink", "sun", "ocean", "violet", "amber",
+})
+
+
+class TenantAppearanceInput(BaseModel):
+    appearance_palette: Literal[
+        "neutral", "ruby", "green", "earth", "blue", "pink", "sun", "ocean", "violet", "amber",
+    ]
+
+
 class VisualProtectionSettingsInput(BaseModel):
     watermark_text: str = Field(min_length=1, max_length=120)
     watermark_font: Literal["sans-serif", "serif", "monospace", "DejaVuSans", "DejaVuSerif"]
@@ -2845,6 +2856,8 @@ def _branding_payload(
     settings: BrandingSettings, *, include_protection: bool = False, access_token: str | None = None
 ) -> dict[str, str | int | bool | None]:
     payload: dict[str, str | int | bool | None] = {
+        "appearance_palette": settings.appearance_palette
+        if settings.appearance_palette in APPEARANCE_PALETTE_VALUES else "neutral",
         "login_title": settings.login_title,
         "login_intro": settings.login_intro,
         "login_helper": settings.login_helper,
@@ -2907,6 +2920,18 @@ def update_admin_branding(
     audit(db, "branding.settings_updated", str(settings.id), tenant_id=tenant_id)
     db.commit()
     return _branding_payload(settings, include_protection=True)
+
+
+@app.patch("/admin/branding/appearance")
+def update_tenant_appearance(
+    payload: TenantAppearanceInput, request: Request, db: Session = Depends(db_session)
+) -> dict[str, str | int | bool | None]:
+    tenant_id = directory_tenant_id(db, request)
+    settings = branding_settings(db, tenant_id=tenant_id, create=True)
+    settings.appearance_palette = payload.appearance_palette
+    audit(db, "branding.appearance_palette_updated", str(settings.id), tenant_id=tenant_id)
+    db.commit()
+    return {"appearance_palette": settings.appearance_palette}
 
 
 @app.patch("/admin/branding/protection")

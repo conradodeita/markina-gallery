@@ -334,6 +334,10 @@ Antes da abertura comercial, a solução SHALL permitir recuperar dados PostgreS
 - **WHEN** o mesmo workflow autenticado envia somente `outcome=unknown` após a persistência de recibo seletivo íntegro e validado
 - **THEN** o sistema SHALL preservar o sucesso e seu vínculo, tratando o aviso como replay; recibos conflitantes ou malformados continuam sujeitos à invalidação conservadora
 
+#### Scenario: Paleta tenant-scoped em schema aditivo após B1
+- **WHEN** snapshot e cópia corrente descartáveis usam a revisão `20261204_0134` com a coluna allowlisted de paleta e as mesmas três relações suplementares conhecidas
+- **THEN** a recuperação SHALL preservar a paleta do Tenant recuperado conforme o snapshot, manter os demais dados e Tenants da cópia corrente e continuar recusando divergências de schema ou relações não classificadas
+
 ### Requirement: Bootstrap protegido sem dependência do Console
 
 A operação protegida de restore global SHALL aceitar operation_id vazio para ensaio independente da aplicação, preservando main, CI do SHA exato, aprovação production, fontes pinadas, alvo isolado e cleanup always. Um identificador informado MUST ser UUID válido e exigir o callback OIDC vinculado; sem identificador, o workflow SHALL omitir somente o callback e conservar recibo e resultado de cleanup. Nenhum UUID ou registro fictício SHALL ser criado para satisfazer o bootstrap.
