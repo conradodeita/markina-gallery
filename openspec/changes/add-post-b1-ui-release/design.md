@@ -24,6 +24,10 @@ O deploy comum fixa 0126 em deploy-prod-app-services.sh e production_app_compose
 
 ## CI do perfil pós-B1
 
+### Regressão da consulta de legado
+
+A CI #1691 delimitou uma regressão no orçamento existente de consultas de Vendas e pagamentos: a nova faceta de histórico legado acrescentou um EXISTS independente e elevou a carga sem filtros de 12 para 13 consultas. A correção da task 4.1 SHALL reutilizar `provider_payment_id` dos pedidos já carregados quando a consulta contém todo o histórico visível da conta. Quando pesquisa, cliente, galeria ou período restringirem o conjunto SQL, SHALL manter a consulta autoritativa tenant-scoped independente desses filtros. Filtros financeiros/provedor/método e paginação são aplicados posteriormente e MUST NOT restringir a evidência da faceta. Não ampliar o limite do teste, alterar pedidos/valores ou consultar outra conta.
+
 Na retomada de 05/12, a CI #1690 da candidata `9a31ee3d` confirmou que o smoke genérico da imagem ainda chamava `_verified_config` da B1. A recusa `global_backup_image_revision_mismatch` em AMD64/ARM64 é o comportamento histórico correto quando a imagem tem head 0134. O smoke do target migrate da candidata SHALL chamar `post_b1_ui_migration.verified_config`, como o bundle dedicado já faz, mantendo o teste backend de recusa histórica e sem acessar banco. Não alterar o helper B1 nem seus pins para aprovar a imagem nova.
 
 O lint dos scripts do host também apontou UP017 em duas chamadas `datetime.now(timezone.utc)`. Essas chamadas SHALL preservar compatibilidade com Python 3.10 do host; executar o lint desse grupo com `--target-version py310`, em vez de introduzir `datetime.UTC`, indisponível nesse runtime. As regras continuam ativas com o runtime mínimo correto, sem ignorar UP017 ou adicionar noqa. Nenhum comportamento de tempo, backup ou publicação muda.

@@ -70,8 +70,18 @@ def mixed_methods(admin_browser):  # noqa: F811
 
 
 @pytest.mark.parametrize("own_history", [False, True])
-def test_legacy_filter_availability_uses_only_own_history_independent_of_search(
-    admin_browser, own_history,  # noqa: F811
+@pytest.mark.parametrize("filters", [
+    pytest.param({}, id="all-history"),
+    pytest.param({"query": "sem-correspondencia"}, id="search"),
+    pytest.param({"client_id": "00000000-0000-4000-8000-000000000991"}, id="client"),
+    pytest.param({"parent_gallery_id": "00000000-0000-4000-8000-000000000992"}, id="gallery"),
+    pytest.param({"created_from": "2100-01-01T00:00:00Z"}, id="future-period"),
+    pytest.param({"created_to": "2000-01-01T00:00:00Z"}, id="past-period"),
+    pytest.param({"financial_status": "reported"}, id="financial-status"),
+    pytest.param({"payment_provider": "mercadopago"}, id="provider"),
+])
+def test_legacy_filter_availability_uses_only_own_history_independent_of_filters(
+    admin_browser, own_history, filters,  # noqa: F811
 ):
     with SessionLocal() as db:
         tenant_id = FIXTURE_TENANT_ID if own_history else uuid4()
@@ -96,9 +106,12 @@ def test_legacy_filter_availability_uses_only_own_history_independent_of_search(
         db.add(SaleOrderItem(tenant_id=tenant_id, sale_order_id=order.id,
                             photo_asset_id_snapshot=uuid4(), filename_snapshot="legacy.jpg", unit_price_cents=700))
         db.commit()
-    response = admin_browser.get("/admin/payment-communications", params={"query": "sem-correspondencia", "limit": 1})
+    response = admin_browser.get("/admin/payment-communications", params={**filters, "limit": 1})
     assert response.status_code == 200, response.text
-    assert response.json()["groups"] == []
+    if filters or not own_history:
+        assert response.json()["groups"] == []
+    else:
+        assert len(response.json()["groups"]) == 1
     assert response.json()["facets"]["legacy_provider_history"] is own_history
 
 

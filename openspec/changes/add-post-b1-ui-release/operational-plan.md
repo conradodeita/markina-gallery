@@ -2,7 +2,7 @@
 
 ## NO-GO atual
 
-A candidata permanece em branch/PR draft. Em 05/12, o proprietário solicitou continuar com o deploy após a revisão da prévia e conferência cliente: o aceite de avanço da UI está registrado na task 4.2. A CI #1690 de 9a31ee3d falhou; o ajuste focado do smoke 0134/lint py310 exige nova CI do SHA corrigido. Nenhuma prova operacional é substituída por esse pedido. Não despachar workflows operacionais, instalar suporte, importar imagens, parar serviços ou aplicar migration antes dos gates técnicos e da apresentação do inventário/impacto/fingerprint da operação concreta. A task 2.2 também conserva a lacuna de recuperação após uma troca parcial de serviço; estado incerto é preservado, não reexecutado cegamente.
+A candidata permanece em branch/PR draft. Em 05/12, o proprietário solicitou continuar com o deploy após a revisão da prévia e conferência cliente: o aceite de avanço da UI está registrado na task 4.2. A CI #1691 de 3dcf607a validou smoke 0134/lint py310 e builds nativos, mas revelou uma regressão no orçamento de consultas de Vendas e pagamentos. A correção local dessa leitura passou em 25 testes e exige CI do próximo SHA. Nenhuma prova operacional é substituída por esse pedido. Não despachar workflows operacionais, instalar suporte, importar imagens, parar serviços ou aplicar migration antes dos gates técnicos e da apresentação do inventário/impacto/fingerprint da operação concreta. A task 2.2 também conserva a lacuna de recuperação após uma troca parcial de serviço; estado incerto é preservado, não reexecutado cegamente.
 
 ## Inventário obrigatório antes de qualquer mutação
 

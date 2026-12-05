@@ -14409,11 +14409,6 @@ def _payment_dashboard_data(
     cursor=None, limit=20, export_all=False, include_selections=True, payment_provider=None,
     payment_method=None,
 ) -> dict[str, object]:
-    legacy_provider_history = bool(db.scalar(select(select(SaleOrder.id).where(
-        SaleOrder.tenant_id == tenant_id,
-        SaleOrder.provider_payment_id.is_not(None),
-        visible_sale_order_condition(tenant_id=tenant_id),
-    ).exists())))
     if payment_provider or payment_method:
         include_selections = False
     if created_from and created_to and created_from > created_to:
@@ -14458,6 +14453,19 @@ def _payment_dashboard_data(
         order_query = order_query.where(SaleOrder.created_at <= created_to)
 
     order_rows = list(db.execute(order_query))
+    if normalized_query or client_id or parent_gallery_id or created_from or created_to:
+        # SQL filters can hide the account's legacy history from this result.
+        legacy_provider_history = bool(db.scalar(select(select(SaleOrder.id).where(
+            SaleOrder.tenant_id == tenant_id,
+            SaleOrder.provider_payment_id.is_not(None),
+            visible_sale_order_condition(tenant_id=tenant_id),
+        ).exists())))
+    else:
+        # These rows contain all visible orders; financial filters and paging
+        # are applied later. Reuse loaded columns without another SQL roundtrip.
+        legacy_provider_history = any(
+            order.provider_payment_id is not None for order, _client, _gallery, _parent in order_rows
+        )
     order_ids = [order.id for order, _client, _gallery, _parent in order_rows]
     order_entities = [row[0] for row in order_rows]
     mp_payments = mercadopago_for_orders(db, order_entities, tenant_id=tenant_id)
