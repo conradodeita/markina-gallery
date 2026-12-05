@@ -34,6 +34,8 @@ A evolução posterior estava fora dos commits da PR: modal com dez paletas, per
 
 ## Preview
 
+A candidata também inclui `load-overview-before-storage`: resumo, armazenamento e carteira independentes na Visão Geral. Diagnóstico READ ONLY confirmou 14,73 s na coleta física fria e 4,52 ms no COUNT; os testes de pendência/falha, compatibilidade da API, build e lint passaram. O card mostra “Calculando…” e recebe um snapshot concluído; não interpola progresso. Evidência detalhada na change própria. Nenhuma publicação dessa correção foi realizada.
+
 Índice: `http://127.0.0.1:3147/`. Visão Geral: `http://127.0.0.1:3148/admin` → Opções da conta → Aparência. Console: `/admin/platform`, seção Armazenamento externo e recuperação. Fotógrafo: `/admin/credits`, Recuperação de arquivos frios. Todas essas telas usam fixtures; URLs HTTP 200 conferidos. PATCH da fixture ruby e sua presença no bootstrap SSR foram conferidos, sem persistência real.
 
 Arquivo frio solicita pasta/ciclo inteiro por 30 dias, progresso por arquivo, reserva durante execução, débito somente no cenário de sucesso, liberação em falha e retenção da reserva em incerteza. Esses estados são selecionados manualmente no índice, sem simular prova operacional. A UI atual não possui formulário de restauração lógica por Tenant.

@@ -108,12 +108,14 @@ function formatStorage(bytes: number | null, available: boolean) {
 export default function AdminPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [failed, setFailed] = useState(false);
+  const [storage, setStorage] = useState<Pick<Summary["storage"], "bytes" | "available"> | null>(null);
+  const [storageState, setStorageState] = useState<"loading" | "ready" | "failed">("loading");
   const [wallet, setWallet] = useState<CreditWallet | null>(null);
   const [creditEntries, setCreditEntries] = useState<CreditEntry[]>([]);
   const [walletState, setWalletState] = useState<"loading" | "ready" | "failed">("loading");
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/admin/validation-summary", { credentials: "same-origin", signal: controller.signal })
+    fetch("/api/admin/validation-summary?include_storage=false", { credentials: "same-origin", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error();
         setSummary(await response.json());
@@ -121,6 +123,25 @@ export default function AdminPage() {
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         setFailed(true);
+      });
+
+    fetch("/api/admin/photo-storage-summary", {
+      credentials: "same-origin", cache: "no-store", signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const result = await response.json() as Partial<Summary["storage"]>;
+        if (typeof result.available !== "boolean"
+          || (result.bytes !== null && (typeof result.bytes !== "number" || !Number.isSafeInteger(result.bytes) || result.bytes < 0))) throw new Error();
+        return { bytes: result.bytes, available: result.available };
+      })
+      .then((result) => {
+        setStorage(result);
+        setStorageState("ready");
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setStorageState("failed");
       });
 
     fetch("/api/admin/credits/wallet", {
@@ -210,11 +231,12 @@ export default function AdminPage() {
         <OverviewMetric
           icon="collections"
           label="Armazenamento de fotos"
-          value={formatStorage(summary.storage.bytes, summary.storage.available)}
+          value={storageState === "loading" ? <span role="status">Calculando…</span>
+            : formatStorage(storage?.bytes ?? null, storageState === "ready" && Boolean(storage?.available))}
           detail={`${summary.storage.photo_count} ${
             summary.storage.photo_count === 1 ? "foto" : "fotos"
           }`}
-          tone={summary.storage.available ? "neutral" : "warning"}
+          tone={storageState === "loading" || storage?.available ? "neutral" : "warning"}
         />
       </section>
       <div className={styles.operations}>

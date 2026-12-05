@@ -3055,9 +3055,21 @@ def public_branding_asset(
     )
 
 
+@app.get("/admin/photo-storage-summary")
+def admin_photo_storage_summary(
+    request: Request, response: Response, db: Session = Depends(db_session)
+) -> dict[str, int | bool | None]:
+    tenant_id = directory_tenant_id(db, request)
+    require_admin(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    storage = measure_owned_photo_storage(db, tenant_id=tenant_id)
+    return {"bytes": storage.bytes, "available": storage.available}
+
+
 @app.get("/admin/validation-summary")
 def admin_validation_summary(
-    request: Request, response: Response, db: Session = Depends(db_session)
+    request: Request, response: Response, db: Session = Depends(db_session),
+    include_storage: bool = True,
 ) -> dict[str, object]:
     """Resumo seguro para o painel visual do fotógrafo."""
     tenant_id = directory_tenant_id(db, request)
@@ -3161,14 +3173,14 @@ def admin_validation_summary(
             value = value.replace(tzinfo=timezone.utc)  # noqa: UP017 -- compatibilidade com Python 3.10
         return value.astimezone(timezone.utc).isoformat()  # noqa: UP017 -- compatibilidade com Python 3.10
 
-    storage = measure_owned_photo_storage(db, tenant_id=tenant_id)
+    storage = measure_owned_photo_storage(db, tenant_id=tenant_id) if include_storage else None
     return {
         "environment": getenv("APP_ENV", "development"),
         "version": getenv("APP_VERSION", "local"),
         "storage": {
             "photo_count": int(db.scalar(select(func.count()).select_from(PhotoAsset).where(PhotoAsset.tenant_id == tenant_id)) or 0),
-            "bytes": storage.bytes,
-            "available": storage.available,
+            "bytes": storage.bytes if storage else None,
+            "available": storage.available if storage else False,
         },
         "counts": {
             "clients": db.scalar(select(func.count(Client.id)).where(

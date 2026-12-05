@@ -114,11 +114,51 @@ function dashboardFetcher(summaryPayload: unknown = summary, wallet: TestWallet 
     if (String(input) === "/api/admin/credits/wallet") {
       return Promise.resolve(new Response(JSON.stringify({ wallet, entries }), { status: 200 }));
     }
+    if (String(input) === "/api/admin/photo-storage-summary") {
+      return Promise.resolve(new Response(JSON.stringify((summaryPayload as typeof summary).storage), { status: 200 }));
+    }
     return Promise.resolve(new Response(JSON.stringify(summaryPayload), { status: 200 }));
   });
 }
 
 describe("painel operacional", () => {
+  it("mostra o painel antes de a medição de bytes terminar, sem interpolar o total", async () => {
+    let finishStorage!: (response: Response) => void;
+    const storage = new Promise<Response>((resolve) => { finishStorage = resolve; });
+    const fetcher = vi.fn((input: string | URL | Request) => {
+      if (String(input) === "/api/admin/photo-storage-summary") return storage;
+      if (String(input) === "/api/admin/credits/wallet") {
+        return Promise.resolve(new Response(JSON.stringify({ wallet: finiteWallet, entries: [] })));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ...summary, storage: {
+        photo_count: 5, bytes: null, available: false,
+      } })));
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<AdminPage />);
+    expect(await screen.findByRole("heading", { name: "Seu próximo passo está à vista." })).toBeTruthy();
+    expect(screen.getByText("Calculando…")).toBeTruthy();
+    expect(screen.getByText("Galerias públicas")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Nova galeria" })).toBeTruthy();
+    expect(screen.queryByText("512 MB")).toBeNull();
+    expect(fetcher.mock.calls.some(([input]) => String(input) === "/api/admin/validation-summary?include_storage=false")).toBe(true);
+    finishStorage(new Response(JSON.stringify({ bytes: 512 * 1024 * 1024, available: true })));
+    expect(await screen.findByText("512 MB")).toBeTruthy();
+    expect(screen.queryByText("Calculando…")).toBeNull();
+  });
+
+  it("mantém o painel e não repete a coleta quando o endpoint de armazenamento falha", async () => {
+    const baseFetch = dashboardFetcher();
+    const fetcher = vi.fn((input: string | URL | Request) => String(input) === "/api/admin/photo-storage-summary"
+      ? Promise.resolve(new Response(null, { status: 503 })) : baseFetch(input));
+    vi.stubGlobal("fetch", fetcher);
+    render(<AdminPage />);
+    expect(await screen.findByText("Indisponível")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Seu próximo passo está à vista." })).toBeTruthy();
+    expect(screen.getByText("Galerias públicas")).toBeTruthy();
+    expect(fetcher.mock.calls.filter(([input]) => String(input) === "/api/admin/photo-storage-summary")).toHaveLength(1);
+  });
+
   it("mostra os indicadores e atalhos enquanto a carteira carrega, antes de exibir o saldo e o histórico vazio", async () => {
     let replyToWallet!: (response: Response) => void;
     const walletResponse = new Promise<Response>((resolve) => {
@@ -257,7 +297,8 @@ it("mantém a Visão Geral sem card nem consultas de diagnóstico mesmo para pro
   expect(screen.queryByText("Diagnóstico sob demanda")).toBeNull();
   expect(screen.queryByRole("heading", { name: "Capacidade e filas" })).toBeNull();
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
-    "/api/admin/validation-summary",
+    "/api/admin/validation-summary?include_storage=false",
+    "/api/admin/photo-storage-summary",
     "/api/admin/credits/wallet",
   ]);
 });
@@ -265,7 +306,7 @@ it("mantém a Visão Geral sem card nem consultas de diagnóstico mesmo para pro
 it("preserva o resumo operacional quando a API da carteira está indisponível", async () => {
   const fetcher = vi.fn((input: string | URL | Request) => String(input) === "/api/admin/credits/wallet"
     ? Promise.resolve(new Response(JSON.stringify({ detail: "Indisponível" }), { status: 503 }))
-    : Promise.resolve(new Response(JSON.stringify(summary), { status: 200 })));
+    : Promise.resolve(new Response(JSON.stringify(String(input) === "/api/admin/photo-storage-summary" ? summary.storage : summary), { status: 200 })));
   vi.stubGlobal("fetch", fetcher);
   render(<AdminPage />);
 

@@ -64,4 +64,4 @@ Plano, limites e critérios em `integration-b1.md`.
 - [x] 8.2 Executar validações funcionais e de qualidade da composição, revisar diff/segredos e registrar evidências. Contratos dirigidos, build/TypeScript/lint, contraste e prova PostgreSQL 0134 A/B passaram; limites, skips e gates operacionais em `integration-b1.md`.
 - [ ] 8.3 Disponibilizar e conferir prévia navegável da nova composição com fixtures explicitamente identificadas.
 - [ ] 8.4 Publicar somente o commit da integração em branch de trabalho após gates locais e obter CI do SHA exato; aguardar resultado quando for a única pendência.
-- [ ] 8.5 Publicar a UI integrada somente após CI/revisão, inventário/plano de impacto e autorização operacional aplicável, por canal compatível com o schema 0133; verificar as telas autenticadas.
+- [ ] 8.5 Publicar a UI integrada somente após CI/revisão, inventário/plano de impacto e autorização operacional aplicável, por canal compatível com a base publicada 0133 e a migration aditiva 0134 de Aparência; verificar as telas autenticadas.
