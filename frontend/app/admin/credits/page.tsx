@@ -350,9 +350,9 @@ export default function CreditsPage() {
   return (
     <div className={styles.page}>
       <PageHeading
-        eyebrow="Carteira"
-        title="Créditos de fotografia"
-        detail="Acompanhe o saldo da sua conta e as movimentações relacionadas aos uploads de conteúdo."
+        eyebrow={capabilityState === "owner" ? "Área do proprietário" : capabilityState === "photographer" ? "Carteira" : "Créditos"}
+        title={capabilityState === "owner" ? "Créditos e compras" : "Créditos de fotografia"}
+        detail={capabilityState === "owner" ? "Gerencie pacotes, carteiras e revisões de compras dos fotógrafos." : "Acompanhe o saldo da sua conta e as movimentações relacionadas aos uploads de conteúdo."}
       />
 
       {walletState === "loading" ? (
@@ -514,7 +514,7 @@ export default function CreditsPage() {
         <SystemState tone="error" title="Permissões de gestão indisponíveis" detail="A carteira continua separada; não foi possível consultar os recursos administrativos." />
       ) : capabilityState === "owner" ? (
         <>
-        <SurfaceCard className={styles.card}>
+        <SurfaceCard className={`${styles.card} ${styles.ownerCatalog}`}>
           <div className={styles.sectionHeading}>
             <div>
               <p className="eyebrow">Proprietário da plataforma</p>
@@ -559,9 +559,14 @@ export default function CreditsPage() {
                   <label>Moeda ISO (opcional)<input maxLength={3} autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
                   <label className={styles.descriptionField}>Descrição (opcional)<textarea maxLength={500} rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
                   <label className={styles.activeField}><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /> Ativar pacote</label>
-                  <label>Senha atual para alterar pacote<input type="password" autoComplete="current-password" required value={packagePassword} onChange={(event) => setPackagePassword(event.target.value)} /></label>
-                  <label>Código do autenticador para alterar pacote<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={packageTotp} onChange={(event) => setPackageTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
                 </div>
+                <fieldset className={styles.packageConfirmation}>
+                  <legend>Confirmação do proprietário</legend>
+                  <div className={styles.formGrid}>
+                    <label>Senha atual para alterar pacote<input type="password" autoComplete="current-password" required value={packagePassword} onChange={(event) => setPackagePassword(event.target.value)} /></label>
+                    <label>Código do autenticador para alterar pacote<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={packageTotp} onChange={(event) => setPackageTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                  </div>
+                </fieldset>
                 {packageMessage ? <p className={styles.formMessage} role="status">{packageMessage}</p> : null}
                 <div className={styles.formActions}>
                   <MarkinaButton disabled={savingPackage}>{savingPackage ? "Salvando…" : editingPackageId ? "Salvar alterações" : "Criar pacote"}</MarkinaButton>

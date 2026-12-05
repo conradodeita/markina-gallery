@@ -4,7 +4,14 @@ from uuid import uuid4
 
 import pytest
 
-from app.auth import MercadoPagoAccount, MercadoPagoPayment, SaleOrderItem, SessionLocal
+from app.auth import (
+    MercadoPagoAccount,
+    MercadoPagoPayment,
+    ProviderPayment,
+    SaleOrderItem,
+    SessionLocal,
+    Tenant,
+)
 from tests.test_payment_status_visual_groups import (  # noqa: F401
     FIXTURE_TENANT_ID,
     Client,
@@ -60,6 +67,39 @@ def mixed_methods(admin_browser):  # noqa: F811
             ids[(provider, method)] = str(order.id)
         db.commit()
     return ids
+
+
+@pytest.mark.parametrize("own_history", [False, True])
+def test_legacy_filter_availability_uses_only_own_history_independent_of_search(
+    admin_browser, own_history,  # noqa: F811
+):
+    with SessionLocal() as db:
+        tenant_id = FIXTURE_TENANT_ID if own_history else uuid4()
+        if not own_history:
+            db.add(Tenant(id=tenant_id, photographer_name="Outra conta sintética"))
+            db.flush()
+        client = Client(tenant_id=tenant_id, full_name="Histórico sintético", phone_e164="+5511999978881")
+        parent = ParentGallery(tenant_id=tenant_id, name="Acervo sintético antigo")
+        db.add_all([client, parent])
+        db.flush()
+        gallery = DerivedGallery(tenant_id=tenant_id, parent_gallery_id=parent.id, client_id=client.id, name="Legado")
+        payment = ProviderPayment(tenant_id=tenant_id, client_id=client.id,
+                                  checkout_key=str(uuid4()), cart_revision="synthetic",
+                                  total_cents=700, handle_snapshot="retired-synthetic", configuration_version=1,
+                                  verification_profile="synthetic-only", state="awaiting_payment")
+        db.add_all([gallery, payment])
+        db.flush()
+        order = SaleOrder(tenant_id=tenant_id, client_id=client.id, derived_gallery_id=gallery.id,
+                          payment_status="pending", total_cents=700, provider_payment_id=payment.id)
+        db.add(order)
+        db.flush()
+        db.add(SaleOrderItem(tenant_id=tenant_id, sale_order_id=order.id,
+                            photo_asset_id_snapshot=uuid4(), filename_snapshot="legacy.jpg", unit_price_cents=700))
+        db.commit()
+    response = admin_browser.get("/admin/payment-communications", params={"query": "sem-correspondencia", "limit": 1})
+    assert response.status_code == 200, response.text
+    assert response.json()["groups"] == []
+    assert response.json()["facets"]["legacy_provider_history"] is own_history
 
 
 @pytest.mark.parametrize("provider,method", [

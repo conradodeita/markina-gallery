@@ -549,10 +549,11 @@ export function OwnerCreditOperations() {
           <SystemState tone="error" title="Fila de revisão indisponível" detail={reviewQueueError || "Não foi possível consultar as ocorrências."} />
         ) : reviewQueue.length ? (
           <>
-          <div className={styles.reviewStepUp}>
+          <fieldset className={`${styles.stepUp} ${styles.reviewStepUp}`}>
+            <legend>Confirmação da revisão financeira</legend>
             <label>Senha atual para revisão financeira<input type="password" autoComplete="current-password" required disabled={financialMutationInFlight} value={reviewPassword} onChange={(event) => setReviewPassword(event.target.value)} /></label>
             <label>Código do autenticador para revisão financeira<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={financialMutationInFlight} value={reviewTotp} onChange={(event) => setReviewTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
-          </div>
+          </fieldset>
           <ol className={styles.reviewItems}>
             {reviewQueue.map((item) => (
               <li key={item.purchase_id}>
@@ -599,7 +600,8 @@ export function OwnerCreditOperations() {
       </section>
 
       <>
-        <div className={styles.tenantPicker}>
+        <section className={styles.tenantPicker} aria-labelledby="credit-tenant-search-heading">
+          <h3 id="credit-tenant-search-heading">Consultar carteira</h3>
           <div className={styles.tenantViewControls}>
             <label htmlFor="credit-tenant-view">
               Visualizar fotógrafos
@@ -635,7 +637,7 @@ export function OwnerCreditOperations() {
             onKeyDown={handleSearchKeyDown}
           />
           <span className={styles.searchHint}>Digite ao menos dois caracteres ou selecione uma opção. A ordem alfabética usa o nome quando disponível e o e-mail para perfis legados.</span>
-        </div>
+        </section>
 
         {listState === "loading" ? (
           <SystemState tone="loading" title="Buscando fotógrafos" detail="Consultando sugestões autorizadas pelo proprietário." />
@@ -765,17 +767,20 @@ export function OwnerCreditOperations() {
                     <SystemState tone="error" title="Carteira indisponível para operações" detail="Corrija a inconsistência antes de conceder ou revogar créditos." />
                   ) : (
                     <div className={styles.forms}>
-                      <form className={styles.operationForm} onSubmit={grantCredits}>
-                        <h3>Conceder créditos</h3>
+                      <form className={styles.operationForm} aria-labelledby="credit-grant-heading" onSubmit={grantCredits}>
+                        <h3 id="credit-grant-heading">Conceder créditos</h3>
                         <label>Quantidade<input type="number" min="1" step="1" required disabled={financialMutationInFlight} value={grantQuantity} onChange={(event) => setGrantQuantity(event.target.value)} /></label>
                         <label>Referência da concessão<input maxLength={240} required disabled={financialMutationInFlight} value={grantReference} onChange={(event) => setGrantReference(event.target.value)} /></label>
-                        <label>Senha atual<input type="password" autoComplete="current-password" required disabled={financialMutationInFlight} value={grantPassword} onChange={(event) => setGrantPassword(event.target.value)} /></label>
-                        <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={financialMutationInFlight} value={grantTotp} onChange={(event) => setGrantTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                        <fieldset className={styles.stepUp}>
+                          <legend>Confirmação da concessão</legend>
+                          <label>Senha atual<input type="password" autoComplete="current-password" required disabled={financialMutationInFlight} value={grantPassword} onChange={(event) => setGrantPassword(event.target.value)} /></label>
+                          <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={financialMutationInFlight} value={grantTotp} onChange={(event) => setGrantTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                        </fieldset>
                         <MarkinaButton disabled={financialMutationInFlight}>{saving === "grant" ? "Registrando…" : "Conceder créditos"}</MarkinaButton>
                       </form>
 
-                      <form className={styles.operationForm} onSubmit={revokeCredits}>
-                        <h3>Revogar créditos não utilizados</h3>
+                      <form className={styles.operationForm} aria-labelledby="credit-revoke-heading" onSubmit={revokeCredits}>
+                        <h3 id="credit-revoke-heading">Revogar créditos não utilizados</h3>
                         {activeGrantSources.length ? (
                           <>
                             <label>Concessão de origem
@@ -793,8 +798,11 @@ export function OwnerCreditOperations() {
                             </label>
                              <label>Quantidade<input type="number" min="1" max={activeGrantSources.find((grant) => grant.id === revokeGrantId)?.revocable_quantity} step="1" required disabled={financialMutationInFlight} value={revokeQuantity} onChange={(event) => setRevokeQuantity(event.target.value)} /></label>
                              <label>Referência da revogação<input maxLength={240} required disabled={financialMutationInFlight} value={revokeReference} onChange={(event) => setRevokeReference(event.target.value)} /></label>
-                             <label>Senha atual<input type="password" autoComplete="current-password" required disabled={financialMutationInFlight} value={revokePassword} onChange={(event) => setRevokePassword(event.target.value)} /></label>
-                             <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={financialMutationInFlight} value={revokeTotp} onChange={(event) => setRevokeTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                             <fieldset className={styles.stepUp}>
+                               <legend>Confirmação da revogação</legend>
+                               <label>Senha atual<input type="password" autoComplete="current-password" required disabled={financialMutationInFlight} value={revokePassword} onChange={(event) => setRevokePassword(event.target.value)} /></label>
+                               <label>Código do autenticador<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={financialMutationInFlight} value={revokeTotp} onChange={(event) => setRevokeTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
+                             </fieldset>
                              <MarkinaButton variant="secondary" disabled={financialMutationInFlight || !revokeGrantId}>{saving === "revoke" ? "Registrando…" : "Revogar créditos"}</MarkinaButton>
                           </>
                         ) : (

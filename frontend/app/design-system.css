@@ -1,7 +1,7 @@
 /* Componentes compartilhados construídos sobre os tokens globais. */
 .mk-button { min-height:44px; border-radius:var(--mk-radius-sm); box-shadow:var(--mk-shadow-sm); font-weight:700; }
-.mk-button--primary { background:var(--mk-brand); box-shadow:var(--mk-shadow-sm); }
-.mk-button--primary:hover { background:var(--mk-brand-strong); }
+.mk-button--primary { background:var(--mk-action); color:var(--mk-action-ink); box-shadow:var(--mk-shadow-sm); }
+.mk-button--primary:hover { background:var(--mk-action-hover); color:var(--mk-action-ink); }
 .mk-button--secondary { background:var(--mk-surface); border-color:var(--mk-border); }
 .mk-button--quiet { box-shadow:none; }
 .mk-card { border-color:var(--mk-border); border-radius:var(--mk-radius-md); box-shadow:var(--mk-shadow-sm); }
@@ -24,7 +24,7 @@
 .admin-topbar { min-height:76px; gap:var(--mk-space-5); border-color:var(--mk-border); background:rgb(255 255 255 / 92%); }
 .admin-brand { min-width:130px; gap:3px; }.admin-brand span { color:var(--mk-brand); }.admin-brand small { color:var(--muted); font-size:.7rem; font-weight:600; letter-spacing:0; }
 .admin-topbar nav { gap:var(--mk-space-1); scrollbar-width:none; }.admin-topbar nav a { position:relative; padding:10px 12px; color:var(--mk-ink-muted); }
-.admin-topbar nav a[aria-current="page"] { background:var(--mk-brand); color:#fff; }.admin-topbar nav a[aria-current="page"]::after { position:absolute; bottom:-12px; left:50%; width:5px; height:5px; border-radius:50%; background:var(--mk-brand); content:""; transform:translateX(-50%); }
+.admin-topbar nav a[aria-current="page"] { background:var(--mk-action); color:var(--mk-action-ink); }.admin-topbar nav a[aria-current="page"]::after { position:absolute; bottom:-12px; left:50%; width:5px; height:5px; border-radius:50%; background:var(--mk-action); content:""; transform:translateX(-50%); }
 .admin-exit { border:1px solid transparent; }.admin-exit:hover { border-color:var(--mk-border); background:var(--mk-surface); }
 .dashboard-section-detail { color:var(--muted); font-size:.85rem; max-width:45ch; margin:0 0 18px; line-height:1.5; }
 .client-frame { background:linear-gradient(160deg,var(--mk-surface) 0%,var(--mk-canvas) 60%,var(--mk-surface-subtle) 100%); }.client-topbar { min-height:76px; border-color:var(--mk-border); background:rgb(255 255 255 / 88%); backdrop-filter:blur(12px); }.client-brand small { margin-top:3px; color:var(--muted); font-size:.69rem; font-weight:550; }.client-library-link { display:inline-flex; min-height:40px; align-items:center; padding:0 12px; border:1px solid var(--mk-border); border-radius:999px; background:var(--mk-surface); color:var(--mk-brand); }

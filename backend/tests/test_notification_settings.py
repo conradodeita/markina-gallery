@@ -81,7 +81,12 @@ def test_configuration_api_is_admin_only_and_validates_templates():
     response = client.get("/admin/notification-settings")
     assert response.status_code == 200
     settings = response.json()["settings"]
-    assert len(settings) == 7
+    assert len(settings) == 8
+    reminder = next(item for item in settings if item["event_type"] == "open_selection_reminder")
+    assert reminder["allowed_variables"] == ["numero_fotos", "url_carrinho"]
+    assert reminder["push_enabled"] is False and reminder["whatsapp_enabled"] is False
+    assert "12 foto(s)" in reminder["preview"]["push_body"]
+    assert "https://fotografo.exemplo/library/cart" in reminder["preview"]["whatsapp_body"]
     private_photos = next(item for item in settings if item["event_type"] == "private_photos_ready")
     assert "link_galeria" not in private_photos["allowed_variables"]
     assert "link_galeria" in private_photos["whatsapp_variables"]

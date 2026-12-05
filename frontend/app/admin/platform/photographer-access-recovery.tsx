@@ -104,10 +104,10 @@ export function PhotographerAccessRecovery({ tenantId }: { tenantId: string }) {
       <p>Nome, CPF, telefone cadastrado e número conectado ao WhatsApp não comprovam identidade por si só. Não envie documentos ou fotos por este painel.</p>
     </details>
     <MarkinaButton type="button" variant="secondary" disabled={busy} onClick={() => { setMessage(""); void lookup(); }}>Consultar atendimentos de recuperação</MarkinaButton>
-    {unavailable ? <p>Esta conta não está disponível para este atendimento. A identidade do proprietário e contas legadas possuem caminhos próprios.</p> : null}
+    {unavailable ? <p className={styles.unavailable}>Esta conta não está disponível para este atendimento. A identidade do proprietário e contas legadas possuem caminhos próprios.</p> : null}
     {target ? <>
-      <p>Contato atual: {target.email_masked}</p>
-      <details open={target.requests.length === 0}>
+      <div className={styles.target}><p>Contato atual: {target.email_masked}</p></div>
+      <details className={styles.request} open={target.requests.length === 0}>
       <summary>Iniciar novo atendimento de recuperação</summary>
       <form onSubmit={start}>
         <label>Novo e-mail do fotógrafo<input name="recoveryEmail" type="email" autoComplete="off" maxLength={320} required /></label>
@@ -121,10 +121,10 @@ export function PhotographerAccessRecovery({ tenantId }: { tenantId: string }) {
       <h4>Atendimentos recentes</h4>
       {target.requests.length ? <ul>{target.requests.map((row) => <li key={row.request_id} data-state={row.state}>
         <span className={styles.badge}>{labels[row.state]}</span>
-        <small>Iniciado em {new Date(row.created_at).toLocaleString("pt-BR")}</small>
+        <small>Iniciado em <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString("pt-BR")}</time></small>
         {row.state === "email_pending" || row.state === "email_verified" ? <>
           <p>{row.state === "email_pending" ? "Próximo passo: o fotógrafo confirma o link recebido e escolhe a senha." : "Próximo passo: confira o atendimento e autorize a troca abaixo."}</p>
-          <small>Válido até {new Date(row.expires_at).toLocaleString("pt-BR")}. Consulte novamente para atualizar.</small>
+          <small>Válido até <time dateTime={row.expires_at}>{new Date(row.expires_at).toLocaleString("pt-BR")}</time>. Consulte novamente para atualizar.</small>
           <p className={styles.factor}>{row.reset_totp ? "O autenticador perdido será desativado na conclusão." : "O autenticador atual será preservado."}</p>
         </> : null}
         {row.state === "email_verified" ? <form onSubmit={(event) => void commit(event, row.request_id)}>

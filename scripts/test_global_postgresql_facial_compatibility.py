@@ -47,7 +47,7 @@ def proof(staged_publication, monkeypatch):
                 previous([*maintenance_module.DOCKER, "inspect", cid]))[0] for cid in command[1:]])
         if command[0] == "create":
             labels = dict(command[i + 1].split("=", 1) for i, value in enumerate(command) if value == "--label")
-            role = labels[compatibility.PREFIX + ".role"]
+            role = labels[controller.label_prefix + ".role"]
             assert controller._load()["phase"] == role + "_create_attempted"
             index = next(i for i, value in enumerate(command) if value.startswith("sha256:"))
             cid = f"{800 + len(setup.commands):064x}"
@@ -68,14 +68,14 @@ def proof(staged_publication, monkeypatch):
             return cid
         if command[0] == "start" and command[-1] in setup.owned:
             item = setup.owned[command[-1]]
-            role = item["Config"]["Labels"][compatibility.PREFIX + ".role"]
+            role = item["Config"]["Labels"][controller.label_prefix + ".role"]
             assert controller._load()["phase"] == role + "_start_attempted"
             item["State"].update(Running=role == "db", Status="running" if role == "db" else "exited")
             setup.commands.append(command)
             if role == "migrate" and setup.fault == "migration":
                 item["State"]["ExitCode"] = 1
             if role in compatibility.CLASSES:
-                return json.dumps({"schema_head": "wrong" if setup.fault == "schema" else "20261201_0133",
+                return json.dumps({"schema_head": "wrong" if setup.fault == "schema" else controller.schema_final,
                                    "empty_claim": True, "tables": 100})
             return ""
         if command[0] == "exec" and command[1] in setup.owned:

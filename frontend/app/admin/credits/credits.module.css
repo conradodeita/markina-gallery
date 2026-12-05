@@ -4,6 +4,47 @@
   min-width: 0;
 }
 
+.page :global(.mk-page-heading) {
+  margin: 0 0 .5rem;
+}
+
+.page :global(.mk-page-heading h1) {
+  margin: .55rem 0;
+  font-size: clamp(1.95rem, 3.35vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -.055em;
+  line-height: 1.12;
+}
+
+.page :global(.mk-page-heading .eyebrow) {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  padding: .35rem .65rem;
+  border-radius: 999px;
+  background: var(--overview-gold-soft);
+  color: var(--overview-gold);
+  font-size: .69rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+}
+
+.page :global(.mk-page-heading .eyebrow)::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.page :global(.mk-card) {
+  border-color: var(--overview-border);
+  border-radius: 16px;
+  background: var(--overview-surface);
+  box-shadow: 0 1px 2px #27180005;
+}
+
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -186,7 +227,8 @@
 }
 
 .catalogPackage:has(.catalogAction:disabled) {
-  opacity: 0.7;
+  opacity: 1;
+  border-style: dashed;
   transform: none;
 }
 
@@ -386,17 +428,18 @@
 .purchaseError {
   margin: 0;
   padding: 12px 14px;
-  border-inline-start: 4px solid var(--danger, #a93636);
+  border-inline-start: 4px solid var(--mk-danger);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--danger, #a93636) 7%, var(--mk-surface, #fff));
+  background: color-mix(in srgb, var(--mk-danger) 7%, var(--mk-surface));
+  color: var(--mk-danger);
 }
 
 .testNotice {
   margin: 0;
   padding: 11px 13px;
   border-radius: 9px;
-  color: #6a4a08;
-  background: #fff4ce;
+  color: var(--mk-warning);
+  background: var(--mk-warning-soft);
   font-weight: 700;
 }
 
@@ -423,6 +466,44 @@
 
 .packageForm h3 {
   margin: 0;
+}
+
+.ownerCatalog {
+  display: grid;
+  gap: 1rem;
+}
+
+.ownerCatalog .packageList {
+  gap: .65rem;
+}
+
+.ownerCatalog .package {
+  margin: 0;
+  padding: .85rem 1rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.ownerCatalog .packageForm {
+  margin: 0;
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-md);
+}
+
+.packageConfirmation {
+  min-width: 0;
+  margin: 0;
+  padding: .8rem .95rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+}
+
+.packageConfirmation legend {
+  padding-inline: .35rem;
+  font-weight: 750;
 }
 
 .formGrid {

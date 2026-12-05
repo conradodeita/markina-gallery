@@ -17,11 +17,11 @@
 .summary::-webkit-details-marker { display:none; }
 .summary:focus-visible { outline:3px solid var(--focus); outline-offset:-3px; border-radius:12px; }
 .check { display:grid; flex:0 0 29px; width:29px; height:29px; place-items:center; border:1px solid var(--line); border-radius:50%; color:var(--muted); font-size:1rem; font-weight:800; }
-.checkComplete { border-color:#2d7046; background:#e8f3ea; color:#21673b; }
+.checkComplete { border-color:var(--mk-success); background:var(--mk-success-soft); color:var(--mk-success); }
 .summaryText { display:grid; flex:1; gap:3px; }
 .summaryText strong { color:var(--ink); font-size:.98rem; }
 .summaryText > span { font-size:.8rem; }
-.completeText { color:#276a3d; }
+.completeText { color:var(--mk-success); }
 .pendingText { color:var(--muted); }
 .chevron { display:inline-block; color:var(--muted); font-size:1.25rem; line-height:1; transition:transform .15s ease; }
 .step[open] .chevron { transform:rotate(180deg); }

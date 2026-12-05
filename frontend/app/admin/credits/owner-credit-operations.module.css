@@ -54,8 +54,10 @@
   display: grid;
   gap: 12px;
   min-width: 0;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--line);
+  padding: clamp(.7rem, 2vw, 1rem);
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
 }
 
 .reviewSummary {
@@ -112,6 +114,23 @@
   margin: 4px 0 14px;
 }
 
+.stepUp {
+  display: grid;
+  min-width: 0;
+  gap: .65rem;
+  margin-inline: 0;
+  padding: .65rem .8rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+}
+
+.stepUp legend {
+  padding-inline: .35rem;
+  font-size: .87rem;
+  font-weight: 750;
+}
+
 .reviewStepUp label {
   display: grid;
   gap: 6px;
@@ -151,6 +170,15 @@
 
 .tenantPicker {
   margin-top: 18px;
+  padding: .85rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-subtle);
+}
+
+.tenantPicker h3 {
+  margin: 0 0 .4rem;
+  font-size: 1.05rem;
 }
 
 .tenantViewControls {
@@ -246,8 +274,11 @@
   justify-content: space-between;
   gap: 14px;
   margin-top: 18px;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
+  padding: .85rem;
+  border: 1px solid var(--mk-border);
+  border-inline-start: 3px solid var(--mk-brand);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
 }
 
 .tenantIdentity > div {

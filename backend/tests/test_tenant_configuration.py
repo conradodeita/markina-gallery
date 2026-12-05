@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException, Response
 from PIL import Image
+from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app import admin_account, auth, main
@@ -83,6 +84,32 @@ def test_branding_generico_e_link_invalido_nao_caem_na_conta_da_sessao(client_db
     configured[1]["tenant"].status = "suspended"
     client_db.commit()
     assert main.public_branding(request(), Response(), links[1][0], client_db) == technical_branding()
+
+
+def test_paleta_tenant_scoped_enum_default_e_exposicao_publica_minima(client_db, configured):
+    first, second = configured
+    assert main.admin_branding(first["admin_request"], client_db)["appearance_palette"] == "neutral"
+    assert main.admin_branding(second["admin_request"], client_db)["appearance_palette"] == "neutral"
+
+    first_result = main.update_tenant_appearance(
+        main.TenantAppearanceInput(appearance_palette="green"), first["admin_request"], client_db,
+    )
+    second_result = main.update_tenant_appearance(
+        main.TenantAppearanceInput(appearance_palette="ruby"), second["admin_request"], client_db,
+    )
+    assert first_result["appearance_palette"] == "green"
+    assert second_result["appearance_palette"] == "ruby"
+    assert main.admin_branding(first["admin_request"], client_db)["appearance_palette"] == "green"
+    assert main.admin_branding(second["admin_request"], client_db)["appearance_palette"] == "ruby"
+
+    first_public = main.public_branding(first["customer_request"], Response(), None, client_db)
+    second_public = main.public_branding(second["customer_request"], Response(), None, client_db)
+    assert first_public["appearance_palette"] == "green"
+    assert second_public["appearance_palette"] == "ruby"
+    assert not {"tenant_id", "watermark_text", "watermark_color", "app_icon_key"} & first_public.keys()
+
+    with pytest.raises(ValidationError):
+        main.TenantAppearanceInput(appearance_palette="coral")
 
 
 def test_assets_marca_namespace_own_legacy_e_cache_privado(client_db, configured, links, tmp_path, monkeypatch):

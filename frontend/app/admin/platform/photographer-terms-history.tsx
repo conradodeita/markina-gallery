@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { SurfaceCard } from "../../ui-kit";
+import styles from "./platform-console.module.css";
 
 type Acceptance = {
   id: string;
@@ -30,18 +31,18 @@ export function PhotographerTermsHistory({ tenantId }: { tenantId: string }) {
     return () => { active = false; };
   }, [tenantId]);
 
-  return <SurfaceCard>
+  return <SurfaceCard className={styles.panel}>
     <h2>Histórico de aceite dos Termos</h2>
-    {error ? <p role="alert">Não foi possível consultar os protocolos de aceite.</p> : null}
-    {items === null && !error ? <p role="status">Consultando protocolos…</p> : null}
-    {items?.length === 0 ? <p>Nenhum aceite registrado para esta conta.</p> : null}
-    {items?.map((item) => <details key={item.id}>
+    {error ? <p className={styles.error} role="alert">Não foi possível consultar os protocolos de aceite.</p> : null}
+    {items === null && !error ? <p className={styles.hint} role="status">Consultando protocolos…</p> : null}
+    {items?.length === 0 ? <p className={styles.hint}>Nenhum aceite registrado para esta conta.</p> : null}
+    {items?.map((item) => <details className={styles.documentCard} key={item.id}>
       <summary>{item.version} · {new Date(item.accepted_at).toLocaleString("pt-BR", { timeZone: "UTC" })} UTC</summary>
       <p>Provedor: {item.provider_identity}</p>
       <p>Fotógrafo: {item.photographer_identity}</p>
       <p>SHA-256: {item.sha256}</p>
       <p>Ambiente: {item.environment}</p>
-      <pre style={{ whiteSpace: "pre-wrap" }}>{item.text}</pre>
+      <pre>{item.text}</pre>
     </details>)}
   </SurfaceCard>;
 }

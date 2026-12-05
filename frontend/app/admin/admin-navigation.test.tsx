@@ -32,4 +32,10 @@ describe("navegação administrativa", () => {
     render(<AdminNavigation />);
     expect(screen.getByRole("link", { name: "Créditos" }).getAttribute("aria-current")).toBe("page");
   });
+
+  it("omite a conferência avulsa por identificador", () => {
+    mockPathname.mockReturnValue("/admin");
+    render(<AdminNavigation />);
+    expect(screen.queryByRole("link", { name: "Conferência de prévias" })).toBeNull();
+  });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { MarkinaButton } from "../../ui-kit";
+import { MarkinaButton, StatusBadge } from "../../ui-kit";
 import styles from "./photographer-access-recovery.module.css";
 
 type Reason = "lost_device" | "authenticator_unavailable" | "assisted_recovery";
@@ -76,13 +76,20 @@ export function PhotographerTotpSupport({ tenantId }: { tenantId: string }) {
     finally { if (!active.signal.aborted) setBusy(false); }
   }
 
-  return <section className={`${styles.panel} ${styles.factorPanel}`} aria-labelledby="totp-assistance-title">
-    <h3 id="totp-assistance-title">Recuperação assistida do autenticador</h3>
-    <p>Consulte o acesso do fotógrafo selecionado para atender uma perda de aparelho ou dificuldade com o autenticador.</p>
-    <MarkinaButton type="button" disabled={busy} onClick={() => { setMessage(""); void lookup(); }}>Consultar recuperação de acesso</MarkinaButton>
-    {target?.available === false ? <p>Esta conta não está disponível para recuperação assistida do autenticador.</p> : null}
+  return <section className={`${styles.panel} ${styles.factorPanel}`} aria-labelledby="totp-assistance-title" aria-busy={busy}>
+    <header className={styles.actionHeader}>
+      <div className={styles.heading}>
+        <h3 id="totp-assistance-title">Recuperação assistida do autenticador</h3>
+        <p>Consulte o acesso do fotógrafo selecionado para atender uma perda de aparelho ou dificuldade com o autenticador.</p>
+      </div>
+      <MarkinaButton type="button" variant="secondary" disabled={busy} onClick={() => { setMessage(""); void lookup(); }}>Consultar recuperação de acesso</MarkinaButton>
+    </header>
+    {target?.available === false ? <p className={styles.unavailable}>Esta conta não está disponível para recuperação assistida do autenticador.</p> : null}
     {target?.available ? <>
-      <p>Conta: {target.email_masked}</p>
+      <div className={styles.target}>
+        <p>Conta: {target.email_masked}</p>
+        <StatusBadge tone={target.totp_enabled ? "success" : "neutral"}>{target.totp_enabled ? "Autenticador ativo" : "Autenticador desativado"}</StatusBadge>
+      </div>
       {target.totp_enabled && target.version ? <form onSubmit={revoke}>
         <p>Confirme com sua senha e seu autenticador de proprietário. A revogação encerra as sessões do fotógrafo e permite voltar ao login por senha.</p>
         <label>Motivo do atendimento<select required value={reason} onChange={(event) => setReason(event.target.value as Reason | "")}>

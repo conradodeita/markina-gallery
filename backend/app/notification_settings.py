@@ -60,6 +60,9 @@ def validate_text(event_type: str, body: str, limit: int, *, channel: str | None
 
 
 def render_text(event_type: str, body: str, values: dict[str, str], limit: int) -> str:
+    if event_type == "open_selection_reminder":
+        from app.open_selection_reminder import render_reminder
+        return render_reminder(body, values, limit)
     body = validate_text(event_type, body, limit)
     # Valores são nomes/referências, nunca HTML/URL ou instruções para o navegador.
     safe = {key: re.sub(r"[^\w .’'\-]", "", str(values.get(key, "")), flags=re.UNICODE)
@@ -78,6 +81,9 @@ def render_text(event_type: str, body: str, values: dict[str, str], limit: int) 
 def render_whatsapp_text(event_type: str, body: str, values: dict[str, str], limit: int,
                          *, expected_gallery_host: str | None = None) -> str:
     """Render approved text values and server-generated transactional URLs only."""
+    if event_type == "open_selection_reminder":
+        from app.open_selection_reminder import render_reminder
+        return render_reminder(body, values, limit)
     from urllib.parse import urlsplit
     from uuid import UUID
 
@@ -176,6 +182,8 @@ def setting_for(db: Session, event_type: str, *, tenant_id: UUID,
         with notification_savepoint(db):
             setting = NotificationSetting(tenant_id=tenant_id, event_type=event_type, whatsapp_body=body,
                                           push_title=definition.title, push_body=definition.body)
+            if event_type == "open_selection_reminder":
+                setting.push_enabled = setting.whatsapp_enabled = False
             db.add(setting)
             db.flush()
     except IntegrityError:
@@ -237,14 +245,17 @@ def setting_payload(setting: NotificationSetting) -> dict:
         "push_body": setting.push_body, "version": setting.version,
         "preview": {
             "push_title": render_text(setting.event_type, setting.push_title,
-                                       {"cliente": "Cliente", "galeria": "Galeria", "pedido": "1234abcd",
+                                       {"numero_fotos": "12", "url_carrinho": "https://fotografo.exemplo/library/cart",
+                                        "cliente": "Cliente", "galeria": "Galeria", "pedido": "1234abcd",
                                         "contexto_pagamento": "da compra 1234abcd"}, 60),
             "push_body": render_text(setting.event_type, setting.push_body,
-                                      {"cliente": "Cliente", "galeria": "Galeria", "pedido": "1234abcd",
+                                      {"numero_fotos": "12", "url_carrinho": "https://fotografo.exemplo/library/cart",
+                                        "cliente": "Cliente", "galeria": "Galeria", "pedido": "1234abcd",
                                        "contexto_pagamento": "da compra 1234abcd"}, 140),
             "whatsapp_body": render_whatsapp_text(
                 setting.event_type, setting.whatsapp_body,
-                {"cliente": "Cliente", "galeria": "Galeria", "pedido": "1234abcd",
+                {"numero_fotos": "12", "url_carrinho": "https://fotografo.exemplo/library/cart",
+                                        "cliente": "Cliente", "galeria": "Galeria", "pedido": "1234abcd",
                  "contexto_pagamento": "da compra 1234abcd",
                  "link_compras": "https://fotografo.exemplo/library/purchases#order-00000000-0000-4000-8000-000000000000",
                  "link_galeria": "https://fotografo.exemplo/public-galleries/00000000-0000-4000-8000-000000000000"},
@@ -308,7 +319,8 @@ def save_setting(db: Session, event_type: str, values: dict, *, tenant_id: UUID)
 def enqueue_event(db: Session, *, event_type: str, event_key: str, values: dict[str, str],
                   target_path: str, recipients: list[UUID], parent_gallery_id=None,
                   derived_gallery_id=None, client_id=None, sale_order_id=None,
-                  tenant_id: UUID, financial_reconciliation: bool = False) -> NotificationEvent:
+                  tenant_id: UUID, financial_reconciliation: bool = False,
+                  channels: frozenset[str] | None = None) -> NotificationEvent:
     """Só persiste na transação chamadora. Nunca envia, commita ou reproduz histórico."""
     _require_event_tenant(db, event_type, tenant_id, financial_reconciliation)
     for model, resource_id in ((ParentGallery, parent_gallery_id), (DerivedGallery, derived_gallery_id),
@@ -334,6 +346,9 @@ def enqueue_event(db: Session, *, event_type: str, event_key: str, values: dict[
     if existing:
         return existing
     setting = setting_for(db, event_type, tenant_id=tenant_id, financial_reconciliation=financial_reconciliation)
+    if event_type == "open_selection_reminder":
+        from app.open_selection_reminder import cart_url
+        values = {**values, "url_carrinho": cart_url(db, tenant_id)}
     whatsapp_values = dict(values)
     gallery_hostname = None
     whatsapp_gallery_link_required = (event_type == "private_photos_ready"
@@ -416,7 +431,7 @@ def enqueue_event(db: Session, *, event_type: str, event_key: str, values: dict[
             db.add(event)
             db.flush()
             for recipient in set(recipients):
-                if setting.whatsapp_enabled:
+                if setting.whatsapp_enabled and (channels is None or "whatsapp" in channels):
                     global_gate_enabled = os.getenv("TRANSACTIONAL_WHATSAPP_ENABLED", "false").lower() == "true"
                     whatsapp_status = "queued" if whatsapp_event_gate_open(
                         event_type, global_gate_enabled=global_gate_enabled,
@@ -432,7 +447,7 @@ def enqueue_event(db: Session, *, event_type: str, event_key: str, values: dict[
                                                client_recipient_id=recipient if definition.recipient == "client" else None,
                                                admin_recipient_id=recipient if definition.recipient == "admin" else None,
                                                status=whatsapp_status, last_error=whatsapp_error))
-                if setting.push_enabled:
+                if setting.push_enabled and (channels is None or "push" in channels):
                     subscriptions = db.scalars(select(PushSubscription).where(
                         PushSubscription.tenant_id == tenant_id,
                         PushSubscription.subject_id == recipient,

@@ -1,0 +1,79 @@
+name: Compatibilidade protegida do schema pós-B1
+run-name: Post-B1 compatibility ${{ github.sha }} ${{ inputs.inventory_fingerprint }}
+on:
+  workflow_dispatch:
+    inputs:
+      inventory_fingerprint:
+        description: Digest completo do contexto privado de compatibilidade revisado no host.
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+jobs:
+  validate-source:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validar CI e contexto antes da revisão
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          POST_B1_COMPATIBILITY: ${{ inputs.inventory_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$POST_B1_COMPATIBILITY" =~ ^[a-f0-9]{64}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+          printf 'sha=%s\ncompatibility=%s\n' "$GITHUB_SHA" "$POST_B1_COMPATIBILITY" >> "$GITHUB_STEP_SUMMARY"
+  post-b1-schema-compatibility:
+    needs: validate-source
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Revalidar CI após aprovação
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+      - name: Executar somente a prova sintética revisada
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          POST_B1_COMPATIBILITY: ${{ inputs.inventory_fingerprint }}
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          umask 077
+          b1_temp="$(mktemp -d "$RUNNER_TEMP/pyp-post-b1.XXXXXX")"
+          trap 'rm -f -- "$b1_temp/request.json" "$b1_temp/receipt.txt" "$b1_temp/key" "$b1_temp/known_hosts"; rmdir -- "$b1_temp"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$b1_temp/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$b1_temp/known_hosts"
+          python -m scripts.render_post_b1_ui_request "$b1_temp/request.json"
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          ssh -i "$b1_temp/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$b1_temp/known_hosts" -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" "SSH_ORIGINAL_COMMAND=MARKINA_POST_B1_UI_SHA=$GITHUB_SHA /usr/local/sbin/markina-gallery-preflight-ssh-wrapper" \
+            < "$b1_temp/request.json" | tee "$b1_temp/receipt.txt"
+          python -m scripts.render_post_b1_ui_request --verify-receipt "$b1_temp/receipt.txt"
+          cat "$b1_temp/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
