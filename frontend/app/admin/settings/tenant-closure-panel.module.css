@@ -2,7 +2,7 @@
 .heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
 .heading h2 { margin:4px 0 0; }
 .badge { flex:0 0 auto; padding:6px 11px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:.82rem; font-weight:700; }
-.badge[data-state="closing"] { border-color:#a85c22; background:#fff4e8; color:#8a4316; }
+.badge[data-state="closing"] { border-color:var(--mk-warning); background:var(--mk-warning-soft); color:var(--mk-warning); }
 .content { display:grid; gap:14px; min-width:0; color:var(--ink); }
 .content > p { margin:0; max-width:78ch; line-height:1.55; }
 .content h3 { margin:0 0 8px; font-size:1rem; }

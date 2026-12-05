@@ -33,6 +33,40 @@ from tests.test_tenant_foundation import tenant_db as foundation_tenant_db
 tenant_db = foundation_tenant_db
 
 
+def test_validation_summary_can_skip_physical_storage_collection(admin_api, monkeypatch):
+    api, _, _ = admin_api
+
+    def unexpected_scan(*_args, **_kwargs):
+        pytest.fail("fast overview must not collect physical storage")
+
+    monkeypatch.setattr(main, "measure_owned_photo_storage", unexpected_scan)
+    response = api.get("/admin/validation-summary?include_storage=false")
+    assert response.status_code == 200
+    assert response.json()["storage"] == {"photo_count": 0, "bytes": None, "available": False}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_photo_storage_summary_uses_session_tenant_and_rejects_anonymous(admin_api, monkeypatch):
+    from app.storage_metrics import PhotoStorageMeasurement
+
+    api, owner, _ = admin_api
+    measured_tenants = []
+
+    def measure(_db, *, tenant_id):
+        measured_tenants.append(tenant_id)
+        return PhotoStorageMeasurement(bytes=2048, available=True)
+
+    monkeypatch.setattr(main, "measure_owned_photo_storage", measure)
+    response = api.get("/admin/photo-storage-summary")
+    assert response.status_code == 200
+    assert response.json() == {"bytes": 2048, "available": True}
+    assert response.headers["cache-control"] == "private, no-store"
+    assert measured_tenants == [owner.id]
+    api.cookies.clear()
+    assert api.get("/admin/photo-storage-summary").status_code == 403
+    assert measured_tenants == [owner.id]
+
+
 def test_validation_summary_aggregates_only_current_tenant(tenant_db, admin_api, monkeypatch):
     from app.storage_metrics import PhotoStorageMeasurement
 

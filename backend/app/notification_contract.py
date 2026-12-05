@@ -51,10 +51,18 @@ DEFINITIONS = {
         "Suas fotos estão prontas! Acesse {{link_compras}} para abrir seu álbum.",
         ("link_compras",),
     ),
+    "open_selection_reminder": NotificationDefinition(
+        "Lembrete de seleção em aberto", "client", "Sua seleção de fotos",
+        "Você selecionou {{numero_fotos}} foto(s). Finalize em {{url_carrinho}}.",
+        ("numero_fotos", "url_carrinho"),
+        "Olá! Você selecionou {{numero_fotos}} foto(s), mas ainda não finalizou. "
+        "Se quiser concluir, acesse {{url_carrinho}}. As fotos serão removidas em breve.",
+    ),
 }
 
 
 TRANSACTIONAL_WHATSAPP_GATED_EVENTS = frozenset({
+    "open_selection_reminder",
     "first_access",
     "first_selection",
     "private_photos_ready",
@@ -62,7 +70,7 @@ TRANSACTIONAL_WHATSAPP_GATED_EVENTS = frozenset({
 
 
 def whatsapp_event_gate_open(event_type: str, *, global_gate_enabled: bool) -> bool:
-    """Apply the rollout gate only to the three newer notification events."""
+    """Preserve the rollout gate for non-financial transactional events."""
     if event_type.startswith("payment_") or event_type == "order_delivery_ready":
         return True
     return event_type in TRANSACTIONAL_WHATSAPP_GATED_EVENTS and global_gate_enabled

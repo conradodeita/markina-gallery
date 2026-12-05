@@ -5,7 +5,7 @@
 .step summary::-webkit-details-marker { display:none; }
 .step summary small { display:block; margin-top:3px; color:var(--muted); }
 .complete,.pending { display:grid; place-items:center; width:30px; height:30px; flex:0 0 30px; border-radius:50%; border:1px solid var(--line); }
-.complete { background:#e8f3ea; color:#21673b; border-color:#2d7046; }
+.complete { background:var(--mk-success-soft); color:var(--mk-success); border-color:var(--mk-success); }
 .pending { color:var(--muted); }
 .chevron { margin-left:auto; color:var(--muted); }
 .content { display:grid; gap:12px; padding:0 16px 16px; }

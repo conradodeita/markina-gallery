@@ -31,7 +31,7 @@
 .field input::placeholder { color:var(--mk-ink-muted); opacity:.85; }
 .field input:focus-visible,.copyRow input:focus-visible,.panel button:focus-visible,.panel summary:focus-visible,.panel a:focus-visible,.method input:focus-visible { outline:3px solid var(--mk-focus); outline-offset:3px; }
 .panel button { min-height:44px; white-space:normal; }
-.fields:disabled { opacity:.65; }
+.fields:disabled { opacity:1; }
 .tip { padding:16px 18px; border-left:3px solid var(--mk-brand); border-radius:0 10px 10px 0; background:var(--mk-brand-soft); font-size:.8rem; line-height:1.6; }
 .tip strong { font-size:.83rem; }
 .tip p { margin:7px 0 0; color:var(--mk-ink-muted); }

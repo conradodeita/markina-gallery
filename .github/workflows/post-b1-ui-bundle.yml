@@ -1,0 +1,267 @@
+name: Preparar bundle protegido da UI pós-B1
+
+on:
+  workflow_dispatch:
+    inputs:
+      capacity_receipt:
+        description: Cole somente as quatro linhas sanitizadas do inventário somente-leitura.
+        required: true
+        type: string
+      capacity_fingerprint:
+        description: Fingerprint conferido no recibo do inventário.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  validate-source:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      run_id: ${{ steps.source.outputs.run_id }}
+      ci_run_id: ${{ steps.source.outputs.ci_run_id }}
+      ci_run_attempt: ${{ steps.source.outputs.ci_run_attempt }}
+      base_sha: ${{ steps.source.outputs.base_sha }}
+      manifest_sha256: ${{ steps.source.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validar dispatch, SHA alcançável e CI do mesmo commit
+        id: source
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]] \
+            || { echo 'Pós-B1 só pode ser preparado por dispatch em main' >&2; exit 1; }
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] \
+            || { echo 'SHA do checkout diverge do SHA completo do run' >&2; exit 1; }
+          ci_evidence="$(python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA")"
+          ci_sha="$(python -c 'import json,sys; print(json.load(sys.stdin)["sha"])' <<< "$ci_evidence")"
+          ci_run_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])' <<< "$ci_evidence")"
+          ci_run_attempt="$(python -c 'import json,sys; print(json.load(sys.stdin)["run_attempt"])' <<< "$ci_evidence")"
+          [[ "$ci_run_id" =~ ^[1-9][0-9]*$ && "$ci_run_attempt" =~ ^[1-9][0-9]*$ ]] \
+            || { echo 'Identidade da execução CI inválida' >&2; exit 1; }
+          python scripts/global_postgresql_backup_release.py validate-source \
+            --ref "$GITHUB_REF" --source-sha "$GITHUB_SHA" --run-sha "$GITHUB_SHA" \
+            --ci-sha "$ci_sha" --ci-conclusion success
+          manifest_output="$(python -m scripts.post_b1_ui_artifacts create \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --ci-run-id "$ci_run_id" --ci-run-attempt "$ci_run_attempt" \
+            --manifest "$RUNNER_TEMP/release-manifest.json")"
+          manifest_sha="$(sed -n 's/^release_manifest_sha256=//p' <<< "$manifest_output")"
+          [[ "$manifest_sha" =~ ^[0-9a-f]{64}$ ]] || { echo 'Digest do manifesto inválido' >&2; exit 1; }
+          echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "run_id=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "ci_run_id=$ci_run_id" >> "$GITHUB_OUTPUT"
+          echo "ci_run_attempt=$ci_run_attempt" >> "$GITHUB_OUTPUT"
+          base_sha='dc3806c2c62e12ae3a4b2d02754639d3ed501efc'
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha256=$manifest_sha" >> "$GITHUB_OUTPUT"
+          printf 'release_manifest_sha256=%s\nrelease_base_sha=%s\n' "$manifest_sha" "$base_sha" \
+            >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/release-manifest.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: post-b1-ui-source-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-manifest.json
+          if-no-files-found: error
+
+  build-bundle:
+    needs: [validate-source]
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      bundle_sha256: ${{ steps.bundle.outputs.bundle_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: post-b1-ui-source-${{ needs.validate-source.outputs.source_sha }}-${{ needs.validate-source.outputs.run_id }}
+          path: ${{ runner.temp }}/post-b1-ui-source
+      - name: Revalidar manifesto de paths/blobs no checkout imutável
+        env:
+          TARGET_SHA: ${{ needs.validate-source.outputs.source_sha }}
+          RUN_ID: ${{ needs.validate-source.outputs.run_id }}
+          CI_RUN_ID: ${{ needs.validate-source.outputs.ci_run_id }}
+          CI_RUN_ATTEMPT: ${{ needs.validate-source.outputs.ci_run_attempt }}
+          MANIFEST_SHA256: ${{ needs.validate-source.outputs.manifest_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$(git rev-parse HEAD)" == "$TARGET_SHA" && "$RUN_ID" == "$GITHUB_RUN_ID" ]] \
+            || { echo 'Checkout ou run diverge do manifesto pós-B1' >&2; exit 1; }
+          result="$(python -m scripts.post_b1_ui_artifacts verify \
+            --manifest "$RUNNER_TEMP/post-b1-ui-source/release-manifest.json" \
+            --sha "$TARGET_SHA" --run-id "$RUN_ID" \
+            --ci-run-id "$CI_RUN_ID" --ci-run-attempt "$CI_RUN_ATTEMPT")"
+          [[ "$(sed -n 's/^release_manifest_sha256=//p' <<< "$result")" == "$MANIFEST_SHA256" ]] \
+            || { echo 'Digest do manifesto diverge do job de validação' >&2; exit 1; }
+      - name: Construir os quatro targets ARM64 do mesmo SHA
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          api="pyp-global-backup-api:$GITHUB_SHA"
+          web="pyp-global-backup-web:$GITHUB_SHA"
+          migrate="pyp-global-backup-migrate:$GITHUB_SHA"
+          worker="pyp-global-backup-worker:$GITHUB_SHA"
+          docker build --platform linux/arm64 --file backend/Dockerfile --target migrate --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.markina-gallery.build-target=migrate" --tag "$migrate" backend
+          docker build --platform linux/arm64 --file backend/Dockerfile --target api-runtime --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.markina-gallery.build-target=api" --tag "$api" backend
+          docker buildx build --platform linux/arm64 --load --file frontend/Dockerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.markina-gallery.build-target=web" --tag "$web" frontend
+          docker build --platform linux/arm64 --file backend/Dockerfile --target backup-worker --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "com.markina-gallery.build-target=backup-worker" --tag "$worker" backend
+          for target in migrate api web backup-worker; do
+            case "$target" in
+              migrate) image="$migrate" ;; api) image="$api" ;;
+              web) image="$web" ;; backup-worker) image="$worker" ;;
+            esac
+            docker image inspect "$image" > "$RUNNER_TEMP/b1-image-metadata.json"
+            python scripts/global_postgresql_backup_release.py verify-image \
+              --metadata "$RUNNER_TEMP/b1-image-metadata.json" \
+              --target-sha "$GITHUB_SHA" --target "$target"
+          done
+          rm -f "$RUNNER_TEMP/b1-image-metadata.json"
+          docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint python "$migrate" \
+            -c 'from app.post_b1_ui_migration import verified_config; verified_config()'
+          docker run --rm --interactive --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m --entrypoint sh "$worker" -eu \
+            < scripts/smoke_backup_worker_tools.sh
+          docker save "$migrate" "$api" "$web" "$worker" | gzip -1 > "$RUNNER_TEMP/images.tar.gz"
+      - name: Criar e verificar bundle pós-B1 pelo SHA-256 do pacote
+        id: bundle
+        shell: bash
+        env:
+          TARGET_SHA: ${{ needs.validate-source.outputs.source_sha }}
+          RUN_ID: ${{ needs.validate-source.outputs.run_id }}
+          SOURCE_MANIFEST_SHA256: ${{ needs.validate-source.outputs.manifest_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          image_id() { docker image inspect --format '{{.Id}}' "$1"; }
+          output="$(python scripts/global_postgresql_backup_release.py create-bundle \
+            --images-archive "$RUNNER_TEMP/images.tar.gz" --output "$RUNNER_TEMP/global-backup.bundle" \
+            --target-sha "$TARGET_SHA" --run-id "$RUN_ID" \
+            --source-manifest-sha256 "$SOURCE_MANIFEST_SHA256" \
+            --migrate-image-id "$(image_id "pyp-global-backup-migrate:$TARGET_SHA")" \
+            --api-image-id "$(image_id "pyp-global-backup-api:$TARGET_SHA")" \
+            --web-image-id "$(image_id "pyp-global-backup-web:$TARGET_SHA")" \
+            --backup-worker-image-id "$(image_id "pyp-global-backup-worker:$TARGET_SHA")")"
+          digest="$(sed -n 's/^global_backup_bundle_sha256=//p' <<< "$output")"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo 'SHA-256 do bundle inválido' >&2; exit 1; }
+          python scripts/global_postgresql_backup_release.py verify-bundle \
+            --bundle "$RUNNER_TEMP/global-backup.bundle" --bundle-sha256 "$digest" \
+            --target-sha "$TARGET_SHA" --run-id "$RUN_ID" \
+            --source-manifest-sha256 "$SOURCE_MANIFEST_SHA256"
+          mkdir -p "$RUNNER_TEMP/global-backup-artifact"
+          cp "$RUNNER_TEMP/post-b1-ui-source/release-manifest.json" \
+            "$RUNNER_TEMP/global-backup-artifact/release-manifest.json"
+          cp "$RUNNER_TEMP/global-backup.bundle" \
+            "$RUNNER_TEMP/global-backup-artifact/global-backup.bundle"
+          echo "bundle_sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo "$output" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: post-b1-ui-bundle-${{ needs.validate-source.outputs.source_sha }}-${{ needs.validate-source.outputs.run_id }}
+          path: ${{ runner.temp }}/global-backup-artifact/
+          if-no-files-found: error
+
+  review-inventory:
+    needs: [validate-source, build-bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      capacity_fingerprint: ${{ steps.capacity.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Vincular recibo sanitizado ao SHA e fingerprint informados
+        id: capacity
+        shell: bash
+        env:
+          CAPACITY_RECEIPT: ${{ inputs.capacity_receipt }}
+          CAPACITY_FINGERPRINT: ${{ inputs.capacity_fingerprint }}
+          TARGET_SHA: ${{ needs.validate-source.outputs.source_sha }}
+        run: |
+          set -Eeuo pipefail
+          receipt="$RUNNER_TEMP/capacity-receipt.txt"
+          trap 'rm -f "$receipt"' EXIT
+          printf '%s\n' "$CAPACITY_RECEIPT" > "$receipt"
+          result="$(python scripts/global_postgresql_backup_release.py verify-capacity \
+            --receipt "$receipt" --target-sha "$TARGET_SHA" --fingerprint "$CAPACITY_FINGERPRINT")"
+          fingerprint="$(sed -n 's/^backup_capacity_fingerprint=//p' <<< "$result")"
+          [[ "$fingerprint" == "$CAPACITY_FINGERPRINT" ]] || exit 1
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
+
+  review-ready:
+    needs: [validate-source, build-bundle, review-inventory]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-source.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: post-b1-ui-bundle-${{ needs.validate-source.outputs.source_sha }}-${{ needs.validate-source.outputs.run_id }}
+          path: ${{ runner.temp }}/global-backup-release
+      - name: Revalidar bundle e preparar resumo para revisão protegida
+        env:
+          TARGET_SHA: ${{ needs.validate-source.outputs.source_sha }}
+          RUN_ID: ${{ needs.validate-source.outputs.run_id }}
+          CI_RUN_ID: ${{ needs.validate-source.outputs.ci_run_id }}
+          CI_RUN_ATTEMPT: ${{ needs.validate-source.outputs.ci_run_attempt }}
+          MANIFEST_SHA256: ${{ needs.validate-source.outputs.manifest_sha256 }}
+          BUNDLE_SHA256: ${{ needs.build-bundle.outputs.bundle_sha256 }}
+          CAPACITY_FINGERPRINT: ${{ needs.review-inventory.outputs.capacity_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          manifest_result="$(python -m scripts.post_b1_ui_artifacts review \
+            --manifest "$RUNNER_TEMP/global-backup-release/release-manifest.json" \
+            --sha "$TARGET_SHA" --run-id "$RUN_ID" \
+            --ci-run-id "$CI_RUN_ID" --ci-run-attempt "$CI_RUN_ATTEMPT")"
+          [[ "$(sed -n 's/^release_manifest_sha256=//p' <<< "$manifest_result")" == "$MANIFEST_SHA256" ]] \
+            || { echo 'Digest do manifesto foi alterado após a revisão' >&2; exit 1; }
+          bundle_result="$(python scripts/global_postgresql_backup_release.py verify-bundle \
+            --bundle "$RUNNER_TEMP/global-backup-release/global-backup.bundle" \
+            --bundle-sha256 "$BUNDLE_SHA256" --target-sha "$TARGET_SHA" \
+            --run-id "$RUN_ID" --source-manifest-sha256 "$MANIFEST_SHA256")"
+          {
+            printf '%s\n' "$manifest_result"
+            printf 'sha=%s\npost_b1_run_id=%s\nci_run_id=%s\nci_run_attempt=%s\nmanifest_sha256=%s\ncapacity_fingerprint=%s\nbundle_sha256=%s\n' \
+              "$TARGET_SHA" "$RUN_ID" "$CI_RUN_ID" "$CI_RUN_ATTEMPT" \
+              "$MANIFEST_SHA256" "$CAPACITY_FINGERPRINT" "$BUNDLE_SHA256"
+            printf '%s\n' "$bundle_result"
+            echo 'Schema esperado: 20261201_0133 → 20261204_0134 (Aparência).'
+            echo 'Se houver falha, interromper a publicação e preservar schema e dados. Retomada de código requer compatibilidade e aprovação.'
+            echo 'escopo=preparação e revisão do bundle; nenhuma migration ou publicação foi executada'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release-approval:
+    needs: review-ready
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment: global-backup-release
+    steps:
+      - name: Registrar conclusão da revisão protegida
+        run: echo 'Revisão do bundle concluída no ambiente global-backup-release.' >> "$GITHUB_STEP_SUMMARY"

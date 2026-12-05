@@ -813,6 +813,17 @@ class BrandingSettingsInput(BaseModel):
         return cleaned
 
 
+APPEARANCE_PALETTE_VALUES = frozenset({
+    "neutral", "ruby", "green", "earth", "blue", "pink", "sun", "ocean", "violet", "amber",
+})
+
+
+class TenantAppearanceInput(BaseModel):
+    appearance_palette: Literal[
+        "neutral", "ruby", "green", "earth", "blue", "pink", "sun", "ocean", "violet", "amber",
+    ]
+
+
 class VisualProtectionSettingsInput(BaseModel):
     watermark_text: str = Field(min_length=1, max_length=120)
     watermark_font: Literal["sans-serif", "serif", "monospace", "DejaVuSans", "DejaVuSerif"]
@@ -2845,6 +2856,8 @@ def _branding_payload(
     settings: BrandingSettings, *, include_protection: bool = False, access_token: str | None = None
 ) -> dict[str, str | int | bool | None]:
     payload: dict[str, str | int | bool | None] = {
+        "appearance_palette": settings.appearance_palette
+        if settings.appearance_palette in APPEARANCE_PALETTE_VALUES else "neutral",
         "login_title": settings.login_title,
         "login_intro": settings.login_intro,
         "login_helper": settings.login_helper,
@@ -2907,6 +2920,18 @@ def update_admin_branding(
     audit(db, "branding.settings_updated", str(settings.id), tenant_id=tenant_id)
     db.commit()
     return _branding_payload(settings, include_protection=True)
+
+
+@app.patch("/admin/branding/appearance")
+def update_tenant_appearance(
+    payload: TenantAppearanceInput, request: Request, db: Session = Depends(db_session)
+) -> dict[str, str | int | bool | None]:
+    tenant_id = directory_tenant_id(db, request)
+    settings = branding_settings(db, tenant_id=tenant_id, create=True)
+    settings.appearance_palette = payload.appearance_palette
+    audit(db, "branding.appearance_palette_updated", str(settings.id), tenant_id=tenant_id)
+    db.commit()
+    return {"appearance_palette": settings.appearance_palette}
 
 
 @app.patch("/admin/branding/protection")
@@ -3030,9 +3055,21 @@ def public_branding_asset(
     )
 
 
+@app.get("/admin/photo-storage-summary")
+def admin_photo_storage_summary(
+    request: Request, response: Response, db: Session = Depends(db_session)
+) -> dict[str, int | bool | None]:
+    tenant_id = directory_tenant_id(db, request)
+    require_admin(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    storage = measure_owned_photo_storage(db, tenant_id=tenant_id)
+    return {"bytes": storage.bytes, "available": storage.available}
+
+
 @app.get("/admin/validation-summary")
 def admin_validation_summary(
-    request: Request, response: Response, db: Session = Depends(db_session)
+    request: Request, response: Response, db: Session = Depends(db_session),
+    include_storage: bool = True,
 ) -> dict[str, object]:
     """Resumo seguro para o painel visual do fotógrafo."""
     tenant_id = directory_tenant_id(db, request)
@@ -3136,14 +3173,14 @@ def admin_validation_summary(
             value = value.replace(tzinfo=timezone.utc)  # noqa: UP017 -- compatibilidade com Python 3.10
         return value.astimezone(timezone.utc).isoformat()  # noqa: UP017 -- compatibilidade com Python 3.10
 
-    storage = measure_owned_photo_storage(db, tenant_id=tenant_id)
+    storage = measure_owned_photo_storage(db, tenant_id=tenant_id) if include_storage else None
     return {
         "environment": getenv("APP_ENV", "development"),
         "version": getenv("APP_VERSION", "local"),
         "storage": {
             "photo_count": int(db.scalar(select(func.count()).select_from(PhotoAsset).where(PhotoAsset.tenant_id == tenant_id)) or 0),
-            "bytes": storage.bytes,
-            "available": storage.available,
+            "bytes": storage.bytes if storage else None,
+            "available": storage.available if storage else False,
         },
         "counts": {
             "clients": db.scalar(select(func.count(Client.id)).where(
@@ -14124,6 +14161,46 @@ class NotificationSettingInput(BaseModel):
     push_body: str = Field(min_length=1, max_length=140)
 
 
+class OpenSelectionReminderInput(BaseModel):
+    intent_id: UUID
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@app.get("/admin/clients/{client_id}/selections/{gallery_id}/reminder")
+def preview_open_selection_reminder(client_id: UUID, gallery_id: UUID, request: Request,
+                                    response: Response, event_id: UUID | None = None,
+                                    db: Session = Depends(db_session)) -> dict:
+    from app.open_selection_reminder import preview, read_receipt
+    response.headers["Cache-Control"] = "private, no-store"
+    if event_id is not None:
+        return read_receipt(db, tenant_id=directory_tenant_id(db, request), client_id=client_id,
+                            gallery_id=gallery_id, event_id=event_id)
+    try:
+        result, _, _ = preview(db, tenant_id=directory_tenant_id(db, request),
+                               client_id=client_id, gallery_id=gallery_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    return result
+
+
+@app.post("/admin/clients/{client_id}/selections/{gallery_id}/reminder")
+def send_open_selection_reminder(client_id: UUID, gallery_id: UUID, payload: OpenSelectionReminderInput,
+                                 request: Request, response: Response, db: Session = Depends(db_session)) -> dict:
+    from app.open_selection_reminder import confirm
+    response.headers["Cache-Control"] = "private, no-store"
+    session = require_admin(request)
+    require_same_origin(request)
+    try:
+        result = confirm(db, tenant_id=directory_tenant_id(db, request), admin_id=session.subject_id,
+                         client_id=client_id, gallery_id=gallery_id,
+                         intent_id=payload.intent_id, fingerprint=payload.fingerprint)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    return result
+
+
 @app.get("/admin/notification-settings")
 def list_notification_settings(request: Request, db: Session = Depends(db_session)) -> dict:
     from app.whatsapp_channel import notification_channel_ready
@@ -14376,6 +14453,19 @@ def _payment_dashboard_data(
         order_query = order_query.where(SaleOrder.created_at <= created_to)
 
     order_rows = list(db.execute(order_query))
+    if normalized_query or client_id or parent_gallery_id or created_from or created_to:
+        # SQL filters can hide the account's legacy history from this result.
+        legacy_provider_history = bool(db.scalar(select(select(SaleOrder.id).where(
+            SaleOrder.tenant_id == tenant_id,
+            SaleOrder.provider_payment_id.is_not(None),
+            visible_sale_order_condition(tenant_id=tenant_id),
+        ).exists())))
+    else:
+        # These rows contain all visible orders; financial filters and paging
+        # are applied later. Reuse loaded columns without another SQL roundtrip.
+        legacy_provider_history = any(
+            order.provider_payment_id is not None for order, _client, _gallery, _parent in order_rows
+        )
     order_ids = [order.id for order, _client, _gallery, _parent in order_rows]
     order_entities = [row[0] for row in order_rows]
     mp_payments = mercadopago_for_orders(db, order_entities, tenant_id=tenant_id)
@@ -14856,6 +14946,7 @@ def _payment_dashboard_data(
             "financial_statuses": dict(financial_counts),
         },
         "facets": {
+            "legacy_provider_history": legacy_provider_history,
             "parent_galleries": [
                 {"id": gallery_id, "name": name, "count": count}
                 for (gallery_id, name), count in sorted(

@@ -3,8 +3,9 @@
   gap: 1rem;
   min-width: 0;
   margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--mk-border);
+  padding: clamp(.85rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-md);
   color: var(--mk-ink);
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -13,9 +14,28 @@
 .heading { display: grid; gap: .5rem; }
 .heading h3 { font-size: clamp(1.15rem, 2vw, 1.4rem); letter-spacing: -.02em; }
 .heading p { color: var(--mk-ink-muted); max-width: 65ch; }
+.actionHeader,
+.target {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.target,
+.unavailable,
+.request {
+  padding: .65rem .8rem;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-subtle);
+}
+.request > form {
+  background: var(--mk-surface);
+}
 .eyebrow { color: var(--mk-brand-strong); font-size: .73rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .panel .steps { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
-.panel .steps li { display: flex; align-items: flex-start; gap: .75rem; padding: 1rem; background: var(--mk-surface-subtle); }
+.panel .steps li { display: flex; align-items: flex-start; gap: .75rem; padding: .75rem; background: var(--mk-surface-subtle); }
 .steps li > span { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; flex: 0 0 auto; border-radius: 50%; background: var(--mk-brand-soft); color: var(--mk-brand-strong); font-size: .85rem; font-weight: 700; }
 .steps li div { display: grid; gap: .25rem; }
 .steps small { color: var(--mk-ink-muted); line-height: 1.5; }
@@ -65,11 +85,8 @@
 .panel ul { display: grid; gap: 1rem; padding: 0; margin: 0; list-style: none; }
 .panel li { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--mk-border); border-radius: var(--mk-radius-md); }
 .panel [role="status"] { padding: 1rem; border-radius: var(--mk-radius-sm); background: var(--mk-info-soft); color: var(--mk-ink); }
-.panel.statusForm { padding: 1.5rem; border: 1px solid var(--mk-border); border-radius: var(--mk-radius-md); background: var(--mk-surface-subtle); }
-.statusForm > :is(h3, p, button, label:has(input[type="checkbox"])) { grid-column: 1 / -1; }
 @media (min-width: 768px) {
   .panel .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .panel.statusForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel form > :is(p, button, label:has(input[type="checkbox"])) { grid-column: 1 / -1; }
   .panel button { width: fit-content; max-width: 100%; }

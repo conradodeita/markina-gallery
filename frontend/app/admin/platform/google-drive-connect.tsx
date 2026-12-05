@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { MarkinaButton } from "../../ui-kit";
+import styles from "./platform-console.module.css";
 
 const AUTH_ORIGIN = "https://accounts.google.com";
 const AUTH_PATH = "/o/oauth2/v2/auth";
@@ -57,14 +58,14 @@ export function GoogleDriveConnectForm({ navigate = (url: string) => window.loca
     }
   }
 
-  return <div className="mk-stack">
+  return <div className={styles.driveConnection}>
     <h4>Conectar Google Drive</h4>
     <p>Confirme sua senha e o código atual do autenticador para abrir o consentimento Google com o escopo <code>drive.file</code>.</p>
-    <form onSubmit={(event) => void submit(event)} autoComplete="off">
+    <form className={styles.filters} onSubmit={(event) => void submit(event)} autoComplete="off">
       <label>Senha atual do proprietário<input type="password" autoComplete="off" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
       <label>Código atual do autenticador<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>
       <MarkinaButton disabled={busy || password.length === 0 || !/^[0-9]{6}$/.test(totp)}>{busy ? "Iniciando conexão…" : "Continuar para o Google"}</MarkinaButton>
     </form>
-    {error ? <p role="alert">{error}</p> : null}
+    {error ? <p className={styles.error} role="alert">{error}</p> : null}
   </div>;
 }

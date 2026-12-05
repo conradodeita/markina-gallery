@@ -17,6 +17,8 @@ readonly APP_ENV_INVENTORY_BLOB_SHA="8a460514b25ee26355e5252815096940b5736083"
 readonly APP_BASE_IMAGE_EXPORT_BLOB_SHA="86a8a858682dd7ce5869df973f2099558c5d9926"
 readonly B1_LAUNCHER_BLOB_SHA="c12ee63729fcfe73844ac9106eb9369800422d09"
 readonly B1_CALLER_BLOB_SHA="d885b1311e7d8294153b8e30a01c68ebccc7ba52"
+readonly POST_B1_UI_LAUNCHER_BLOB_SHA="a8a4e5292b468d38fafdbec86f9e54b5a55e065b"
+readonly POST_B1_UI_CALLER_BLOB_SHA="014c762e52351bbda2e63a307b05e6a9ea772e67"
 
 fail() { echo "production-preflight: $*" >&2; exit 1; }
 
@@ -24,7 +26,12 @@ original_command="${SSH_ORIGINAL_COMMAND:-}"
 
 inventory_runtime="bash"
 inventory_arguments=()
-if [[ "$original_command" =~ ^MARKINA_B1_TARGET_SHA=([0-9a-f]{40})$ ]]; then
+if [[ "$original_command" =~ ^MARKINA_POST_B1_UI_SHA=([0-9a-f]{40})$ ]]; then
+  target_sha="${BASH_REMATCH[1]}"
+  script_name="launch_post_b1_ui.sh"
+  script_blob_sha="$POST_B1_UI_LAUNCHER_BLOB_SHA"
+  inventory_runtime="post-b1-ui"
+elif [[ "$original_command" =~ ^MARKINA_B1_TARGET_SHA=([0-9a-f]{40})$ ]]; then
   target_sha="${BASH_REMATCH[1]}"
   script_name="launch_global_postgresql_publication.sh"
   script_blob_sha="$B1_LAUNCHER_BLOB_SHA"
@@ -122,7 +129,9 @@ actual_blob_sha="$(printf '%s\n' "$script_body" | git hash-object --stdin)"
 [[ "$actual_blob_sha" == "$script_blob_sha" ]] || fail "script diverge do blob revisado"
 
 # Inventários recebem fonte pinada; B1 mantém stdin exclusivamente como JSON.
-if [[ "$inventory_runtime" == "b1-protected" ]]; then
+if [[ "$inventory_runtime" == "post-b1-ui" ]]; then
+  exec bash -c "$script_body" -- "$target_sha" "$POST_B1_UI_CALLER_BLOB_SHA"
+elif [[ "$inventory_runtime" == "b1-protected" ]]; then
   # Only the pinned launcher is executable; SSH stdin remains JSON data.
   exec bash -c "$script_body" -- "$target_sha" "$B1_CALLER_BLOB_SHA"
 elif [[ "$inventory_runtime" == "python" ]]; then

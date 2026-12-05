@@ -66,6 +66,13 @@ class FacialCompatibility:
     connects to its DB/Redis. An uncertain attempt cannot be resumed here.
     """
 
+    schema_final = SCHEMA_FINAL
+    label_prefix = PREFIX
+    resource_prefix = "pyp-b1-compat-"
+    directory_prefix = "compatibility-"
+    migrate_code = MIGRATE_CODE
+    probe_code = PROBE_CODE
+
     def __init__(self, maintenance, receipt, facials, *, postgres_image, postgres_uid):
         require(isinstance(maintenance, MaintenanceExecutor) and set(facials) == FACIALS
                 and receipt.target_sha == maintenance._plan["sha"]
@@ -80,7 +87,7 @@ class FacialCompatibility:
                     and item["Config"]["Labels"].get("com.docker.compose.service") == role)
         require(len({item["Id"] for item in facials.values()}) == 3)
         self.fingerprint = bridge.digest(self.plan)
-        self.directory = maintenance.directory / ("compatibility-" + self.fingerprint)
+        self.directory = maintenance.directory / (self.directory_prefix + self.fingerprint)
 
     def __repr__(self):
         return "FacialCompatibility(private_plan=True, operational_approval_required=True)"
@@ -127,7 +134,7 @@ class FacialCompatibility:
             self._maintenance._load()
             require(self._maintenance.phase == "prepared")
             self._preflight()
-            stage = self._maintenance.directory / (".compatibility-staging-" + uuid.uuid4().hex)
+            stage = self._maintenance.directory / ("." + self.directory_prefix + "staging-" + uuid.uuid4().hex)
             stage.mkdir(mode=0o700)
             private_files._private_directory(stage)
             bridge._write_private_file(stage / "plan.json", json.dumps(self.plan, sort_keys=True).encode())
@@ -165,8 +172,8 @@ class FacialCompatibility:
         item = json.loads(self._maintenance._docker(["inspect", record["id"]]))[0]
         host, config = item["HostConfig"], item["Config"]
         require(item["Id"] == record["id"] and item["Name"] == "/" + record["name"]
-                and item["Image"] == record["image"] and config["Labels"].get(PREFIX) == self.fingerprint
-                and config["Labels"].get(PREFIX + ".role") == role and item["RestartCount"] == 0
+                and item["Image"] == record["image"] and config["Labels"].get(self.label_prefix) == self.fingerprint
+                and config["Labels"].get(self.label_prefix + ".role") == role and item["RestartCount"] == 0
                 and not item["State"].get("OOMKilled") and not item["State"].get("Restarting")
                 and host["NetworkMode"] == record["network"] and not host.get("PortBindings")
                 and not host.get("Binds") and not host.get("Mounts") and host["ReadonlyRootfs"] is True
@@ -184,13 +191,13 @@ class FacialCompatibility:
         return item
 
     def _create(self, role, image, *, db=None):
-        name = "pyp-b1-compat-" + self.fingerprint[:20] + "-" + role
+        name = self.resource_prefix + self.fingerprint[:20] + "-" + role
         network = "none" if db is None else "container:" + db
         entrypoint = "docker-entrypoint.sh" if role == "db" else "python"
         command = ["postgres", "-c", "listen_addresses=127.0.0.1"] if role == "db" else [
-            "-B", "-c", MIGRATE_CODE if role == "migrate" else PROBE_CODE]
-        args = ["create", "--name", name, "--pull=never", "--label", PREFIX + "=" + self.fingerprint,
-                "--label", PREFIX + ".role=" + role, "--network", network, "--read-only",
+            "-B", "-c", self.migrate_code if role == "migrate" else self.probe_code]
+        args = ["create", "--name", name, "--pull=never", "--label", self.label_prefix + "=" + self.fingerprint,
+                "--label", self.label_prefix + ".role=" + role, "--network", network, "--read-only",
                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "512m",
                 "--memory-swap", "512m", "--cpus", "0.5", "--pids-limit", "128", "--restart", "no",
                 "--entrypoint", entrypoint]
@@ -244,7 +251,7 @@ class FacialCompatibility:
                 proofs = {}
                 for role in sorted(FACIALS):
                     result = json.loads(self._oneoff(role, self.plan["facials"][role]["Image"], db))
-                    require(result["schema_head"] == SCHEMA_FINAL and result["empty_claim"] is True
+                    require(result["schema_head"] == self.schema_final and result["empty_claim"] is True
                             and type(result["tables"]) is int and result["tables"] > 0)
                     proofs[role] = result
                 self._preflight()
@@ -265,7 +272,7 @@ class FacialCompatibility:
                     require(not self._maintenance._docker(["container", "ls", "--all", "--quiet", "--no-trunc",
                                                            "--filter", "id=" + record["id"]]).strip())
                 self._preflight()
-                result = {"status": "validated", "schema_head": SCHEMA_FINAL, "cleanup": "verified",
+                result = {"status": "validated", "schema_head": self.schema_final, "cleanup": "verified",
                           "images": {role: source["Image"] for role, source in self.plan["facials"].items()}, "proofs": proofs}
                 self._record("validated", result=result)
                 return result

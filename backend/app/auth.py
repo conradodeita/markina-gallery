@@ -120,6 +120,10 @@ class BrandingSettings(Base):
     )
     __table_args__ = (
         CheckConstraint(
+            "appearance_palette IN ('neutral','ruby','green','earth','blue','pink','sun','ocean','violet','amber')",
+            name="ck_branding_appearance_palette",
+        ),
+        CheckConstraint(
             "watermark_opacity BETWEEN 10 AND 100",
             name="ck_branding_watermark_opacity",
         ),
@@ -131,6 +135,9 @@ class BrandingSettings(Base):
         ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    appearance_palette: Mapped[str] = mapped_column(
+        String(24), default="neutral", server_default="neutral",
+    )
     login_title: Mapped[str] = mapped_column(String(120), default="Sua galeria, do seu jeito.")
     login_intro: Mapped[str] = mapped_column(
         String(300),
