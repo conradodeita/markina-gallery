@@ -7,7 +7,11 @@ from dataclasses import dataclass, field
 
 from scripts import production_app_compose_bridge as bridge
 from scripts.global_postgresql_backup_release import verify_imported_bundle_images
-from scripts.global_postgresql_backup_runtime import _require_writer_identity
+from scripts.global_postgresql_backup_runtime import (
+    _require_writer_identity,
+    normalize_writer_lang,
+    writer_model_runtime,
+)
 
 TARGETS = {"api": "api", "web": "web", "worker": "backup-worker",
            "preview-adjustment-worker": "backup-worker"}
@@ -28,9 +32,11 @@ def publication_environment(role, model, original):
     values = model["environment"]
     require(isinstance(values, dict))
     unset = frozenset(key for key, value in values.items() if value is None)
+    effective, inherited_unset = normalize_writer_lang(role, original)
+    original_env = bridge.environment_map(effective["Config"].get("Env") or [])
     require(not unset or (role in {"worker", "preview-adjustment-worker"}
-                         and unset == {"LANG"}
-                         and "LANG" not in bridge.environment_map(original["Config"].get("Env") or [])))
+                         and unset == {"LANG"} and "LANG" not in original_env))
+    require(not inherited_unset or values.get("LANG") is None)
     return bridge.environment_map({key: value for key, value in values.items() if key not in unset}), unset
 
 
@@ -86,15 +92,21 @@ def prepare_publication_models(receipt, imported_images, originals, expected):
             else:
                 _require_writer_identity(role, item, image, expected_container_id=binding["container_id"],
                     expected_image_id=binding["image_id"], expected_project=binding["project"])
-            bridge._prove_service_model_fields(role, source["services"][role], source, item, image)
-            # Rebuild only the representation, pinning all current defaults;
-            # the historical source must already prove the same runtime above.
-            canonical = bridge._adoption_document_fields(role, item, image, project=binding["project"])
+            source_model = source["services"][role]
+            effective, source_unset = writer_model_runtime(role, source_model, item)
+            bridge._prove_service_model_fields(role, source_model, source, effective, image,
+                                               unset_environment=source_unset)
+            # Use the effective environment for proofs and the replacement;
+            # the original binding above still includes the raw Docker entry.
+            canonical = bridge._adoption_document_fields(
+                role, effective, image, project=binding["project"], unset_environment=source_unset,
+            )
             canonical["name"] = binding["project"]
-            bridge._prove_service_model_fields(role, canonical["services"][role], canonical, item, image)
-            replacement = bridge.replacement_document(role, canonical, item, images[target], receipt.target_sha)
+            bridge._prove_service_model_fields(role, canonical["services"][role], canonical, effective, image,
+                                               unset_environment=source_unset)
+            replacement = bridge.replacement_document(role, canonical, effective, images[target], receipt.target_sha)
             model = replacement["services"][role]
-            old_env = bridge.environment_map(item["Config"].get("Env") or [])
+            old_env = bridge.environment_map(effective["Config"].get("Env") or [])
             new_image = imported_images[target][0]["Config"]
             added_env = set(bridge.environment_map(new_image.get("Env") or [])) - set(old_env)
             require(not added_env or (role in {"worker", "preview-adjustment-worker"} and added_env == {"LANG"}))

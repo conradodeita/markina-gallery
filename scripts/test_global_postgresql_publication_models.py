@@ -9,10 +9,12 @@ from scripts.global_postgresql_backup_release import (
     BUNDLE_TARGETS,
     ReleaseBundleReceipt,
 )
+from scripts.global_postgresql_backup_runtime import prove_writer_model
 from scripts.global_postgresql_publication_models import (
     TARGETS,
     PublicationModelError,
     prepare_publication_models,
+    publication_environment,
 )
 from scripts.test_global_postgresql_backup_runtime import writer_fixture
 
@@ -143,3 +145,51 @@ def test_existing_worker_lang_is_preserved():
     result = prepare_publication_models(*values)
     for role in ("worker", "preview-adjustment-worker"):
         assert result.documents[role]["services"][role]["environment"]["LANG"] == "pt_BR.UTF-8"
+
+@pytest.mark.parametrize("candidate_defaults_lang", [True, False])
+def test_published_b1_workers_preserve_explicitly_unset_lang(candidate_defaults_lang):
+    receipt, images, originals, expected = fixture()
+    if candidate_defaults_lang:
+        images["backup-worker"][0]["Config"]["Env"].append("LANG=C.UTF-8")
+    for role in ("worker", "preview-adjustment-worker"):
+        source = originals[role]
+        source["image"]["Config"]["Env"].append("LANG=C.UTF-8")
+        source["item"]["Config"]["Env"].append("LANG")
+        source["document"]["services"][role]["environment"]["LANG"] = None
+        expected[role].update(bridge.adoption_runtime_binding({role: source["item"]})[role])
+
+    before = deepcopy(originals)
+    result = prepare_publication_models(receipt, images, originals, expected)
+    for role in ("worker", "preview-adjustment-worker"):
+        source = originals[role]
+        document = bridge._decode_compose_literals(result.documents[role])
+        model = document["services"][role]
+        assert ("LANG" in model["environment"]) is candidate_defaults_lang
+        assert model["environment"].get("LANG") is None
+        assert result.summary["bindings"][role]["configuration"] == expected[role]["configuration"]
+        prove_writer_model(
+            role, source["document"], source["item"], source["image"],
+            expected_container_id=expected[role]["container_id"], expected_image_id=expected[role]["image_id"],
+            expected_project=expected[role]["project"],
+        )
+        effective, unset = publication_environment(role, model, source["item"])
+        assert "LANG" not in effective
+        assert unset == ({"LANG"} if candidate_defaults_lang else set())
+    assert originals == before
+
+
+@pytest.mark.parametrize(
+    "role,entries,model_value",
+    [("api", ["LANG"], None), ("worker", ["UNEXPECTED"], None),
+     ("worker", ["LANG", "LANG"], None), ("worker", ["LANG", "LANG=C.UTF-8"], None),
+     ("worker", ["LANG"], "C.UTF-8")],
+)
+def test_published_b1_lang_marker_requires_unambiguous_worker_and_model(role, entries, model_value):
+    receipt, images, originals, expected = fixture()
+    source = originals[role]
+    source["image"]["Config"]["Env"].append("LANG=C.UTF-8")
+    source["item"]["Config"]["Env"].extend(entries)
+    source["document"]["services"][role]["environment"]["LANG"] = model_value
+    expected[role].update(bridge.adoption_runtime_binding({role: source["item"]})[role])
+    with pytest.raises(PublicationModelError):
+        prepare_publication_models(receipt, images, originals, expected)

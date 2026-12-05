@@ -74,6 +74,14 @@ A publicação da UI MUST NOT ativar scheduler, destino, dispatch seletivo, cred
 - **WHEN** a nova UI e seus serviços passam nos healthchecks
 - **THEN** as flags e a configuração de backup permanecem no estado aprovado e não é declarada conclusão de 3.7c, recuperação fria real ou abertura do ledger
 
+### Requirement: Ausência explícita de LANG nos workers da B1
+
+O preparador pós-B1 SHALL preservar a ausência efetiva de LANG quando o modelo dos workers de mídia e de ajuste de prévias comprova a exclusão e o Docker registra LANG sem valor. A prova SHALL usar a configuração efetiva derivada e vincular o modelo à identidade bruta dos containers. Marcador avulso em outros serviços, variável avulsa inesperada ou LANG simultaneamente definido MUST impedir a preparação.
+
+#### Scenario: Worker B1 preserva ausência de LANG
+- **WHEN** o modelo protegido e o runtime comprovam a exclusão de LANG
+- **THEN** o novo modelo mantém LANG ausente e o preflight preserva o fingerprint do original
+
 ### Requirement: Encerramento do release por evidência e aceite
 
 O canal SHALL registrar saúde dos serviços, schema, continuidade local/HTTPS e validação autenticada das telas antes de declarar publicação verificada. A revisão visual SHALL registrar ajustes pendentes; HTTP 200 sem sessão ou estado simulado MUST NOT substituir aceite funcional.
