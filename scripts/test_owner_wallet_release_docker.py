@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("fcntl")
 
 from scripts import owner_wallet_release_docker as driver
+from scripts import owner_wallet_release_stage as staging
 from scripts.owner_wallet_release_preflight import PreflightError
 
 ORIGINAL = "a" * 64
@@ -93,3 +94,26 @@ def test_proxy_reload_targets_existing_id_only():
     actions = []
     driver.reload_existing_proxy(ORIGINAL, run=lambda *args: actions.append(args))
     assert actions == [("exec", ORIGINAL, "nginx", "-t"), ("exec", ORIGINAL, "nginx", "-s", "reload")]
+
+
+def test_api_model_uses_staged_release_revision(monkeypatch):
+    revision = "1" * 40
+    tag = f"pyp-wallet-stage-api:{revision}"
+    labels = dict(zip(driver.MANAGED_LABELS, (revision, "api"), strict=True))
+    original = {"Image": OLD_IMAGE, "Name": "/api", "HostConfig": {},
+                "Config": {"Labels": {"com.docker.compose.project": "markina-gallery"},
+                           "Env": [f"APP_VERSION={staging.ACTIVE}"]}}
+    candidate = {"Id": NEW_IMAGE, "Config": {"Labels": labels}}
+    monkeypatch.setattr(driver.bridge, "_adoption_document_fields",
+                        lambda *_, **__: {"services": {"api": {"networks": {}}}})
+    monkeypatch.setattr(driver.bridge, "_prove_service_model_fields", lambda *_: None)
+    monkeypatch.setattr(staging, "docker", lambda *_, data: data)
+    monkeypatch.setattr(driver, "image", {OLD_IMAGE: {"Id": OLD_IMAGE}, tag: candidate}.__getitem__)
+
+    model_digest = staging.prove_model(driver.bridge, "api", original, {}, candidate, revision)
+    stage = {"tags": {"api": tag}, "images": {"api": NEW_IMAGE}, "target_sha": revision,
+             "model_digests": {"api": model_digest}}
+    replacement = driver.prepare_replacement("api", {"candidate_image": NEW_IMAGE}, original, stage, FINGERPRINT)
+
+    assert replacement["body"]["Env"] == [f"APP_VERSION={revision}"]
+    assert replacement["document"]["services"]["api"]["environment"]["APP_VERSION"] == revision

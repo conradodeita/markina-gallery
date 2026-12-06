@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import fcntl
 import hashlib
 import json
@@ -20,8 +21,6 @@ from urllib.request import urlopen
 PROJECT = Path("/opt/markina-gallery")
 LOCK = Path("/var/lib/markina-gallery/deploy-state/production-release.lock")
 ACTIVE = "d59ad96610cae503a5f6b9fc2ccca6ba903cdf71"
-TARGET = "41844a14eb62264f4d81ec886dc0316b40a0a905"
-SUPPORT = "3cb1b61a6fd02abfb681379c461c88478f637293"
 SOURCE_PROGRAM = "8b503845dc87a38600981905ef5ad6c4b2359bddd46617bb82d7faef58d63c5a"
 SOURCE_CANDIDATE = "da38c89d2b5b1de408517bcbd5961b9c7585d2b05ba89d30912be2b561469992"
 SOURCE = Path("/var/lib/markina-gallery/b1-maintenance") / (SOURCE_CANDIDATE + "-" + ACTIVE)
@@ -100,12 +99,12 @@ def runtime(bridge, expected):
     return items
 
 
-def prepare_service_model(bridge, role, original, old_image, candidate):
+def prepare_service_model(bridge, role, original, old_image, candidate, target_sha):
     project = original["Config"]["Labels"]["com.docker.compose.project"]
     require(re.fullmatch(r"markina-gallery(?:-[a-z0-9-]+)?", project))
     baseline = bridge._adoption_document_fields(role, original, old_image, project=project)
     baseline["name"] = project
-    replacement = bridge.replacement_document(role, baseline, original, candidate["Id"], TARGET)
+    replacement = bridge.replacement_document(role, baseline, original, candidate["Id"], target_sha)
     model = replacement["services"][role]
     model["stop_signal"] = original["Config"].get("StopSignal") or "SIGTERM"
     for key in MANAGED_LABELS:
@@ -126,19 +125,19 @@ def prepare_service_model(bridge, role, original, old_image, candidate):
     return escaped, replacement, prospective
 
 
-def prove_model(bridge, role, original, old_image, candidate):
-    escaped, _, _ = prepare_service_model(bridge, role, original, old_image, candidate)
+def prove_model(bridge, role, original, old_image, candidate, target_sha):
+    escaped, _, _ = prepare_service_model(bridge, role, original, old_image, candidate, target_sha)
     return digest(escaped)
 
 
-def validated_request(request):
+def validated_request(request, target_sha):
     require(isinstance(request, dict) and set(request) == {"evidence", "bundle", "descriptors"})
     evidence, bundle, descriptors = (request[key] for key in ("evidence", "bundle", "descriptors"))
     require(re.fullmatch(r"[0-9a-f]{64}", evidence["fingerprint"]))
     require(digest(evidence["plan"]) == evidence["fingerprint"])
     plan = evidence["plan"]
     require(plan["profile"] == "owner-wallet-api-web-0134-v1" and plan["schema"] == SCHEMA
-            and plan["active_sha"] == ACTIVE and plan["target_sha"] == bundle["target_sha"] == TARGET
+            and plan["active_sha"] == ACTIVE and plan["target_sha"] == bundle["target_sha"] == target_sha
             and plan["bundle"]["bundle_sha256"] == bundle["source_bundle_sha256"]
             and set(plan["replace"]) == set(bundle["tags"]) == set(bundle["images"]) == set(descriptors) == set(ROLES)
             and len(plan["preserve"]) == 8 and not set(ROLES) & set(plan["preserve"])
@@ -148,7 +147,7 @@ def validated_request(request):
         require(re.fullmatch(r"sha256:[0-9a-f]{64}", descriptors[role])
                 and re.fullmatch(r"sha256:[0-9a-f]{64}", bundle["images"][role])
                 and bundle["images"][role] == plan["replace"][role]["candidate_image"]
-                and bundle["tags"][role] == f"pyp-wallet-stage-{role}:{TARGET}")
+                and bundle["tags"][role] == f"pyp-wallet-stage-{role}:{target_sha}")
     return plan, bundle, descriptors
 
 
@@ -166,17 +165,25 @@ def receive(stream, destination, bundle):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--support-sha", required=True)
+    parser.add_argument("--target-sha", required=True)
+    parser.add_argument("--read-only", action="store_true")
+    args = parser.parse_args()
+    support_sha, target_sha = args.support_sha, args.target_sha
     phase = "request"
     try:
         require(os.geteuid() == os.getegid() == 0 and socket.gethostname().split(".")[0] == "clearbudget-vnic")
         os.umask(0o077)
-        require(sys.argv[1:] in ([], ["--read-only"]))
-        read_only = sys.argv[1:] == ["--read-only"]
+        require(all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (support_sha, target_sha))
+                and target_sha != ACTIVE)
+        read_only = args.read_only
         stream = sys.stdin.buffer
         request = json.loads(stream.readline(128 * 1024))
-        plan, bundle, descriptors = validated_request(request)
+        plan, bundle, descriptors = validated_request(request, target_sha)
         phase = "source_and_bundle"
-        require(git("ls-remote", "origin", "refs/heads/main").decode().split() == [SUPPORT, "refs/heads/main"])
+        require(git("ls-remote", "origin", "refs/heads/main").decode().split() == [support_sha, "refs/heads/main"])
+        git("merge-base", "--is-ancestor", target_sha, support_sha)
         caller = types.ModuleType("pyp_wallet_stage_pinned")
         source = git("cat-file", "blob", ACTIVE + ":scripts/global_postgresql_publication_caller.py")
         exec(compile(source, "<pinned-publication-caller>", "exec"), caller.__dict__)  # noqa: S102
@@ -201,7 +208,7 @@ def main():
                 require((held.st_dev, held.st_ino) == (lock_info.st_dev, lock_info.st_ino)
                         == (named.st_dev, named.st_ino))
                 require(git("ls-remote", "origin", "refs/heads/main").decode().split()
-                        == [SUPPORT, "refs/heads/main"])
+                        == [support_sha, "refs/heads/main"])
                 directory = SOURCE / ("post-b1-ui-" + SOURCE_PROGRAM)
                 old = private_json(directory / "program.json")
                 source_journal = private_json(directory / "journal.json")
@@ -233,15 +240,15 @@ def main():
                     if read_only:
                         candidate = deepcopy(old_image)
                         candidate.update(Id=bundle["images"][role], RepoTags=[bundle["tags"][role]])
-                        candidate["Config"]["Labels"].update(dict(zip(MANAGED_LABELS, (TARGET, role), strict=True)))
+                        candidate["Config"]["Labels"].update(dict(zip(MANAGED_LABELS, (target_sha, role), strict=True)))
                     else:
                         candidate = image(bundle["tags"][role])
                     require(candidate["Id"] in {bundle["images"][role], descriptors[role]}
                             and (candidate["Os"], candidate["Architecture"]) == ("linux", "arm64")
                             and set(candidate["RepoTags"]) == {bundle["tags"][role]}
-                            and candidate["Config"]["Labels"][MANAGED_LABELS[0]] == TARGET
+                            and candidate["Config"]["Labels"][MANAGED_LABELS[0]] == target_sha
                             and candidate["Config"]["Labels"][MANAGED_LABELS[1]] == role)
-                    modeled[role] = prove_model(bridge, role, items[role], old_image, candidate)
+                    modeled[role] = prove_model(bridge, role, items[role], old_image, candidate, target_sha)
                     identities[role] = candidate["Id"]
                 phase = "postcheck"
                 require({role: image(f"markina-gallery-{role}:latest", missing=True) for role in ROLES} == latest)
@@ -250,7 +257,7 @@ def main():
                 http = endpoint_health()
         require(not Path(temp).exists())
         status = "prospective_models_verified" if read_only else "staged_models_verified"
-        receipt = {"status": status, "schema": SCHEMA, "target_sha": TARGET,
+        receipt = {"status": status, "schema": SCHEMA, "target_sha": target_sha,
                    "evidence_fingerprint": request["evidence"]["fingerprint"], "archive_sha256": bundle["archive_sha256"],
                    "images": identities, "tags": bundle["tags"], "model_digests": modeled,
                    "services_preserved": len(after), "http": http, "temporary_archive_removed": True}
