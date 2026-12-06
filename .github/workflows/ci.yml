@@ -79,8 +79,16 @@ jobs:
             --bundle "${bundles[0]}" \
             --bundle-sha256 c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d \
             --target-sha d59ad96610cae503a5f6b9fc2ccca6ba903cdf71 --run-id 47588965285 \
-            --extract-dir "$RUNNER_TEMP/covers-base-extract"
-          gzip -dc "$RUNNER_TEMP/covers-base-extract/images.tar.gz" | docker load
+            --source-manifest-sha256 f80cdb7fc3cff43b259c520e6dce4c3c48c3b617eb1f6047154268e3414b2595 \
+            | grep -Fx "image_api=$API_BASE_ID"
+          python - "${bundles[0]}" <<'PY' | docker load
+          import shutil
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1]) as bundle:
+              with bundle.open("images.tar.gz") as archive:
+                  shutil.copyfileobj(archive, sys.stdout.buffer)
+          PY
           [[ "$(docker image inspect --format '{{.Id}}' "$API_BASE_ID")" == "$API_BASE_ID" ]]
           docker image tag "$API_BASE_ID" pyp-overview-covers-api:production-base
       - name: Construir e verificar somente API e web do hotfix

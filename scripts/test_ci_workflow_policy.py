@@ -20,12 +20,29 @@ class CIWorkflowPolicyTests(unittest.TestCase):
         self.assertIn("8a65f1a1561aa106f2f6adc5e6b899dd76cf579c", job)
         self.assertIn("a7970b9dd20b64236fc3786974b0a5a06952af10", job)
         self.assertIn("c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d", job)
+        self.assertIn("--source-manifest-sha256 f80cdb7fc3cff43b259c520e6dce4c3c48c3b617eb1f6047154268e3414b2595", job)
         self.assertIn("--network none --read-only", job)
         for forbidden in ("secrets.", "environment:", "ssh ", "sudo ", "docker compose",
                           "--privileged", "contents: write", "actions: write", "id-token: write",
                           "41844a14", "workflow run", "deploy-prod", "docker.sock"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, job)
+
+    def test_overview_covers_bundle_uses_supported_verifier_arguments(self):
+        import subprocess
+        import sys
+
+        job = CI.split("  overview-covers-app-bundle:\n", 1)[1].split("\n  ci-scope:\n", 1)[0]
+        command = job.split("python scripts/global_postgresql_backup_release.py verify-bundle", 1)[1]
+        command = command.split('| grep -Fx "image_api=', 1)[0]
+        supported = subprocess.check_output(
+            [sys.executable, "scripts/global_postgresql_backup_release.py", "verify-bundle", "--help"],
+            cwd=ROOT, text=True,
+        )
+        for argument in re.findall(r"--[a-z][a-z-]+", command):
+            self.assertIn(argument, supported)
+        for required in ("--bundle", "--bundle-sha256", "--target-sha", "--run-id", "--source-manifest-sha256"):
+            self.assertIn(required, command)
 
     def test_pr_cancellation_is_scoped_to_the_same_pr(self):
         header = CI.split("jobs:\n", 1)[0]
