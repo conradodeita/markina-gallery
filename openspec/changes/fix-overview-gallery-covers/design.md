@@ -27,3 +27,11 @@ Ver proposal.md. A revisão das imagens web/API confirmada via SSH read-only em 
 ## Migration Plan
 
 Sem migration. Campo aditivo e parâmetro opcional preservam clientes antigos. Validar localmente com fixtures sintéticas; revisão humana precede sincronização/arquivo. Merge e publicação dependem de autorização específica e inventário operacional atualizado; rollback é de código, sem alteração de fotos ou dados.
+
+## Publicação independente — decisão do proprietário
+
+O empacotamento usa fonte produto `8a65f1a1561aa106f2f6adc5e6b899dd76cf579c`, árvore `a7970b9dd20b64236fc3786974b0a5a06952af10`, fixada separadamente da revisão de suporte. A CI inicial `47689475444` provou esse head na composição do PR, e os testes locais provaram a base isolada. O job nativo ARM64 reaproveita o contrato de bundle API/web, a base do bundle publicado `d59ad966` (hash `c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d`) e a imagem API ativa; copia somente o código backend da fonte e constrói a web com seu lockfile. Verifica SHA/árvore/CI de origem, labels, plataforma e blobs do código nas imagens, então produz artifact imutável sem credenciais nem acesso de produção.
+
+Preparação usa branch/worktree própria `codex/prepare-overview-covers-app-bundle`, sem mudar o produto da main ou o trabalho da carteira. Esse job não publica nem instala perfil. O canal 0134 da carteira pode fornecer primitivas de troca/journal/recuperação, mas está fixado em origem, alvo e perfil próprios; seu reuso para o hotfix requer perfil explicitamente especificado e validado, não substituição improvisada de constantes em produção.
+
+Para a publicação posterior da carteira, aceitar fonte descendente de `c20d1b32` e regressões das capas na composição final (backend e frontend). Verificar os blobs/rotas dentro das imagens, não apenas ancestralidade do suporte ou labels. O pacote `41844a14` e o fingerprint antigo ficam NO-GO; origem, base API, inventário de peers, digests e fingerprint deverão ser refeitos após o hotfix. O chat de origem registrou essa ordem em seu plano operacional, preservando os recibos antigos sem reutilizá-los como autorização.

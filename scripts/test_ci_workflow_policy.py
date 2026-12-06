@@ -11,6 +11,22 @@ EVIDENCE_POLICY = (ROOT / "scripts" / "verify_main_ci_evidence.py").read_text(en
 
 
 class CIWorkflowPolicyTests(unittest.TestCase):
+    def test_overview_covers_packaging_has_no_production_mutation_authority(self):
+        job = CI.split("  overview-covers-app-bundle:\n", 1)[1].split("\n  ci-scope:\n", 1)[0]
+        self.assertIn("github.event_name == 'workflow_dispatch'", job)
+        self.assertIn("refs/heads/codex/prepare-overview-covers-app-bundle", job)
+        self.assertIn("inputs.operation == 'none'", job)
+        self.assertIn("runs-on: ubuntu-24.04-arm", job)
+        self.assertIn("8a65f1a1561aa106f2f6adc5e6b899dd76cf579c", job)
+        self.assertIn("a7970b9dd20b64236fc3786974b0a5a06952af10", job)
+        self.assertIn("c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d", job)
+        self.assertIn("--network none --read-only", job)
+        for forbidden in ("secrets.", "environment:", "ssh ", "sudo ", "docker compose",
+                          "--privileged", "contents: write", "actions: write", "id-token: write",
+                          "41844a14", "workflow run", "deploy-prod", "docker.sock"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, job)
+
     def test_pr_cancellation_is_scoped_to_the_same_pr(self):
         header = CI.split("jobs:\n", 1)[0]
         self.assertIn("pull_request:", header)

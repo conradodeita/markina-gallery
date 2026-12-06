@@ -35,6 +35,98 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  overview-covers-app-bundle:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/prepare-overview-covers-app-bundle' && github.repository == 'conradodeita/markina-gallery' && inputs.operation == 'none' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      APP_TARGET_SHA: '8a65f1a1561aa106f2f6adc5e6b899dd76cf579c'
+      API_BASE_ID: 'sha256:c35aa4d7fe904334fa860efabf72ca1b323ac6f2c1d05ada06cb9850d82e3380'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '8a65f1a1561aa106f2f6adc5e6b899dd76cf579c'
+          path: covers-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: post-b1-ui-bundle-d59ad96610cae503a5f6b9fc2ccca6ba903cdf71-47588965285
+          run-id: 47588965285
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/covers-api-base
+      - name: Verificar fonte isolada e base publicada
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$(uname -m)" == aarch64 ]]
+          [[ "$(git -C covers-source rev-parse HEAD)" == "$APP_TARGET_SHA" ]]
+          [[ "$(git -C covers-source rev-parse 'HEAD^{tree}')" == a7970b9dd20b64236fc3786974b0a5a06952af10 ]]
+          gh run view 47689475444 --repo "$GITHUB_REPOSITORY" --json headSha,event,conclusion \
+            --jq '.headSha + " " + .event + " " + .conclusion' \
+            | grep -Fx "$APP_TARGET_SHA pull_request success"
+          mapfile -t bundles < <(find "$RUNNER_TEMP/covers-api-base" -type f -exec sha256sum '{}' + \
+            | awk '$1=="c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d" {print $2}')
+          [[ "${#bundles[@]}" == 1 ]]
+          python scripts/global_postgresql_backup_release.py verify-bundle \
+            --bundle "${bundles[0]}" \
+            --bundle-sha256 c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d \
+            --target-sha d59ad96610cae503a5f6b9fc2ccca6ba903cdf71 --run-id 47588965285 \
+            --extract-dir "$RUNNER_TEMP/covers-base-extract"
+          gzip -dc "$RUNNER_TEMP/covers-base-extract/images.tar.gz" | docker load
+          [[ "$(docker image inspect --format '{{.Id}}' "$API_BASE_ID")" == "$API_BASE_ID" ]]
+          docker image tag "$API_BASE_ID" pyp-overview-covers-api:production-base
+      - name: Construir e verificar somente API e web do hotfix
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          api_ref='markina-gallery-api:latest'
+          web_ref='markina-gallery-web:latest'
+          printf 'ARG BASE\nFROM ${BASE}\nCOPY app /app/app\n' > "$RUNNER_TEMP/covers-api.Dockerfile"
+          docker build --platform linux/arm64 --pull=false --tag "$api_ref" --build-arg BASE=pyp-overview-covers-api:production-base \
+            --label "org.opencontainers.image.revision=$APP_TARGET_SHA" --label com.markina-gallery.build-target=api \
+            --file "$RUNNER_TEMP/covers-api.Dockerfile" covers-source/backend
+          docker buildx build --platform linux/arm64 --load --tag "$web_ref" \
+            --label "org.opencontainers.image.revision=$APP_TARGET_SHA" --label com.markina-gallery.build-target=web \
+            --file covers-source/frontend/Dockerfile covers-source/frontend
+          for role in api web; do
+            docker image inspect "markina-gallery-$role:latest" > "$RUNNER_TEMP/covers-image.json"
+            python scripts/global_postgresql_backup_release.py verify-image \
+              --metadata "$RUNNER_TEMP/covers-image.json" --target-sha "$APP_TARGET_SHA" --target "$role"
+          done
+          code_hash="$(sha256sum covers-source/backend/app/main.py | cut -d' ' -f1)"
+          docker run --rm --network none --read-only --entrypoint python "$api_ref" -B -c \
+            'import hashlib, pathlib, sys; assert hashlib.sha256(pathlib.Path("/app/app/main.py").read_bytes()).hexdigest() == sys.argv[1]' "$code_hash"
+          docker run --rm --network none --read-only --entrypoint node "$web_ref" -e \
+            'const fs=require("fs"),path=require("path"),texts=[]; function walk(p){for(const e of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,e.name); if(e.isDirectory()) walk(f); else if(f.endsWith(".js")) texts.push(fs.readFileSync(f,"utf8"));}} walk("/app/.next"); const all=texts.join("\n"); for(const marker of ["Capa indisponível","Carregando capa"]) if(!all.includes(marker)) throw Error("compiled_cover_contract_missing");'
+          work="$RUNNER_TEMP/covers-app"
+          mkdir "$work"
+          docker save "$api_ref" "$web_ref" | gzip -1 > "$RUNNER_TEMP/covers-app-images.tar.gz"
+          python scripts/production_app_artifact.py create \
+            --images "$RUNNER_TEMP/covers-app-images.tar.gz" --output "$work/production-app.bundle" \
+            --target-sha "$APP_TARGET_SHA" --api-base-image-id "$API_BASE_ID" \
+            --api-image-id "$(docker image inspect --format '{{.Id}}' "$api_ref")" \
+            --web-image-id "$(docker image inspect --format '{{.Id}}' "$web_ref")" | tee "$work/receipt.txt"
+          bundle_digest="$(sed -n 's/^bundle_sha256=//p' "$work/receipt.txt")"
+          [[ "$bundle_digest" =~ ^[0-9a-f]{64}$ ]]
+          python scripts/production_app_artifact.py verify --bundle "$work/production-app.bundle" \
+            --bundle-sha256 "$bundle_digest" --target-sha "$APP_TARGET_SHA" --api-base-image-id "$API_BASE_ID" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overview-covers-api-web-8a65f1a1-${{ github.run_id }}
+          path: ${{ runner.temp }}/covers-app/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   ci-scope:
     runs-on: ubuntu-latest
     outputs:
