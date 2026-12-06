@@ -3478,6 +3478,15 @@ def admin_credit_wallet(request: Request, response: Response, db: Session = Depe
     tenant_id = directory_tenant_id(db, request)
     response.headers["Cache-Control"] = "private, no-store"
     snapshot = photographer_credits.wallet_snapshot(db, tenant_id)
+    if snapshot["mode"] == "finite":
+        from app.owner_wallet_conversion import historical_usage
+        from app.system_monitor.access import is_owner
+
+        session = require_admin(request)
+        if is_owner(db, session.subject_id):
+            summary = historical_usage(db, tenant_id)
+            if summary is not None:
+                snapshot["historical_usage"] = summary
     return {"wallet": snapshot, "entries": photographer_credits.list_entries(db, tenant_id)}
 
 

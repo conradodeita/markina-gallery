@@ -6,11 +6,12 @@ uploads do tenant antes de chamar o procedimento dentro de transação autorizad
 
 import json
 import re
+from datetime import datetime
 from hashlib import sha256
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -19,16 +20,62 @@ from app.auth import (
     MediaArchiveOperation,
     MediaArchiveRecoveryCreditReservation,
     MercadoPagoCreditPurchase,
+    PhotoAsset,
     PhotoCreditOperation,
+    PhotoFolder,
     PhotographerCreditEntry,
     PrivateUploadBatch,
     Tenant,
     TenantAdmin,
     TenantCreditWallet,
+    now,
 )
 from app.system_monitor.models import PlatformOwner
 
 _EVENT = "credit.owner_wallet_converted"
+
+
+def _historical_photo_counts(db: Session, tenant_id: UUID, cutoff: datetime) -> tuple[int, int]:
+    # SQLite representa UUIDs sem hífens; os sujeitos de auditoria usam UUID canônico.
+    imports = select(func.replace(AuditEvent.subject, "-", "").label("photo_id")).where(
+        AuditEvent.tenant_id == tenant_id,
+        AuditEvent.event == "photo_asset.imported",
+        AuditEvent.created_at <= cutoff,
+    ).distinct().subquery()
+    confirmed = or_(PhotoAsset.available.is_(True), imports.c.photo_id.is_not(None))
+    total, eligible = db.execute(select(
+        func.count(PhotoAsset.id),
+        func.coalesce(func.sum(case((confirmed, 1), else_=0)), 0),
+    ).join(PhotoFolder, PhotoFolder.id == PhotoAsset.folder_id).outerjoin(
+        imports, imports.c.photo_id == func.replace(cast(PhotoAsset.id, String), "-", ""),
+    ).where(
+        PhotoAsset.tenant_id == tenant_id,
+        PhotoFolder.tenant_id == tenant_id,
+        PhotoFolder.purpose == "content",
+        PhotoAsset.created_at <= cutoff,
+    )).one()
+    return int(eligible), int(total - eligible)
+
+
+def historical_usage(db: Session, tenant_id: UUID) -> dict[str, object] | None:
+    """Lê a apuração congelada na conversão, sem consultar novamente as fotos."""
+    events = db.execute(select(AuditEvent.subject, AuditEvent.created_at).where(
+        AuditEvent.tenant_id == tenant_id,
+        AuditEvent.event == _EVENT,
+    ).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)).one_or_none()
+    if events is None:
+        return None
+    subject, cutoff = events
+    summary = re.search(r":[0-9a-f]{64}:v1:([0-9]+):([0-9]+)$", subject)
+    if summary is None:
+        return None
+    confirmed, unconfirmed = map(int, summary.groups())
+    return {
+        "photo_count": confirmed,
+        "equivalent_credits": confirmed,
+        "unconfirmed_photo_count": unconfirmed,
+        "cutoff_at": cutoff,
+    }
 
 
 def convert_owner_wallet(
@@ -94,8 +141,11 @@ def convert_owner_wallet(
     balance = db.scalar(select(func.coalesce(func.sum(PhotographerCreditEntry.delta), 0)).where(
         PhotographerCreditEntry.tenant_id == tenant_id,
     )) or 0
-    if int(balance) < 0:
-        raise HTTPException(409, "Histórico da carteira exige conciliação antes da conversão.")
+    if balance != 0:
+        raise HTTPException(409, "A carteira precisa ter saldo zero antes da conversão.")
+
+    cutoff = now()
+    confirmed, unconfirmed = _historical_photo_counts(db, tenant_id, cutoff)
 
     evidence = {
         "actor": str(actor_admin_id), "tenant": str(tenant_id),
@@ -105,12 +155,15 @@ def convert_owner_wallet(
         "open_batches": int(open_batches), "active_restores": int(active_restores),
         "held_recovery_credits": int(held_recovery_credits),
         "active_purchases": int(active_purchases),
+        "cutoff_at": cutoff.isoformat(), "historical_photos": confirmed,
+        "unconfirmed_photos": unconfirmed,
     }
     evidence_hash = sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
     wallet.mode = "finite"
     db.add(AuditEvent(
         id=request_id, tenant_id=tenant_id, event=_EVENT,
-        subject=f"{actor_admin_id}:{candidate_sha}:{evidence_hash}",
+        subject=f"{actor_admin_id}:{candidate_sha}:{evidence_hash}:v1:{confirmed}:{unconfirmed}",
+        created_at=cutoff,
     ))
     db.flush()
     return tenant_id

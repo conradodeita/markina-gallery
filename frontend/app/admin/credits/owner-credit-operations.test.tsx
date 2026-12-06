@@ -499,7 +499,8 @@ describe("operações do proprietário nas carteiras", () => {
     });
     vi.stubGlobal("fetch", fetcher);
 
-    render(<OwnerCreditOperations />);
+    const onWalletChange = vi.fn();
+    render(<OwnerCreditOperations onWalletChange={onWalletChange} />);
     await choosePhotographer();
     await screen.findByRole("heading", { name: "Conceder créditos" });
     fireEvent.change(screen.getAllByLabelText("Quantidade", { selector: "input" })[0], { target: { value: "7" } });
@@ -512,6 +513,7 @@ describe("operações do proprietário nas carteiras", () => {
     fireEvent.click(screen.getByRole("button", { name: "Conceder créditos" }));
 
     expect(await screen.findByText("Concessão registrada e auditada.")).toBeTruthy();
+    expect(onWalletChange).toHaveBeenCalledTimes(1);
     const grantBodies = requests
       .filter((request) => request.path === "/api/admin/platform/credit-grants" && request.init?.method === "POST")
       .map((request) => JSON.parse(String(request.init?.body)));
