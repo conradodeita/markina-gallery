@@ -16,3 +16,4 @@
 
 - [ ] 3.1 Revalidar evidências no SHA candidato, preparar inventário protegido e plano operacional com backup recuperável e autorização específica, em conjunto com a tarefa 3.3 de `use-finite-owner-credits`.
 - [ ] 3.2 Na janela autorizada, aplicar e verificar saldo zero, resumo informativo único, permissões, integridade do histórico e ausência de impacto em terceiros. Registrar evidência sanitizada.
+- [ ] 3.3 Após a entrega verificada, inventariar e remover somente arquivos temporários e recursos sintéticos de teste identificados no Oracle. Conferir saúde e espaço após a limpeza e preservar dados e mídias reais, backups, recibos e recursos necessários para rollback.

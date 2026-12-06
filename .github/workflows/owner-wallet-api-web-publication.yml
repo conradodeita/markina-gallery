@@ -1,0 +1,103 @@
+name: Publicação protegida de API e web da carteira
+run-name: Owner wallet ${{ inputs.operation }} ${{ inputs.target_sha }} ${{ inputs.approval_fingerprint }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Operação a revisar no ambiente production
+        type: choice
+        required: true
+        options: [preflight, publish, recovery-inventory, recover]
+      target_sha:
+        description: SHA completo das imagens preparadas da aplicação
+        type: string
+        required: true
+      window_fingerprint:
+        description: Fingerprint do programa privado de publicação
+        type: string
+        required: true
+      approval_fingerprint:
+        description: Fingerprint da janela ou do inventário de recuperação
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Confirmar CI da revisão e escopo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+          WINDOW: ${{ inputs.window_fingerprint }}
+          APPROVAL: ${{ inputs.approval_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ && "$WINDOW" =~ ^[0-9a-f]{64}$ && "$APPROVAL" =~ ^[0-9a-f]{64}$ ]]
+          case "$OPERATION" in
+            preflight|publish|recovery-inventory) [[ "$APPROVAL" == "$WINDOW" ]] ;;
+            recover) [[ "$APPROVAL" != "$WINDOW" ]] ;;
+            *) exit 1 ;;
+          esac
+          git merge-base --is-ancestor "$TARGET_SHA" "$GITHUB_SHA"
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+
+  execute:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Executar o programa privado vinculado à revisão
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+          WINDOW: ${{ inputs.window_fingerprint }}
+          APPROVAL: ${{ inputs.approval_fingerprint }}
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$WINDOW" =~ ^[0-9a-f]{64}$ && "$APPROVAL" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ -n "$GITHUB_TOKEN" && -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+          umask 077
+          tmp="$(mktemp -d)"
+          trap 'rm -f -- "$tmp/request" "$tmp/key" "$tmp/hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$tmp/hosts"
+          python -c 'import json,os; e=os.environ; print(json.dumps(dict(support_sha=e["GITHUB_SHA"],target_sha=e["TARGET_SHA"],run_id=int(e["GITHUB_RUN_ID"]),window=e["WINDOW"],approval=e["APPROVAL"],operation=e["OPERATION"],token=e["GITHUB_TOKEN"])))' > "$tmp/request"
+          bootstrap_blob="$(git rev-parse "$GITHUB_SHA:scripts/owner_wallet_release_bootstrap.py")"
+          [[ "$bootstrap_blob" =~ ^[0-9a-f]{40}$ ]]
+          remote="cd /opt/markina-gallery && test \"\$(hostname -s)\" = clearbudget-vnic &&             git fetch --no-tags --no-write-fetch-head --refmap= origin refs/heads/main &&             test \"\$(git rev-parse '$GITHUB_SHA:scripts/owner_wallet_release_bootstrap.py')\" = '$bootstrap_blob' &&             sudo -n /usr/bin/python3.10 -I -B -c \"\$(git cat-file blob '$bootstrap_blob')\" '$GITHUB_SHA'"
+          ssh -i "$tmp/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -o ConnectTimeout=15             "$SSH_USER@$SSH_HOST" "$remote" < "$tmp/request" | tee -a "$GITHUB_STEP_SUMMARY"

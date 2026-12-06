@@ -92,6 +92,12 @@ jobs:
       - name: Lint do adaptador protegido pós-B1
         # Esses scripts também executam no Python 3.10 do host de produção.
         run: ruff check --target-version py310 scripts/post_b1_ui_*.py scripts/render_post_b1_ui_request.py scripts/test_post_b1_ui_*.py scripts/global_postgresql_publication_executor.py scripts/global_postgresql_publication_program.py scripts/global_postgresql_publication_state.py scripts/global_postgresql_facial_compatibility.py
+      - name: Validar publicação e recuperação da carteira
+        env:
+          PYTHONPATH: .
+        run: |
+          ruff check --target-version py310 scripts/owner_wallet_*.py scripts/test_owner_wallet_*.py
+          python -m pytest -q scripts/test_owner_wallet_*.py
       - name: Lint do inventário APP_ENV
         run: ruff check scripts/app_env_transition_inventory.py scripts/app_env_transition_inventory_report.py scripts/test_app_env_transition_inventory.py scripts/test_production_release_workflow_policy.py scripts/test_prod_release_state.py
       - name: Lint do bundle de release API/web
