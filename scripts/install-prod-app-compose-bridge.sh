@@ -53,9 +53,15 @@ case "$mode" in
     [[ $# == 0 ]] || fail arguments_invalid
     ;;
   global-postgresql-restore|global-postgresql-restore-cleanup)
-    [[ $# == 4 && "$1" == --execution-id && "$2" =~ ^[1-9][0-9]{0,19}$ \
+    [[ $# -ge 4 && "$1" == --execution-id && "$2" =~ ^[1-9][0-9]{0,19}$ \
       && "$3" == --execution-attempt && "$4" =~ ^[1-9][0-9]{0,3}$ ]] || fail arguments_invalid
     support_args+=(--execution-id "$2" --execution-attempt "$4")
+    shift 4
+    if [[ $# != 0 ]]; then
+      [[ "$mode" == global-postgresql-restore && $# == 2 && "$1" == --expected-snapshot-id \
+        && "$2" =~ ^[0-9a-f]{64}$ ]] || fail arguments_invalid
+      support_args+=(--expected-snapshot-id "$2")
+    fi
     ;;
   retire-backup-runtime)
     [[ $# == 2 && "$1" == --approval-fingerprint && "$2" =~ ^[0-9a-f]{64}$ ]] || fail arguments_invalid

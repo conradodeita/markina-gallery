@@ -666,17 +666,19 @@ def test_private_runtime_directory_rejects_insecure_metadata(mode, uid, gid) -> 
         restore._validate_private_directory_info(info)
 
 
-def test_execute_protected_emits_only_sanitized_receipt(monkeypatch, capsys) -> None:
+@pytest.mark.parametrize("approved_id", ["", SNAPSHOT_ID])
+def test_execute_protected_emits_only_sanitized_receipt(monkeypatch, capsys, approved_id) -> None:
     _mark_pinned_sources(monkeypatch)
     monkeypatch.setattr(restore, "_host_runtime_environment", lambda *_args: {"synthetic": "private-value"})
 
-    def execute(_environment, *, write_summary, receipt_sink):
+    def execute(_environment, *, write_summary, receipt_sink, expected_snapshot_id):
         assert write_summary is False
+        assert expected_snapshot_id == approved_id
         receipt_sink.update(_base_protected_receipt())
         return 0
 
     monkeypatch.setattr(restore, "execute_isolated_restore", execute)
-    assert restore.execute_protected_restore(RUN_ID, ATTEMPT, SHA) == 0
+    assert restore.execute_protected_restore(RUN_ID, ATTEMPT, SHA, expected_snapshot_id=approved_id) == 0
     output = capsys.readouterr().out
     receipt = json.loads(output)
     assert receipt == _base_protected_receipt()

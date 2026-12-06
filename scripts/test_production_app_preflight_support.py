@@ -2243,15 +2243,22 @@ class BackupCapacityInventoryTests(unittest.TestCase):
             setattr(invalid, field, value)
             with self.subTest(field=field), self.assertRaisesRegex(support.SupportError, expected):
                 support._validate_mode_arguments(invalid)
+        pinned = SimpleNamespace(**vars(args), expected_snapshot_id="c" * 64)
+        support._validate_mode_arguments(pinned)
+        with self.assertRaisesRegex(support.SupportError, "expected_snapshot_id_invalid"):
+            support._validate_mode_arguments(SimpleNamespace(**vars(args), expected_snapshot_id="c" * 8))
         cleanup = SimpleNamespace(**{**vars(args), "mode": "global-postgresql-restore-cleanup"})
         support._validate_mode_arguments(cleanup)
+        with self.assertRaisesRegex(support.SupportError, "support_arguments_invalid"):
+            support._validate_mode_arguments(SimpleNamespace(**vars(cleanup), expected_snapshot_id="c" * 64))
         unrelated = SimpleNamespace(**{**vars(args), "mode": "support-inventory"})
         with self.assertRaisesRegex(support.SupportError, "support_arguments_invalid"):
             support._validate_mode_arguments(unrelated)
 
     def test_pinned_restore_helper_returns_only_sanitized_receipt(self):
         source = b'''import json
-def execute_protected_restore(run_id, attempt, sha):
+def execute_protected_restore(run_id, attempt, sha, *, expected_snapshot_id):
+    assert expected_snapshot_id == "c" * 64
     assert backup.__pyp_source_sha__ == sha
     assert _pyp_pinned_backup_engine_sha == sha
     assert _pyp_pinned_backup_tools_lock == "RESTIC_VERSION=0.20.0\\n"
@@ -2293,7 +2300,7 @@ def execute_protected_restore(run_id, attempt, sha):
                 return 0, blobs[path]
 
         result, receipt = support.SupportCoordinator(RestoreHost()).global_postgresql_restore(
-            SHA_MAIN, SHA_CONNECTION, "12345", "2", cleanup=False,
+            SHA_MAIN, SHA_CONNECTION, "12345", "2", cleanup=False, expected_snapshot_id="c" * 64,
         )
         self.assertEqual(result, 0)
         self.assertIn('"status":"validated"', receipt)

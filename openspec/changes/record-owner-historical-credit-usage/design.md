@@ -27,3 +27,9 @@ A versão publicada entende carteiras finitas e suporta concessão auditada. A c
 - Histórico parcial pode distorcer o equivalente. Ensaiar a classificação, explicitar a cobertura e interromper a abertura informativa quando a origem for inconclusiva.
 - Uploads concorrentes podem atravessar o corte. Usar as guardas operacionais e transacionais de conversão e revalidar o corte antes de publicar o resumo.
 - Saldo legado inesperado impede a abertura zero. Inventariar e reconciliar o estado antes de qualquer aplicação.
+
+## Publicação separada da conversão
+
+A origem 0134 publicada fornece identidade dos dez serviços pelo journal protegido. O novo programa liga a esse recibo a revisão integrada e apenas os modelos de API e web. Reutiliza empacotamento ARM64, seleção por identidade, projeção Compose, trava e registro de fases. O estado inicial e o final exigem schema 0134. A recuperação preserva as imagens e containers retidos na operação e exige nova autorização. Os oito serviços fora do alvo continuam vinculados à mesma configuração e identidade.
+
+A apuração informativa e a conversão ficam em transação posteriormente autorizada, com inventário renovado e o candidato publicado confirmado. A primeira concessão segue o Console de Créditos, acionada pelo proprietário depois da conversão.

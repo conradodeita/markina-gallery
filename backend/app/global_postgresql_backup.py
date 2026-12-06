@@ -840,8 +840,11 @@ def resolve_latest_validated_global_postgresql_snapshot(
     config: GlobalPostgreSQLBackupConfig,
     *,
     pg_restore_command_prefix: tuple[str, ...] = (),
+    expected_snapshot_id: str = "",
 ) -> GlobalPostgreSQLValidatedSnapshot:
     """Resolve and revalidate the newest snapshot without consulting the app DB."""
+    if expected_snapshot_id and not re.fullmatch(r"[0-9a-f]{64}", expected_snapshot_id):
+        raise GlobalPostgreSQLBackupError("expected_snapshot_id_invalid")
     password_file, rclone_config = _validate_config(config)
     if pg_restore_command_prefix:
         _validate_restic_rclone_versions(config)
@@ -866,6 +869,8 @@ def resolve_latest_validated_global_postgresql_snapshot(
     if len(latest_items) != 1:
         raise GlobalPostgreSQLBackupError("snapshot_selection_ambiguous")
     target = latest_items[0]
+    if expected_snapshot_id and target.snapshot_id != expected_snapshot_id:
+        raise GlobalPostgreSQLBackupError("expected_snapshot_changed")
 
     marker_payload = _run_rclone_manifest_command(
         config=config,
