@@ -19,8 +19,8 @@
 
 ## 5. Preparação da revisão
 
-- [ ] 5.1 Conferir main/CI atuais e compatibilidade textual da proposta, executar gates pré-push e registrar commit estritamente relacionado; verificar diff e ausência de arquivos alheios.
-- [ ] 5.2 Publicar somente a branch de trabalho e obter CI do SHA exato; abrir PR draft para revisão e conferir seus checks, sem merge ou deploy.
+- [x] 5.1 Conferir main/CI atuais e compatibilidade textual da proposta, executar gates pré-push e registrar commit estritamente relacionado; verificar diff e ausência de arquivos alheios. Commit `8a65f1a1`, `ci_local.py` aprovado, merge-tree sem conflitos com main `3cb1b61a`; somente 12 arquivos relacionados.
+- [x] 5.2 Publicar somente a branch de trabalho e obter CI do SHA exato; abrir PR draft para revisão e conferir seus checks, sem merge ou deploy. Evidência: PR draft #514, head `8a65f1a1561aa106f2f6adc5e6b899dd76cf579c`, CI `47689475444` concluída com sucesso; quatro shards backend, frontend, qualidade, imagens ARM64/AMD64, OpenSpec, Gitleaks e agregadores aprovados.
 
 ## Workflow follow-up
 
