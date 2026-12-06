@@ -105,7 +105,8 @@ jobs:
             [[ -z "$EXPECTED_SNAPSHOT_ID" || "$EXPECTED_SNAPSHOT_ID" =~ ^[0-9a-f]{64}$ ]]
             [[ -z "$OPERATION_ID" || "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
           else
-            [[ -z "$OPERATION_ID" && -z "$EXPECTED_SNAPSHOT_ID" ]]
+            [[ -z "$OPERATION_ID" ]]
+            [[ -z "$EXPECTED_SNAPSHOT_ID" ]]
           fi
           helper_blob="$(git rev-parse "$GITHUB_SHA:scripts/production_app_preflight_support.py")"
           [[ "$helper_blob" =~ ^[0-9a-f]{40}$ ]]
