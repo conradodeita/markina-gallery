@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import { CreditShortfallNotice } from "./credits/credit-shortfall-notice";
@@ -35,6 +36,7 @@ type Summary = {
     name: string;
     active: boolean;
     event_name?: string | null;
+    cover_preview_url?: string | null;
   }>;
   recent_selections?: Array<{
     scope_id: string;
@@ -68,6 +70,29 @@ type CreditEntry = {
 
 function OverviewMetric({ icon, ...metric }: Parameters<typeof MetricCard>[0] & { icon: string }) {
   return <MetricCard {...metric} icon={<OverviewIcon name={icon} />} />;
+}
+
+function RecentGalleryCover({ url, name }: { url?: string | null; name: string }) {
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  if (!url || state === "failed") {
+    return <p><OverviewIcon name="collections" /><span>{url ? "Capa indisponível" : "Sem capa"}</span></p>;
+  }
+  return (
+    <>
+      <Image
+        src={`/api${url}`}
+        alt={`Capa de ${name}`}
+        fill
+        unoptimized
+        loading="lazy"
+        decoding="async"
+        className={styles.galleryImage}
+        onLoad={() => setState("ready")}
+        onError={() => setState("failed")}
+      />
+      {state === "loading" && <p role="status"><OverviewIcon name="collections" /><span>Carregando capa…</span></p>}
+    </>
+  );
 }
 
 function creditEntryLabel(type: string): string {
@@ -296,7 +321,7 @@ export default function AdminPage() {
                 <article key={gallery.id} className={styles.galleryCard}>
                   <div className={styles.galleryPreview}>
                     <StatusBadge tone={gallery.active ? "success" : "danger"}>{gallery.active ? "Ativa" : "Bloqueada"}</StatusBadge>
-                    <p><OverviewIcon name="collections" /><span>Sem capa</span></p>
+                    <RecentGalleryCover key={gallery.cover_preview_url} url={gallery.cover_preview_url} name={gallery.name} />
                   </div>
                   <div className={styles.galleryDetails}>
                     <MarkinaLink href={`/admin/galleries/sources/${gallery.id}`} variant="quiet">

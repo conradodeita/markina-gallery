@@ -3207,6 +3207,10 @@ def admin_validation_summary(
                 "name": gallery.name,
                 "active": gallery.active,
                 "event_name": gallery.event_name,
+                "cover_preview_url": (
+                    f"{cover_url}?size=thumbnail"
+                    if (cover_url := _cover_preview_url(db, gallery)) else None
+                ),
             }
             for gallery in galleries[:5]
         ],
@@ -8653,7 +8657,8 @@ def admin_photo_facial_analysis(
 
 @app.get("/admin/photo-assets/{photo_id}/preview")
 def admin_photo_preview(
-    photo_id: UUID, request: Request, db: Session = Depends(db_session)
+    photo_id: UUID, request: Request, db: Session = Depends(db_session),
+    size: Literal["thumbnail", "preview"] = "preview",
 ) -> FileResponse:
     """Prévia sem marca para conferência administrativa; nunca é o original."""
 
@@ -8663,19 +8668,26 @@ def admin_photo_preview(
         raise HTTPException(status_code=404, detail="Foto não encontrada.")
     if not _admin_photo_preview_available(db, photo, allow_cover_thumbnail=True):
         raise HTTPException(status_code=404, detail="Prévia indisponível.")
-    derivative = db.scalar(
-        select(MediaDerivative).where(MediaDerivative.tenant_id == tenant_id).where(
-            MediaDerivative.photo_asset_id == photo_id,
-            MediaDerivative.variant == "admin_preview",
-            MediaDerivative.status == "ready",
+    variants = ("thumbnail", "admin_preview") if size == "thumbnail" else ("admin_preview",)
+    for variant in variants:
+        derivative = db.scalar(
+            select(MediaDerivative).where(MediaDerivative.tenant_id == tenant_id).where(
+                MediaDerivative.photo_asset_id == photo_id,
+                MediaDerivative.variant == variant,
+                MediaDerivative.status == "ready",
+            )
         )
-    )
-    if not derivative:
+        if not derivative:
+            continue
+        try:
+            path = safe_derivative_path(derivative)
+        except ValueError:
+            continue
+        if size == "thumbnail" and not path.is_file():
+            continue
+        break
+    else:
         raise HTTPException(status_code=404, detail="Prévia indisponível.")
-    try:
-        path = safe_derivative_path(derivative)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail="Prévia indisponível.") from exc
     audit(db, "media_preview.admin_viewed", str(photo_id), tenant_id=tenant_id)
     db.commit()
     return protected_preview_response(path, f"conferencia-{photo.filename}")
