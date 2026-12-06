@@ -51,3 +51,7 @@ No runtime B1 publicado, os dois workers de aplicação têm um marcador literal
 3. Somente após autorização: revalidar fingerprint, preparar suporte aprovado se necessário, preservar originais, confirmar backup e pausa, aplicar somente 0134, confirmar schema e publicar os quatro serviços delimitados.
 4. Validar todos os serviços e HTTP local/HTTPS, sessão e telas autenticadas, igualdade das invariantes e ausência de efeitos nos gates independentes. Registrar recibo próprio ou falha com recuperação delimitada.
 5. Conversão/abertura da carteira e ensaio seletivo têm sequências e autorizações próprias; não são executados automaticamente ao fim deste plano.
+
+### Recuperação pós-B1 protegida
+
+Um workflow manual dedicado separa inventário e aplicação e usa a aprovação production existente. O mesmo SHA autentica o programa recusado e a operação de recuperação. O estado de recuperação é vinculado ao inventário sob o lock comum por fingerprint e tem journal próprio, sem substituir a prova da tentativa original. A reabertura usa a verificação de reversão do proxy com o inventário recuperado, com os candidatos preservados parados comprovados individualmente. A prova sintética deve exercitar o canal até a reabertura. A autorização para implementação não inicia uma operação no servidor.

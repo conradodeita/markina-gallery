@@ -14,6 +14,31 @@ ROOT = Path("/opt/markina-gallery")
 WORKFLOW = ".github/workflows/post-b1-ui-publication.yml"
 BUNDLE_WORKFLOW = ".github/workflows/post-b1-ui-bundle.yml"
 COMPATIBILITY_WORKFLOW = ".github/workflows/post-b1-ui-compatibility.yml"
+RECOVERY_WORKFLOW = ".github/workflows/post-b1-ui-recovery.yml"
+
+
+def parse_post_b1_request(raw, transport):
+    transport.require(isinstance(raw, bytes) and 0 < len(raw) <= 32768)
+
+    def unique(pairs):
+        parsed = dict(pairs)
+        transport.require(len(parsed) == len(pairs))
+        return parsed
+
+    request = json.loads(raw, object_pairs_hook=unique)
+    transport.require(isinstance(request, dict))
+    if "recovery_mode" not in request:
+        return transport.parse_request(raw)
+    mode = request.pop("recovery_mode")
+    failed_run = request.pop("failed_run_id", None)
+    fingerprint = request.pop("recovery_fingerprint", None)
+    transport.require(mode in {"inventory", "apply"} and type(failed_run) is int and failed_run > 0
+                      and ((mode == "inventory" and fingerprint is None)
+                           or (mode == "apply" and transport.hex_value(fingerprint))))
+    transport.require("preflight" not in request and "compatibility" not in request)
+    common = transport.parse_request(json.dumps(request).encode())
+    return common | {"recovery_mode": mode, "failed_run_id": failed_run,
+                     "recovery_fingerprint": fingerprint}
 
 
 def approval_for(request):
@@ -29,13 +54,39 @@ def approval_for(request):
             title = ("Post-B1 compatibility " + self._sha + " " + request["compatibility"]) if compatibility else (
                 "Post-B1 " + ("preflight" if request.get("preflight") else "apply") + " " + self._sha
                 + " " + request["candidate"] + " " + request["program"])
+            workflow = COMPATIBILITY_WORKFLOW if compatibility else WORKFLOW
+            if "recovery_mode" in request:
+                mode, failed, fingerprint = (request[k] for k in ("recovery_mode", "failed_run_id", "recovery_fingerprint"))
+                workflow = RECOVERY_WORKFLOW
+                title = (f"Post-B1 recovery {mode} {self._sha} {request['candidate']} "
+                         f"{request['program']} {failed} {fingerprint or 'none'}")
             transport.require(run.get("head_sha") == self._sha and run.get("head_branch") == "main"
                 and run.get("head_repository", {}).get("full_name") == transport.REPOSITORY
-                and run.get("path") == (COMPATIBILITY_WORKFLOW if compatibility else WORKFLOW)
+                and run.get("path") == workflow
                 and run.get("event") == "workflow_dispatch" and run.get("run_attempt") == 1
                 and run.get("status") == "in_progress" and run.get("display_title") == title)
             self._review(request["run_id"], "production")
             self._validated = True
+
+        def bind_recovery(self, executor):
+            self.bind(executor)
+            incident = request["failed_run_id"]
+            journal = executor._load()[1]
+            run = self.get(f"/actions/runs/{incident}")
+            transport.require(journal.get("publication_run_id") == incident
+                and run.get("head_sha") == self._sha and run.get("path") == WORKFLOW
+                and run.get("head_branch") == "main" and run.get("event") == "workflow_dispatch"
+                and run.get("head_repository", {}).get("full_name") == transport.REPOSITORY
+                and run.get("run_attempt") == 1 and run.get("status") == "completed"
+                and run.get("conclusion") == "failure"
+                and run.get("display_title") == f"Post-B1 apply {self._sha} {request['candidate']} {request['program']}")
+            self._review(incident, "production")
+            self._fingerprints = {}
+            if request["recovery_mode"] == "inventory":
+                self._fingerprints["inventory-recovery"] = request["program"]
+            else:
+                fingerprint = request["recovery_fingerprint"]
+                self._fingerprints.update(dict.fromkeys(("apply-recovery", "reverse-recovery"), fingerprint))
 
         def _bundle(self, run_id):
             transport.require(type(run_id) is int and run_id > 0)
@@ -58,7 +109,12 @@ def approval_for(request):
                 and run.get("status") == "completed" and run.get("conclusion") == "success"
                 and run.get("display_title") == "B1 apply " + source["sha"] + " " + source["candidate"] + " " + source["program"])
             self._review(source["run_id"], "production")
-            super().bind(executor)
+            if "recovery_mode" in request:
+                transport.require(executor._program.fingerprint == request["program"]
+                                  and executor._program.payload["sha"] == self._sha)
+                self._bundle(executor._program.payload["run_id"])
+            else:
+                super().bind(executor)
 
         def authenticate(self, kind, evidence, sha):
             # The protected root-only evidence, complete receipt and remote run
@@ -110,8 +166,17 @@ def execute_request(request):
     approval.validate()
     if "compatibility" in request:
         return execute_compatibility(request, approval)
+    recovering = "recovery_mode" in request
+    loader = {"recovery": True} if recovering else {}
     executor = load_prepared_post_b1(target_sha=request["sha"], candidate_sha256=request["candidate"],
-        program_fingerprint=request["program"], authorize=approval.authorize)
+        program_fingerprint=request["program"], authorize=approval.authorize, **loader)
+    if recovering:
+        approval.bind_recovery(executor)
+        if request["recovery_mode"] == "inventory":
+            result = executor.recovery_inventory(approval=request["program"])
+        else:
+            result = executor.recover(approval=request["recovery_fingerprint"])
+        return result | {"provenance": {k: request[k] for k in ("sha", "run_id", "attempt")}}
     approval.bind(executor)
     evidence = {kind: json.loads(executor._maintenance._read(executor.directory / (kind + "-evidence.json")))
                 for kind in ("compatibility", "restore")}
@@ -120,6 +185,7 @@ def execute_request(request):
     result = executor.preflight(**args)
     transport.require(result["phase"] == "preflight_verified")
     if not request.get("preflight"):
+        executor._publication_run_id = request["run_id"]
         result = executor.execute(**args)
         transport.require(result["phase"] == "published_verified")
     return {"phase": result["phase"], "sha": request["sha"], "fingerprint": request["program"],
@@ -192,7 +258,7 @@ def main():
         source = git("cat-file", "blob", sha + ":scripts/global_postgresql_publication_caller.py")
         transport = types.ModuleType("pinned_post_b1_transport")
         exec(compile(source, "<pinned-post-b1-transport>", "exec"), transport.__dict__)  # noqa: S102
-        request = transport.parse_request(sys.stdin.buffer.read(32769))
+        request = parse_post_b1_request(sys.stdin.buffer.read(32769), transport)
         transport.require(request["sha"] == sha and not git("status", "--porcelain").strip())
         result = execute_pinned(transport, sha, request, git)
     except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 -- no secrets in output

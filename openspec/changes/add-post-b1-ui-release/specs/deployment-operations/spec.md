@@ -89,3 +89,17 @@ O canal SHALL registrar saúde dos serviços, schema, continuidade local/HTTPS e
 #### Scenario: Proprietário aponta ajuste visual
 - **WHEN** a conferência identifica funcionalidade ou apresentação a esclarecer
 - **THEN** o aceite visual permanece aberto e os pontos são reconciliados antes de declarar a UI aprovada
+
+### Requirement: Recuperação protegida após troca parcial em 0134
+
+O canal pós-B1 SHALL separar inventário de leitura e aplicação. O inventário SHALL autenticar a publicação recusada, journal, schema 0134, manutenção e todos os containers. A aplicação SHALL revalidar a aprovação e o fingerprint sob o lock comum antes de qualquer mutação. Estado ambíguo, inventário divergente ou tentativa anterior de recuperação MUST causar recusa.
+
+#### Scenario: Recuperação autorizada
+
+- **WHEN** o fingerprint corresponde ao estado observado e a recuperação foi aprovada no ambiente protegido
+- **THEN** o canal preserva os candidatos pelos IDs, retorna os originais, verifica saúde, schema e peers, e só então reabre o proxy e emite recibo próprio
+
+#### Scenario: Inventário alterado ou autorização ausente
+
+- **WHEN** a autorização não corresponde ao fingerprint atual ou há um candidato sem identidade comprovada
+- **THEN** o canal recusa antes de alterar os containers e preserva os journals e a manutenção

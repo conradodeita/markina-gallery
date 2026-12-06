@@ -606,7 +606,8 @@ def test_preparer_requires_explicit_proof_for_schema_0133():
 @pytest.mark.parametrize("role", ["worker", "preview-adjustment-worker"])
 @pytest.mark.parametrize("entries,accepted", [(["LANG"], True), ([], True),
     (["LANG", "LANG"], False), (["LANG=C.UTF-8"], False), (["OTHER"], False)])
-def test_candidate_inspection_preserves_explicit_lang_unset(role, entries, accepted):
+@pytest.mark.parametrize("state,allow_exited", [("created", False), ("exited", False), ("exited", True)])
+def test_candidate_inspection_preserves_explicit_lang_unset(role, entries, accepted, state, allow_exited):
     values = sources()
     receipt, images, models, snapshots, facials = values
     from scripts.global_postgresql_publication_models import PublicationModels
@@ -624,12 +625,12 @@ def test_candidate_inspection_preserves_explicit_lang_unset(role, entries, accep
     item["Config"]["Labels"].update(model["labels"])
     item["Config"]["Env"] = [k + "=" + v for k, v in model["environment"].items() if v is not None] + entries
     item["Config"]["StopSignal"] = model["stop_signal"]
-    item["State"].update(Status="created", Running=False, Paused=False, Restarting=False, OOMKilled=False)
+    item["State"].update(Status=state, Running=False, Paused=False, Restarting=False, OOMKilled=False)
     before = deepcopy(item)
     executor._inspect = lambda cid: item
     executor._maintenance = SimpleNamespace(_docker=lambda args: json.dumps(images["backup-worker"]))
-    if accepted:
-        assert executor._candidate(role, item["Id"], healthy=False) == before
+    if accepted and (state == "created" or allow_exited):
+        assert executor._candidate(role, item["Id"], healthy=False, allow_exited=allow_exited) == before
     else:
-        with pytest.raises(ValueError): executor._candidate(role, item["Id"], healthy=False)
+        with pytest.raises(ValueError): executor._candidate(role, item["Id"], healthy=False, allow_exited=allow_exited)
     assert item == before

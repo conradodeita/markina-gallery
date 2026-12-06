@@ -385,7 +385,7 @@ class MaintenanceExecutor:
         self._http(True)
         return True
 
-    def _replace(self, maintenance, approval, timeout_seconds, *, publication=None):
+    def _replace(self, maintenance, approval, timeout_seconds, *, publication=None, recovery=None):
         operation = "apply" if maintenance else "reverse"
         fingerprint = None
         collect = self._collect
@@ -401,6 +401,22 @@ class MaintenanceExecutor:
             def collect():
                 target, peers = publication._publication_inventory(final=True)
                 _require(peers == publication._load()[1]["final_peers"])
+                return target
+        if recovery is not None:
+            from scripts.post_b1_ui_release import PostB1Executor
+
+            executor, context, parked, approved_peers = recovery
+            _require(publication is None and not maintenance and type(executor) is PostB1Executor
+                     and executor._maintenance is self and bridge.digest(context) == approval)
+            recovery_record = json.loads(self._read(executor.directory / "recovery.json"))
+            _require(recovery_record["phase"] == "proxy_reverse_attempted"
+                     and recovery_record["fingerprint"] == approval
+                     and recovery_record["peer_digest"] == bridge.digest(approved_peers))
+            operation, fingerprint = "reverse-recovery", approval
+
+            def collect():
+                target, peers = executor._recovered_peers(context, parked)
+                _require(peers == approved_peers)
                 return target
         with self._guard(operation, approval, authorization_fingerprint=fingerprint):
             _require(type(timeout_seconds) is int and 0 < timeout_seconds <= 300)
@@ -465,3 +481,6 @@ class MaintenanceExecutor:
     def _reverse_for_publication(self, publication, *, approval, timeout_seconds=120):
         """Normal reverse stays strict; only this staged publication may replace peers."""
         return self._replace(False, approval, timeout_seconds, publication=publication)
+
+    def _reverse_for_recovery(self, executor, context, parked, peers, *, approval, timeout_seconds):
+        return self._replace(False, approval, timeout_seconds, recovery=(executor, context, parked, peers))

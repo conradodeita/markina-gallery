@@ -429,7 +429,7 @@ class PublicationExecutor:
             require(type(state.get("ExitCode")) is int and state["ExitCode"] in codes)
         return item
 
-    def _candidate(self, role, cid, *, healthy):
+    def _candidate(self, role, cid, *, healthy, allow_exited=False):
         plan = self._program.payload
         source = plan["sources"][role]
         item = self._inspect(cid)
@@ -462,17 +462,33 @@ class PublicationExecutor:
         bridge._adoption_document_fields(role, proof_item, image, project=document["name"], unset_environment=unset)
         bridge._prove_service_model_fields(role, model, document, proof_item, image, unset_environment=unset)
         state = item["State"]
+        allowed_states = {"created", "running"}
+        if allow_exited:
+            allowed_states.add("exited")
         require(state.get("Paused") is False and state.get("Restarting") is False
                 and state.get("OOMKilled") is False
-                and state.get("Status") in {"created", "running"})
+                and state.get("Status") in allowed_states
+                and state.get("Running") is (state["Status"] == "running"))
         if healthy:
             require(state["Status"] == "running" and state.get("Running") is True
                     and state.get("Health", {}).get("Status") == "healthy")
         for name, endpoint in item["NetworkSettings"]["Networks"].items():
             expected = source["item"]["NetworkSettings"]["Networks"][name]["NetworkID"]
             require(endpoint["NetworkID"] == expected
-                    or (state["Status"] == "created" and endpoint["NetworkID"] == ""))
+                    or (state["Status"] in allowed_states - {"running"} and endpoint["NetworkID"] == ""))
         return item
+
+    def _inspect_publication_containers(self):
+        ids = self._maintenance._docker(["container", "ls", "--all", "--quiet", "--no-trunc"]).split()
+        require(ids and len(ids) <= 256 and len(set(ids)) == len(ids)
+                and all(re.fullmatch(r"[a-f0-9]{64}", cid) for cid in ids))
+        items = json.loads(self._maintenance._docker(["inspect", *ids]))
+        require(len(items) == len(ids) and {item["Id"] for item in items} == set(ids))
+        targets = [item for item in items if item["Config"].get("Labels", {}).get("com.docker.compose.project")
+                   == "markina-gallery" and item["Config"].get("Labels", {}).get("com.docker.compose.service") == "nginx"]
+        require(len(targets) == 1)
+        target = targets[0]
+        return target, items
 
     def _publication_inventory(self, *, final=False):
         """All peer IDs are derived from original inventory plus journaled IDs.
@@ -488,15 +504,7 @@ class PublicationExecutor:
         if final:
             require(set(services) == retained == set(TARGETS) and set(resumed) == FACIALS
                     and all(record["phase"] == "healthy" for record in services.values()))
-        ids = self._maintenance._docker(["container", "ls", "--all", "--quiet", "--no-trunc"]).split()
-        require(ids and len(ids) <= 256 and len(set(ids)) == len(ids)
-                and all(re.fullmatch(r"[a-f0-9]{64}", cid) for cid in ids))
-        items = json.loads(self._maintenance._docker(["inspect", *ids]))
-        require(len(items) == len(ids) and {item["Id"] for item in items} == set(ids))
-        targets = [item for item in items if item["Config"].get("Labels", {}).get("com.docker.compose.project")
-                   == "markina-gallery" and item["Config"].get("Labels", {}).get("com.docker.compose.service") == "nginx"]
-        require(len(targets) == 1)
-        target = targets[0]
+        target, items = self._inspect_publication_containers()
         require(set(target["NetworkSettings"]["Networks"]) == set(self._maintenance._plan["networks"]))
         for name, expected in self._maintenance._plan["networks"].items():
             endpoint = target["NetworkSettings"]["Networks"][name]

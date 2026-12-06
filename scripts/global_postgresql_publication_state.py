@@ -103,7 +103,7 @@ def load_prepared_publication(*, target_sha, candidate_sha256, program_fingerpri
 
 
 def _load_publication(*, target_sha, candidate_sha256, program_fingerprint, authorize,
-                      program_type, executor_type, resume_schema=None):
+                      program_type, executor_type, resume_schema=None, recovery=False):
     """Shared protected cache loader; public adapters select fixed types."""
     try:
         require(sys.platform == "linux" and os.geteuid() == os.getegid() == 0 and callable(authorize)
@@ -122,7 +122,8 @@ def _load_publication(*, target_sha, candidate_sha256, program_fingerprint, auth
                                 authorization_fingerprint=program_fingerprint):
             maintenance._load()
             prepared = maintenance.phase == "prepared"
-            require(prepared or (resume_schema is not None and maintenance.phase == "maintenance_verified"))
+            require((not recovery and prepared) or (resume_schema is not None
+                    and maintenance.phase == "maintenance_verified"))
             if prepared:
                 maintenance._collect()
             publication_directory = directory / (executor_type.directory_prefix + program_fingerprint)
@@ -152,6 +153,8 @@ def _load_publication(*, target_sha, candidate_sha256, program_fingerprint, auth
             _, journal = executor._load()
             require((prepared and journal["phase"] == "prepared" and journal["attempts"] == [])
                     or (not prepared and journal["phase"] == "schema_expanded"
+                        and journal["schema_revision"] == resume_schema and not recovery)
+                    or (recovery and not prepared and journal["phase"] == "refused"
                         and journal["schema_revision"] == resume_schema))
             inspections = {target: json.loads(maintenance._docker(["image", "inspect", image]))
                            for target, image in payload["images"].items()}
@@ -160,7 +163,7 @@ def _load_publication(*, target_sha, candidate_sha256, program_fingerprint, auth
                 executor._initial_sources()
                 require(executor._schema() == payload["schema_start"]
                         and executor._config_fingerprint() == payload["backup_config_fingerprint"])
-            else:
+            elif not recovery:
                 executor._validate_resume_state()
             return executor
     except (Exception, KeyboardInterrupt, SystemExit):  # noqa: BLE001 - private state/errors never enter public output

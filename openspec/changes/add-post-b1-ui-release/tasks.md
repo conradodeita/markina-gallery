@@ -44,3 +44,9 @@ Os seis itens técnicos previamente concluídos correspondem ao código/contrato
 - **5.1/5.2 pendentes:** diagnóstico read-only de 05/12 confirma schema 0133, dez componentes saudáveis (incluindo Redis) e HTTP local/público 200. O inventário protegido 47533959432 vale para d75ae9f0. O bundle 47538691725 foi construído e a etapa de revisão falhou. Após a CI da correção, renovar a capacidade para o novo SHA e repetir o bundle em primeira tentativa. Proposta local de wrapper preserva os pins instalados e adiciona apenas o seletor pós-B1. Compatibilidade real, restore 0133, recuperação parcial e autorização operacional continuam pendentes.
 
 Restam cinco tasks nesta change (2.2, 2.3, 4.1, 5.1 e 5.2), agrupadas em três etapas: validar a correção na CI, fechar pacote, provas e inventário, depois publicar e verificar pelo caminho protegido. A change continua ativa, sem sincronização/arquivamento automático.
+
+## 6. Caminho protegido da recuperação após troca parcial
+
+- [x] 6.1 Implementar e testar inventário autenticado de recuperação no schema 0134, com estado incerto recusado e fingerprint determinístico por inventário.
+- [x] 6.2 Implementar compensação e reabertura com journal próprio, lock e autorização exata. Provar preservação de originais, candidatos, schema e peers.
+- [ ] 6.3 Integrar workflow protegido de inventário e aplicação. Exercitar a recuperação e as recusas em CI, e revalidar as evidências vinculadas ao novo SHA antes de fechar 2.2 e pedir GO.
