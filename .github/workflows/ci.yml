@@ -1644,3 +1644,88 @@ jobs:
           unset PRODUCTION_SSH_PRIVATE_KEY PRODUCTION_SSH_KNOWN_HOSTS PRODUCTION_SSH_HOST PRODUCTION_SSH_PORT PRODUCTION_SSH_USER
           python scripts/app_env_transition_inventory_report.py \
             "$output_file" "$GITHUB_SHA" "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+  owner-wallet-app-bundle:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/prepare-owner-wallet-app-bundle' && github.repository == 'conradodeita/markina-gallery' && inputs.operation == 'none' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      APP_TARGET_SHA: '41844a14eb62264f4d81ec886dc0316b40a0a905'
+      API_BASE_ID: 'sha256:c35aa4d7fe904334fa860efabf72ca1b323ac6f2c1d05ada06cb9850d82e3380'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '41844a14eb62264f4d81ec886dc0316b40a0a905'
+          path: wallet-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: post-b1-ui-bundle-d59ad96610cae503a5f6b9fc2ccca6ba903cdf71-47588965285
+          run-id: 47588965285
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/wallet-api-base
+      - name: Verificar fonte e imagem-base publicadas
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$(uname -m)" == aarch64 ]]
+          [[ "$(git -C wallet-source rev-parse HEAD)" == "$APP_TARGET_SHA" ]]
+          [[ "$(git -C wallet-source rev-parse 'HEAD^{tree}')" == ca47f30af92f52368fc19df5798342dc23fa8a4b ]]
+          gh run view 47669147767 --repo "$GITHUB_REPOSITORY" --json headSha,event,conclusion             --jq '.headSha + " " + .event + " " + .conclusion'             | grep -Fx "$APP_TARGET_SHA push success"
+          mapfile -t bundles < <(find "$RUNNER_TEMP/wallet-api-base" -type f             -exec sha256sum '{}' + | awk '$1=="c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d" {print $2}')
+          [[ "${#bundles[@]}" == 1 ]]
+          python scripts/global_postgresql_backup_release.py verify-bundle             --bundle "${bundles[0]}"             --bundle-sha256 c868f9cccd9773f97431910afbd96d994695772dd5da717aba42ac4acadb890d             --target-sha d59ad96610cae503a5f6b9fc2ccca6ba903cdf71             --run-id 47588965285             --source-manifest-sha256 f80cdb7fc3cff43b259c520e6dce4c3c48c3b617eb1f6047154268e3414b2595             | grep -Fx "image_api=$API_BASE_ID"
+          python - "${bundles[0]}" <<'PY' | docker load
+          import shutil
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as bundle, bundle.open("images.tar.gz") as images:
+              shutil.copyfileobj(images, sys.stdout.buffer)
+          PY
+          [[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$API_BASE_ID")" == "$API_BASE_ID linux/arm64" ]]
+      - name: Construir e empacotar somente API e web
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          api_ref=markina-gallery-api:latest
+          web_ref=markina-gallery-web:latest
+          docker tag "$API_BASE_ID" markina-gallery-api:wallet-release-base
+          cat > "$RUNNER_TEMP/wallet-api.Dockerfile" <<'DOCKERFILE'
+          FROM markina-gallery-api:wallet-release-base
+          COPY app /app/app
+          DOCKERFILE
+          docker build --platform linux/arm64 --pull=false --tag "$api_ref"             --label "org.opencontainers.image.revision=$APP_TARGET_SHA"             --label com.markina-gallery.build-target=api             --file "$RUNNER_TEMP/wallet-api.Dockerfile" wallet-source/backend
+          docker buildx build --platform linux/arm64 --load --tag "$web_ref"             --label "org.opencontainers.image.revision=$APP_TARGET_SHA"             --label com.markina-gallery.build-target=web             --file wallet-source/frontend/Dockerfile wallet-source/frontend
+          for role in api web; do
+            ref="markina-gallery-$role:latest"
+            docker image inspect "$ref" > "$RUNNER_TEMP/wallet-image.json"
+            python scripts/global_postgresql_backup_release.py verify-image               --metadata "$RUNNER_TEMP/wallet-image.json" --target-sha "$APP_TARGET_SHA" --target "$role"
+          done
+          code_hash="$(sha256sum wallet-source/backend/app/owner_wallet_conversion.py | cut -d' ' -f1)"
+          docker run --rm --network none --read-only --entrypoint python "$api_ref" -B -c             'import hashlib, pathlib, sys; assert hashlib.sha256(pathlib.Path("/app/app/owner_wallet_conversion.py").read_bytes()).hexdigest() == sys.argv[1]' "$code_hash"
+          docker run --rm --network none --read-only --entrypoint node "$web_ref" -e             'const fs = require("fs"); const files = fs.readdirSync("/app/.next/server/app/admin/credits"); if (!files.includes("page.js")) process.exit(1);'
+          api_id="$(docker image inspect --format '{{.Id}}' "$api_ref")"
+          web_id="$(docker image inspect --format '{{.Id}}' "$web_ref")"
+          work="$RUNNER_TEMP/wallet-app"
+          mkdir "$work"
+          docker save "$api_ref" "$web_ref" | gzip -1 > "$RUNNER_TEMP/wallet-app-images.tar.gz"
+          python scripts/production_app_artifact.py create             --images "$RUNNER_TEMP/wallet-app-images.tar.gz" --output "$work/production-app.bundle"             --target-sha "$APP_TARGET_SHA" --api-base-image-id "$API_BASE_ID"             --api-image-id "$api_id" --web-image-id "$web_id" | tee "$work/receipt.txt"
+          bundle_digest="$(sed -n 's/^bundle_sha256=//p' "$work/receipt.txt")"
+          [[ "$bundle_digest" =~ ^[0-9a-f]{64}$ ]]
+          python scripts/production_app_artifact.py verify --bundle "$work/production-app.bundle"             --bundle-sha256 "$bundle_digest" --target-sha "$APP_TARGET_SHA" --api-base-image-id "$API_BASE_ID"             | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: owner-wallet-api-web-41844a14-${{ github.run_id }}
+          path: ${{ runner.temp }}/wallet-app/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
