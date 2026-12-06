@@ -37,6 +37,16 @@ def main() -> int:
                                 env={**os.environ, "OPERATION_ID": value},
                                 capture_output=True, check=False)
         require((result.returncode == 0) == accepted, "bootstrap_uuid_admission_contract_failed")
+    snapshot_guard = next(line.strip() for line in WORKFLOW.splitlines()
+                          if '[[ -z "$EXPECTED_SNAPSHOT_ID" || "$EXPECTED_SNAPSHOT_ID" =~' in line)
+    for value, accepted in (("", True), ("a" * 64, True), ("a" * 8, False), ("; false", False)):
+        result = subprocess.run([bash, "-c", snapshot_guard],
+                                env={**os.environ, "EXPECTED_SNAPSHOT_ID": value},
+                                capture_output=True, check=False)
+        require((result.returncode == 0) == accepted, "protected_restore_snapshot_admission_failed")
+    require('support_args+=(--expected-snapshot-id "$EXPECTED_SNAPSHOT_ID")' in WORKFLOW
+            and 'support_args+=(--expected-snapshot-id "$2")' in RUNNER,
+            "protected_restore_does_not_forward_approved_snapshot")
     callback = WORKFLOW.split("      - name: Informar o resultado ao Console após a limpeza", 1)[1]
     require("if: ${{ always() && inputs.operation == 'global-postgresql-restore' && inputs.operation_id != '' }}"
             in callback, "linked_restore_callback_must_remain_required_and_bootstrap_independent")

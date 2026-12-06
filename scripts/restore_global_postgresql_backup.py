@@ -1006,6 +1006,7 @@ def execute_isolated_restore(
     *,
     write_summary: bool = True,
     receipt_sink: dict[str, Any] | None = None,
+    expected_snapshot_id: str = "",
 ) -> int:
     environment = dict(os.environ if environ is None else environ)
     run_id, attempt = _execution_identity(
@@ -1068,9 +1069,11 @@ def execute_isolated_restore(
             container_id,
         )
         receipt["postgres_version"] = _wait_for_postgres(container_id)
+        snapshot_selector = {"expected_snapshot_id": expected_snapshot_id} if expected_snapshot_id else {}
         validated = backup.resolve_latest_validated_global_postgresql_snapshot(
             config,
             pg_restore_command_prefix=container_prefix,
+            **snapshot_selector,
         )
         receipt["snapshot_id"] = validated.snapshot_id
         receipt["snapshot_created_at_utc"] = _format_utc_timestamp(validated.created_at)
@@ -1094,6 +1097,11 @@ def execute_isolated_restore(
         receipt["error_code"] = error.code
         if error.code == "restore_interrupted":
             receipt["status"] = "unknown"
+    except backup.GlobalPostgreSQLBackupError as error:
+        code = str(error)
+        receipt["error_code"] = (
+            code if code in {"expected_snapshot_changed", "expected_snapshot_id_invalid"} else "restore_internal_error"
+        )
     except Exception:  # noqa: BLE001 - sanitize unexpected failures before writing the receipt
         receipt["error_code"] = "restore_internal_error"
     finally:
@@ -1189,14 +1197,19 @@ def _require_pinned_sources(sha: str) -> None:
         raise RestoreError("restore_pinned_source_mismatch")
 
 
-def execute_protected_restore(run_id: str, attempt: str, sha: str) -> int:
+def execute_protected_restore(
+    run_id: str, attempt: str, sha: str, *, expected_snapshot_id: str = "",
+) -> int:
     receipt: dict[str, Any] = {}
     started_at = datetime.now(UTC)
     started_monotonic = time.monotonic()
     try:
         _require_pinned_sources(sha)
         environment = _host_runtime_environment(run_id, attempt, sha)
-        result = execute_isolated_restore(environment, write_summary=False, receipt_sink=receipt)
+        result = execute_isolated_restore(
+            environment, write_summary=False, receipt_sink=receipt,
+            expected_snapshot_id=expected_snapshot_id,
+        )
     except RestoreError as error:
         receipt = {
             "run_id": run_id,
