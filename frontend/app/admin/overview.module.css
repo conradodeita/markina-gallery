@@ -551,7 +551,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  min-height: clamp(144px, 18vw, 256px);
+  height: clamp(144px, 18vw, 256px);
   padding: 38px 16px 20px;
   background: var(--overview-subtle);
   color: var(--overview-muted);
@@ -559,16 +559,26 @@
 
 .galleryPreview > :global(.mk-badge) {
   position: absolute;
+  z-index: 2;
   top: 12px;
   left: 12px;
 }
 
 .galleryPreview p {
+  position: relative;
+  z-index: 1;
   display: grid;
   justify-items: center;
   gap: 8px;
   margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--overview-subtle);
   font-size: .82rem;
+}
+
+.galleryImage {
+  object-fit: contain;
 }
 
 .galleryDetails {

@@ -1335,7 +1335,7 @@ def test_admin_validation_summary_is_authorized_and_has_aggregate_storage(
     assert response.json()["counts"]["clients"] == 1
     assert response.json()["recent_galleries"] == [{
         "id": str(parent_id), "name": "Galeria resumo", "active": True,
-        "event_name": None,
+        "event_name": None, "cover_preview_url": None,
     }]
     assert response.json()["storage"] == {
         "photo_count": 2,
@@ -1344,6 +1344,213 @@ def test_admin_validation_summary_is_authorized_and_has_aggregate_storage(
     }
     assert "phone" not in response.text
     assert str(tmp_path) not in response.text
+
+
+@pytest.mark.parametrize("cover_state", ["missing", "processing", "ready", "archived"])
+def test_overview_recent_gallery_projects_authorized_cover_without_image_io(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, cover_state: str,
+) -> None:
+    authenticate_admin(client)
+    parent_id = UUID(client.post(
+        "/admin/parent-galleries", json={"name": "Galeria com capa"},
+    ).json()["id"])
+    folder_id, photo_id = create_folder_photo(client, parent_id)
+    with SessionLocal() as db:
+        db.get(ParentGallery, parent_id).cover_photo_id = photo_id
+        if cover_state != "missing":
+            db.add(MediaDerivative(
+                tenant_id=FIXTURE_TENANT_ID, photo_asset_id=photo_id,
+                variant="admin_preview", relative_path=f"{photo_id}/admin_preview.jpg",
+                status="queued" if cover_state == "processing" else "ready",
+                width=1200, height=800,
+            ))
+        if cover_state == "archived":
+            cycle = MediaArchiveCycle(
+                tenant_id=FIXTURE_TENANT_ID, parent_gallery_id=parent_id,
+                folder_id=folder_id, cycle_number=1, state="archived",
+            )
+            db.add(cycle)
+            db.flush()
+            db.add(MediaArchiveObject(
+                tenant_id=FIXTURE_TENANT_ID, cycle_id=cycle.id,
+                source_ref=f"cover:{photo_id}:admin_preview", object_type="cover_thumbnail",
+                mime_type="image/jpeg", size_bytes=1, sha256="a" * 64,
+                remote_object_id="synthetic-cold-cover",
+            ))
+        db.commit()
+
+    def reject_image_io(*args, **kwargs):
+        pytest.fail("O resumo não deve ler nem gerar arquivos de imagem")
+
+    monkeypatch.setattr("app.main.safe_derivative_path", reject_image_io)
+    monkeypatch.setattr("app.media.generate_derivatives", reject_image_io)
+    response = client.get("/admin/validation-summary?include_storage=false")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    gallery = response.json()["recent_galleries"][0]
+    expected = f"/admin/photo-assets/{photo_id}/preview?size=thumbnail"
+    assert gallery["cover_preview_url"] == (expected if cover_state == "ready" else None)
+    assert gallery["id"] == str(parent_id)
+
+
+def test_overview_recent_covers_preserve_tenant_limit_and_deleted_gallery_filter(
+    client: TestClient,
+) -> None:
+    from app.auth import Tenant
+
+    authenticate_admin(client)
+    other_tenant = uuid4()
+    with SessionLocal() as db:
+        db.add(Tenant(id=other_tenant))
+        db.flush()
+        db.add(ParentGallery(tenant_id=other_tenant, name="Outra conta"))
+        db.add(ParentGallery(
+            tenant_id=FIXTURE_TENANT_ID, name="Excluída", lifecycle_status="deleted",
+        ))
+        for index in range(6):
+            db.add(ParentGallery(
+                tenant_id=FIXTURE_TENANT_ID, name=f"Recente {index}",
+                created_at=now() - timedelta(minutes=index),
+            ))
+        db.commit()
+    response = client.get("/admin/validation-summary?include_storage=false")
+    assert response.status_code == 200
+    assert [row["name"] for row in response.json()["recent_galleries"]] == [
+        f"Recente {index}" for index in range(5)
+    ]
+    assert all(row["cover_preview_url"] is None for row in response.json()["recent_galleries"])
+
+
+@pytest.fixture
+def overview_cover_media(client: TestClient, tmp_path, monkeypatch):
+    monkeypatch.setenv("MEDIA_SOURCE_ROOT", str(tmp_path / "source"))
+    monkeypatch.setenv("MEDIA_DERIVATIVES_ROOT", str(tmp_path / "derivatives"))
+    authenticate_admin(client)
+    parent_id = UUID(client.post(
+        "/admin/parent-galleries", json={"name": "Capa sintética"},
+    ).json()["id"])
+    folder_id, photo_id = create_folder_photo(client, parent_id)
+    source = tmp_path / "source" / "events/one/img-0001.jpg"
+    source.parent.mkdir(parents=True)
+    Image.new("RGB", (2400, 1600), "green").save(source, "JPEG")
+    paths = {}
+    with SessionLocal() as db:
+        db.get(ParentGallery, parent_id).cover_photo_id = photo_id
+        for variant, size, color in (
+            ("thumbnail", (480, 320), "blue"),
+            ("admin_preview", (1200, 800), "red"),
+        ):
+            relative = f"{photo_id}/{variant}.jpg"
+            path = tmp_path / "derivatives" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", size, color).save(path, "JPEG")
+            paths[variant] = path
+            db.add(MediaDerivative(
+                tenant_id=FIXTURE_TENANT_ID, photo_asset_id=photo_id, variant=variant,
+                relative_path=relative, status="ready", width=size[0], height=size[1],
+            ))
+        db.commit()
+    return parent_id, folder_id, photo_id, paths
+
+
+def test_admin_preview_prefers_small_thumbnail_and_preserves_default(
+    client: TestClient, overview_cover_media,
+) -> None:
+    _, _, photo_id, paths = overview_cover_media
+    response = client.get(f"/admin/photo-assets/{photo_id}/preview?size=thumbnail")
+    assert response.status_code == 200
+    assert response.content == paths["thumbnail"].read_bytes()
+    assert Image.open(BytesIO(response.content)).size == (480, 320)
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-type"] == "image/jpeg"
+    default = client.get(f"/admin/photo-assets/{photo_id}/preview")
+    assert default.content == paths["admin_preview"].read_bytes()
+    assert len(response.content) < len(default.content)
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count(AuditEvent.id)).where(
+            AuditEvent.tenant_id == FIXTURE_TENANT_ID,
+            AuditEvent.event == "media_preview.admin_viewed",
+        )) == 2
+
+
+@pytest.mark.parametrize("unavailable", [
+    "missing_record", "queued", "missing_file", "unsafe_path", "other_tenant_path", "archived_folder",
+])
+def test_admin_thumbnail_uses_only_existing_safe_preview_as_fallback(
+    client: TestClient, overview_cover_media, unavailable: str,
+) -> None:
+    parent_id, folder_id, photo_id, paths = overview_cover_media
+    with SessionLocal() as db:
+        thumbnail = db.scalar(select(MediaDerivative).where(
+            MediaDerivative.photo_asset_id == photo_id, MediaDerivative.variant == "thumbnail",
+        ))
+        if unavailable == "missing_record":
+            db.delete(thumbnail)
+        elif unavailable == "queued":
+            thumbnail.status = "queued"
+        elif unavailable == "unsafe_path":
+            thumbnail.relative_path = "../outside.jpg"
+        elif unavailable == "other_tenant_path":
+            thumbnail.relative_path = f"tenants/{uuid4()}/photos/{photo_id}/thumbnail.jpg"
+        else:
+            paths["thumbnail"].unlink()
+        if unavailable == "archived_folder":
+            db.add(MediaArchiveCycle(
+                tenant_id=FIXTURE_TENANT_ID, parent_gallery_id=parent_id,
+                folder_id=folder_id, cycle_number=1, state="archived",
+            ))
+        db.commit()
+    response = client.get(f"/admin/photo-assets/{photo_id}/preview?size=thumbnail")
+    assert response.status_code == 200
+    assert response.content == paths["admin_preview"].read_bytes()
+
+
+def test_admin_thumbnail_does_not_return_original_when_derivatives_are_missing(
+    client: TestClient, overview_cover_media,
+) -> None:
+    _, _, photo_id, paths = overview_cover_media
+    for path in paths.values():
+        path.unlink()
+    assert client.get(f"/admin/photo-assets/{photo_id}/preview?size=thumbnail").status_code == 404
+    assert client.get(f"/admin/photo-assets/{photo_id}/preview?size=original").status_code == 422
+
+
+def test_admin_thumbnail_rejects_anonymous_client_and_foreign_photo(
+    client: TestClient, overview_cover_media,
+) -> None:
+    from fastapi import Response
+
+    from app.auth import Role, Tenant, create_session
+
+    _, _, photo_id, _ = overview_cover_media
+    with SessionLocal() as db:
+        other_tenant = Tenant(id=uuid4())
+        db.add(other_tenant)
+        db.flush()
+        parent = ParentGallery(tenant_id=other_tenant.id, name="Conta alheia")
+        db.add(parent)
+        db.flush()
+        folder = PhotoFolder(tenant_id=other_tenant.id, parent_gallery_id=parent.id, name="Outra pasta")
+        db.add(folder)
+        db.flush()
+        photo = PhotoAsset(
+            tenant_id=other_tenant.id, parent_gallery_id=parent.id, folder_id=folder.id,
+            filename="foreign.jpg", storage_key=f"tenants/{other_tenant.id}/foreign.jpg",
+        )
+        db.add(photo)
+        db.flush()
+        foreign_photo_id = photo.id
+        person = Client(tenant_id=FIXTURE_TENANT_ID, full_name="Cliente sintética", phone_e164="+5511999991111")
+        db.add(person)
+        db.flush()
+        client_cookie = create_session(db, Response(), Role.CLIENT, person.id, tenant_id=FIXTURE_TENANT_ID)
+        db.commit()
+    assert client.get(f"/admin/photo-assets/{foreign_photo_id}/preview?size=thumbnail").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/admin/photo-assets/{photo_id}/preview?size=thumbnail").status_code == 403
+    client.cookies.set(os.getenv("SESSION_COOKIE_NAME", "markina_session"), client_cookie)
+    assert client.get(f"/admin/photo-assets/{photo_id}/preview?size=thumbnail").status_code == 403
 
 
 def test_admin_validation_summary_counts_active_public_and_private_content_folders(

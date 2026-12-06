@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({
@@ -122,6 +122,60 @@ function dashboardFetcher(summaryPayload: unknown = summary, wallet: TestWallet 
 }
 
 describe("painel operacional", () => {
+  it("exibe capa leve enquanto o restante do painel já pode ser usado, sem consultar detalhes", async () => {
+    const coverUrl = "/admin/photo-assets/cover-1/preview?size=thumbnail";
+    const fetcher = dashboardFetcher({ ...summary, recent_galleries: [
+      { ...summary.recent_galleries[0], cover_preview_url: coverUrl },
+      { ...summary.recent_galleries[1], cover_preview_url: null },
+    ] });
+    vi.stubGlobal("fetch", fetcher);
+    render(<AdminPage />);
+
+    const image = await screen.findByRole("img", { name: "Capa de Festa da escola" });
+    expect(new URL(image.getAttribute("src")!, window.location.href).href)
+      .toBe(new URL(`/api${coverUrl}`, window.location.href).href);
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(image.getAttribute("decoding")).toBe("async");
+    expect(screen.getByText("Carregando capa…")).toBeTruthy();
+    expect(screen.getByText("Sem capa")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Indicadores operacionais" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Festa da escola" }).getAttribute("href"))
+      .toBe("/admin/galleries/sources/gallery-1");
+    expect(await screen.findByText("4", { selector: "strong" })).toBeTruthy();
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/admin/validation-summary?include_storage=false",
+      "/api/admin/photo-storage-summary",
+      "/api/admin/credits/wallet",
+    ]);
+    fireEvent.load(image);
+    await waitFor(() => expect(screen.queryByText("Carregando capa…")).toBeNull());
+    expect(screen.getByRole("img", { name: "Capa de Festa da escola" })).toBeTruthy();
+  });
+
+  it("isola falha da capa e preserva outra imagem, os estados e os atalhos", async () => {
+    vi.stubGlobal("fetch", dashboardFetcher({ ...summary, recent_galleries: summary.recent_galleries.map(
+      (gallery, index) => ({ ...gallery, cover_preview_url: `/admin/photo-assets/cover-${index}/preview?size=thumbnail` }),
+    ) }));
+    render(<AdminPage />);
+    const failedImage = await screen.findByRole("img", { name: "Capa de Festa da escola" });
+    fireEvent.error(failedImage);
+    expect(await screen.findByText("Capa indisponível")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Capa de Festa da escola" })).toBeNull();
+    expect(screen.getByRole("img", { name: "Capa de Ensaio bloqueado" })).toBeTruthy();
+    expect(screen.getByText("Bloqueada")).toBeTruthy();
+    expect(screen.getByText("Ativa")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Festa da escola" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Seu próximo passo está à vista." })).toBeTruthy();
+  });
+
+  it("mantém o placeholder sem requisitar imagem quando o resumo antigo não informa capa", async () => {
+    vi.stubGlobal("fetch", dashboardFetcher());
+    render(<AdminPage />);
+    await screen.findByRole("heading", { name: "Seu próximo passo está à vista." });
+    expect(screen.getAllByText("Sem capa")).toHaveLength(2);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it("mostra o painel antes de a medição de bytes terminar, sem interpolar o total", async () => {
     let finishStorage!: (response: Response) => void;
     const storage = new Promise<Response>((resolve) => { finishStorage = resolve; });
