@@ -2433,10 +2433,14 @@ class SupportCoordinator:
 
     def global_postgresql_restore(self, support_sha: str, connection_binding: str,
                                   run_id: str, attempt: str,
-                                  *, cleanup: bool) -> tuple[int, str]:
+                                  *, cleanup: bool, expected_snapshot_id: str = "") -> tuple[int, str]:
         _safe_sha(support_sha, HEX40, "support_sha_invalid")
         _safe_sha(connection_binding, HEX64, "support_connection_invalid")
         _safe_execution_id(run_id, attempt)
+        if expected_snapshot_id:
+            if cleanup:
+                raise SupportError("support_arguments_invalid")
+            _safe_sha(expected_snapshot_id, HEX64, "expected_snapshot_id_invalid")
         operation = "global-postgresql-restore-cleanup" if cleanup else "global-postgresql-restore"
         entrypoint = GLOBAL_POSTGRESQL_RESTORE_OPERATIONS[operation]
         with self.host.lock():
@@ -2511,7 +2515,10 @@ class SupportCoordinator:
                         method = namespace.get(entrypoint)
                         if not callable(method):
                             raise SupportError("global_postgresql_restore_helper_invalid")
-                        result_code = method(run_id, attempt, support_sha)
+                        snapshot_selector = (
+                            {"expected_snapshot_id": expected_snapshot_id} if expected_snapshot_id else {}
+                        )
+                        result_code = method(run_id, attempt, support_sha, **snapshot_selector)
                 finally:
                     os.environ.clear()
                     os.environ.update(previous_environment)
@@ -2815,6 +2822,11 @@ def _validate_mode_arguments(args: argparse.Namespace) -> None:
     receipt = args.receipt_sha256
     execution_id = args.execution_id
     execution_attempt = args.execution_attempt
+    expected_snapshot_id = getattr(args, "expected_snapshot_id", "")
+    if expected_snapshot_id:
+        if args.mode != "global-postgresql-restore":
+            raise SupportError("support_arguments_invalid")
+        _safe_sha(expected_snapshot_id, HEX64, "expected_snapshot_id_invalid")
     if args.mode in GLOBAL_POSTGRESQL_RESTORE_OPERATIONS:
         if approval or receipt:
             raise SupportError("support_arguments_invalid")
@@ -2881,6 +2893,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--receipt-sha256", default="")
         parser.add_argument("--execution-id", default="")
         parser.add_argument("--execution-attempt", default="")
+        parser.add_argument("--expected-snapshot-id", default="")
         args = parser.parse_args(argv)
         _safe_sha(args.support_sha, HEX40, "support_sha_invalid")
         _safe_sha(args.connection_binding, HEX64, "support_connection_invalid")
@@ -2894,6 +2907,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.execution_id,
                 args.execution_attempt,
                 cleanup=args.mode == "global-postgresql-restore-cleanup",
+                expected_snapshot_id=args.expected_snapshot_id,
             )
             print(f"global_postgresql_restore_receipt={receipt}")
             return result

@@ -15,6 +15,7 @@ O proprietário quer consultar o consumo equivalente do acervo já enviado e com
 ### Modified Capabilities
 
 - `billing/photographer-credit-wallet` — consulta histórica, abertura com saldo zero e autoridade para concessão manual.
+- `deployment-operations` — publicação de API e web mantendo 0134 e aprovação independente da conversão.
 
 ## Impact
 

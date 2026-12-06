@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ''
+      expected_snapshot_id:
+        description: ID completo aprovado para restore; se preenchido, divergência bloqueia antes de ler o dump
+        required: false
+        type: string
+        default: ''
       approval_fingerprint:
         description: Fingerprint atual; obrigatória para operações que alteram o host
         required: false
@@ -82,6 +87,7 @@ jobs:
           SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
           OPERATION: ${{ inputs.operation }}
           OPERATION_ID: ${{ inputs.operation_id }}
+          EXPECTED_SNAPSHOT_ID: ${{ inputs.expected_snapshot_id }}
           APPROVAL_FINGERPRINT: ${{ inputs.approval_fingerprint }}
           PREPARATION_RECEIPT_SHA256: ${{ inputs.preparation_receipt_sha256 }}
         run: |
@@ -96,9 +102,10 @@ jobs:
           (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
           [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
           if [[ "$OPERATION" == global-postgresql-restore ]]; then
+            [[ -z "$EXPECTED_SNAPSHOT_ID" || "$EXPECTED_SNAPSHOT_ID" =~ ^[0-9a-f]{64}$ ]]
             [[ -z "$OPERATION_ID" || "$OPERATION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
           else
-            [[ -z "$OPERATION_ID" ]]
+            [[ -z "$OPERATION_ID" && -z "$EXPECTED_SNAPSHOT_ID" ]]
           fi
           helper_blob="$(git rev-parse "$GITHUB_SHA:scripts/production_app_preflight_support.py")"
           [[ "$helper_blob" =~ ^[0-9a-f]{40}$ ]]
@@ -139,6 +146,9 @@ jobs:
               [[ -z "$APPROVAL_FINGERPRINT" && -z "$PREPARATION_RECEIPT_SHA256" ]]
               [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,3}$ ]]
               support_args+=(--execution-id "$GITHUB_RUN_ID" --execution-attempt "$GITHUB_RUN_ATTEMPT")
+              if [[ -n "$EXPECTED_SNAPSHOT_ID" ]]; then
+                support_args+=(--expected-snapshot-id "$EXPECTED_SNAPSHOT_ID")
+              fi
               ;;
             *) echo 'Operação de suporte inválida' >&2; exit 1 ;;
           esac

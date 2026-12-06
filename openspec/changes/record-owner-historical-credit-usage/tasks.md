@@ -12,5 +12,7 @@
 
 ## 3. Validação operacional
 
+- [x] 3.0 Vincular o ensaio protegido ao ID completo aprovado e provar recusa antes da leitura de outro dump quando o índice muda. Evidência local: 107 testes de backup e restore aprovados, 1 skip, 95 testes de suporte aprovados, 3 skips, políticas Bash/workflow e OpenSpec estrito. O agendamento remoto depende da integração e da CI deste guard.
+
 - [ ] 3.1 Revalidar evidências no SHA candidato, preparar inventário protegido e plano operacional com backup recuperável e autorização específica, em conjunto com a tarefa 3.3 de `use-finite-owner-credits`.
 - [ ] 3.2 Na janela autorizada, aplicar e verificar saldo zero, resumo informativo único, permissões, integridade do histórico e ausência de impacto em terceiros. Registrar evidência sanitizada.

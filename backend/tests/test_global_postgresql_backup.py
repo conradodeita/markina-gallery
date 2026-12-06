@@ -517,6 +517,35 @@ def test_snapshot_resolver_returns_only_latest_snapshot_with_matching_marker(
     assert commands == [["check"]]
 
 
+@pytest.mark.parametrize("matches", [True, False])
+def test_snapshot_resolver_checks_approved_id_before_archive_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matches: bool,
+) -> None:
+    config = _make_config(tmp_path)
+    archive = b"validated synthetic archive"
+    actual = "a" * 64
+    _stub_snapshot_resolution(
+        monkeypatch,
+        config=config,
+        inventory=[_validated_snapshot(actual, "2026-11-28T10:00:00Z")],
+        marker=_validation_manifest(actual, archive),
+        readback=(backup.hashlib.sha256(archive).hexdigest(), len(archive), 0),
+    )
+    with patch.object(backup, "_readback_archive", wraps=backup._readback_archive) as readback:
+        if matches:
+            resolved = backup.resolve_latest_validated_global_postgresql_snapshot(
+                config, expected_snapshot_id=actual,
+            )
+            assert resolved.snapshot_id == actual
+            readback.assert_called_once()
+        else:
+            with pytest.raises(backup.GlobalPostgreSQLBackupError, match="expected_snapshot_changed"):
+                backup.resolve_latest_validated_global_postgresql_snapshot(
+                    config, expected_snapshot_id="b" * 64,
+                )
+            readback.assert_not_called()
+
+
 def test_snapshot_resolver_can_validate_with_isolated_container_pg_restore(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
