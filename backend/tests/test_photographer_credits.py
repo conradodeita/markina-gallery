@@ -1220,13 +1220,18 @@ def test_wallet_endpoint_returns_authoritative_recent_usage_without_shared_cache
         client_db, tenant.id, photo.id, "e" * 64, actor_admin_id=photographer.id,
     )
 
+    from types import SimpleNamespace
+
     from starlette.responses import Response
 
     from app import main
 
     monkeypatch.setattr(main, "directory_tenant_id", lambda _db, _request: tenant.id)
+    monkeypatch.setattr(main, "require_admin", lambda _request: SimpleNamespace(subject_id=photographer.id))
     response = Response()
     result = main.admin_credit_wallet(object(), response, client_db)
+
+    assert "historical_usage" not in result["wallet"]
 
     assert response.headers["Cache-Control"] == "private, no-store"
     assert result["wallet"]["available_credits"] == 1

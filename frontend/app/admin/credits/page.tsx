@@ -15,6 +15,12 @@ import styles from "./credits.module.css";
 type Wallet = {
   mode: "finite" | "unmetered";
   available_credits: number | null;
+  historical_usage?: {
+    photo_count: number;
+    equivalent_credits: number;
+    unconfirmed_photo_count: number;
+    cutoff_at: string;
+  };
   reserved_credits: number;
   pending_operations: number;
   pending_upload_operations?: number;
@@ -159,7 +165,7 @@ export default function CreditsPage() {
     setWalletState("ready");
   }, []);
 
-  const refreshWalletAfterRecovery = useCallback(() => {
+  const refreshWallet = useCallback(() => {
     void loadWallet().catch(() => setWalletRefreshFailed(true));
   }, [loadWallet]);
 
@@ -374,7 +380,7 @@ export default function CreditsPage() {
           <section className={styles.metrics} aria-label="Resumo da carteira">
             <MetricCard
               label="Créditos disponíveis"
-              value={wallet.mode === "unmetered" ? "Ilimitado" : wallet.available_credits ?? "Indisponível"}
+              value={wallet.mode === "unmetered" ? "Ilimitado" : wallet.historical_usage && wallet.available_credits === 0 ? "0,00" : wallet.available_credits ?? "Indisponível"}
               detail={wallet.mode === "unmetered" ? "Conta do proprietário sem limite" : "Prontos para novos uploads de conteúdo"}
             />
             <MetricCard
@@ -401,7 +407,7 @@ export default function CreditsPage() {
             <CreditShortfallNotice owner={capabilityState === "owner"} />
           ) : null)}
 
-          <MediaArchiveRecoveryPanel onWalletChange={refreshWalletAfterRecovery} />
+          <MediaArchiveRecoveryPanel onWalletChange={refreshWallet} />
 
           {capabilityState === "photographer" ? (
             <SurfaceCard className={`${styles.card} ${styles.catalog}`}>
@@ -503,6 +509,15 @@ export default function CreditsPage() {
           ) : null}
 
           {!walletRefreshFailed ? <SurfaceCard className={styles.card}>
+            {wallet.historical_usage ? <div>
+              <h3>Consumo histórico informativo</h3>
+              <p>{wallet.historical_usage.photo_count.toLocaleString("pt-BR")} fotos de conteúdo confirmadas antes da conversão,
+                equivalentes a {wallet.historical_usage.equivalent_credits.toLocaleString("pt-BR")} créditos.</p>
+              <p>Esta apuração não altera o saldo disponível.</p>
+              {wallet.historical_usage.unconfirmed_photo_count > 0 ? <p>
+                Cadastros fora da apuração por falta de confirmação de envio ({wallet.historical_usage.unconfirmed_photo_count.toLocaleString("pt-BR")}).
+              </p> : null}
+            </div> : null}
             <CreditHistory endpoint="/api/admin/credits/history" refreshKey={wallet.as_of} />
           </SurfaceCard> : null}
         </>
@@ -576,7 +591,7 @@ export default function CreditsPage() {
             </>
           )}
         </SurfaceCard>
-        <div id="owner-credit-operations"><OwnerCreditOperations /></div>
+        <div id="owner-credit-operations"><OwnerCreditOperations onWalletChange={refreshWallet} /></div>
         </>
       ) : null}
     </div>

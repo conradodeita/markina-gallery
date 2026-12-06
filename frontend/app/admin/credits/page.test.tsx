@@ -262,7 +262,10 @@ describe("carteira de créditos", () => {
       if (path.startsWith("/api/admin/credits/history?")) return Promise.resolve(jsonResponse({ items: [], has_more: false }));
       if (path === "/api/admin/credits/wallet") return Promise.resolve(jsonResponse({
         wallet: { ...finiteWallet, available_credits: 0, reserved_credits: 0,
-          pending_operations: 0, can_upload_content: false }, entries: [],
+          pending_operations: 0, can_upload_content: false,
+          historical_usage: { photo_count: 4, equivalent_credits: 4,
+            unconfirmed_photo_count: 1, cutoff_at: finiteWallet.as_of },
+        }, entries: [],
       }));
       if (path === "/api/admin/credits/capabilities") return Promise.resolve(jsonResponse({ manage_packages: true }));
       if (path === "/api/admin/platform/credit-tenants") return Promise.resolve(jsonResponse({ items: [] }));
@@ -275,7 +278,10 @@ describe("carteira de créditos", () => {
     expect(await screen.findByRole("link", { name: "Conceder créditos à sua carteira →" })).toHaveProperty(
       "href", "http://localhost:3000/admin/credits#owner-credit-operations",
     );
-    expect(screen.getAllByText("0").length).toBeGreaterThan(0);
+    expect(screen.getByText("0,00")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Consumo histórico informativo" })).toBeTruthy();
+    expect(screen.getByText(/4 fotos de conteúdo confirmadas/)).toBeTruthy();
+    expect(screen.getByText(/falta de confirmação de envio \(1\)/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Comprar pacote" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Pacotes de créditos" })).toBeTruthy();
   });

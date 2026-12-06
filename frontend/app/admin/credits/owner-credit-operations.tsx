@@ -122,7 +122,7 @@ function tenantLabel(item: TenantSuggestion): string {
   return `${identity}${email}${host} · ${item.tenant_id.slice(0, 8)}`;
 }
 
-export function OwnerCreditOperations() {
+export function OwnerCreditOperations({ onWalletChange }: { onWalletChange?: () => void }) {
   const [tenants, setTenants] = useState<TenantSuggestion[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [tenantView, setTenantView] = useState<TenantView>("");
@@ -417,6 +417,7 @@ export function OwnerCreditOperations() {
       setGrantTotp("");
       setActionMessage("Concessão registrada e auditada.");
       setRefreshVersion((value) => value + 1);
+      onWalletChange?.();
     } catch (error) {
       setGrantTotp("");
       setActionError(error instanceof Error ? error.message : "Não foi possível conceder créditos.");
@@ -466,6 +467,7 @@ export function OwnerCreditOperations() {
       setRevokeTotp("");
       setActionMessage("Revogação registrada e auditada na concessão de origem.");
       setRefreshVersion((value) => value + 1);
+      onWalletChange?.();
     } catch (error) {
       setRevokeTotp("");
       setActionError(error instanceof Error ? error.message : "Não foi possível revogar créditos.");
