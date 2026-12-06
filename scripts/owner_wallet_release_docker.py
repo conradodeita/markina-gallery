@@ -182,7 +182,9 @@ def prepare_replacement(role, source, original, stage, fingerprint, *, run=docke
              and all(candidate["Config"]["Labels"][key] == value
                      for key, value in zip(MANAGED_LABELS, (stage["target_sha"], role), strict=True)),
              "wallet_docker_staged_image_changed")
-    escaped, document, prospective = prepare_service_model(bridge, role, original, image(original["Image"]), candidate)
+    escaped, document, prospective = prepare_service_model(
+        bridge, role, original, image(original["Image"]), candidate, stage["target_sha"],
+    )
     _require(bridge.digest(escaped) == stage["model_digests"][role], "wallet_docker_staged_model_changed")
     config = prospective["Config"]
     model = document["services"][role]

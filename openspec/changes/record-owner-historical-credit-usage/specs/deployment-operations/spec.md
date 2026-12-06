@@ -15,6 +15,11 @@ A publicação da carteira finita SHALL trocar somente API e web, preservando sc
 - **WHEN** o schema, a revisão, o fingerprint, o modelo de serviço ou a identidade de backup diverge
 - **THEN** a publicação é recusada antes de transferir o artefato ou interromper um serviço
 
+#### Scenario: Candidato conjunto em revisão anterior ao executor
+
+- **WHEN** o SHA do pacote é ancestral da revisão atual de suporte e coincide com o plano aprovado e com os rótulos das imagens
+- **THEN** o estágio e o executor SHALL gerar o mesmo modelo de API, com `APP_VERSION` definido pelo SHA do pacote
+
 #### Scenario: Conversão solicitada após publicação
 
 - **WHEN** a reversão da aplicação já foi ensaiada e o operador solicita a conversão da carteira
