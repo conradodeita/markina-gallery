@@ -249,7 +249,7 @@ describe("carteira de créditos", () => {
     expect(await screen.findByRole("heading", { name: "Pacotes de créditos" })).toBeTruthy();
     expect(screen.getByLabelText("Nome do pacote")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Quantidade de créditos")).toHaveProperty("value", "");
-    expect(screen.getByLabelText("Preço em centavos (opcional)")).toHaveProperty("value", "");
+    expect(screen.getByLabelText("Preço (opcional)")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Moeda ISO (opcional)")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Ativar pacote")).toHaveProperty("checked", false);
     expect(screen.getByText(/A compra usa a conta Mercado Pago configurada pelo proprietário/)).toBeTruthy();
@@ -286,7 +286,10 @@ describe("carteira de créditos", () => {
     expect(screen.getByRole("heading", { name: "Pacotes de créditos" })).toBeTruthy();
   });
 
-  it("cria pacote com valores informados pelo proprietário e mantém-no inativo sem preço", async () => {
+  it.each([
+    ["", null], ["1,00", 100], ["2,00", 200], ["10,50", 1050],
+    ["0,00", "invalid"], ["-1,00", "invalid"], ["10,501", "invalid"], ["texto", "invalid"],
+  ])("cria pacote com preço em moeda %s e preserva o contrato de centavos", async (inputPrice, expectedPrice) => {
     const requests: Array<{ path: string; init?: RequestInit }> = [];
     let items: typeof packageItem[] = [];
     const fetcher = vi.fn((input: string | URL | Request, init?: RequestInit) => {
@@ -316,10 +319,16 @@ describe("carteira de créditos", () => {
     await screen.findByText("Nenhum pacote configurado");
     fireEvent.change(screen.getByLabelText("Nome do pacote"), { target: { value: "Pacote de teste" } });
     fireEvent.change(screen.getByLabelText("Quantidade de créditos"), { target: { value: "25" } });
+    fireEvent.change(screen.getByLabelText("Preço (opcional)"), { target: { value: inputPrice } });
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar pacote" }));
 
+    if (expectedPrice === "invalid") {
+      expect(await screen.findByText("Informe um preço maior que zero no formato 10,50.")).toBeTruthy();
+      expect(requests.some((request) => request.init?.method === "POST")).toBe(false);
+      return;
+    }
     expect(await screen.findByText("Pacote criado como configurado.")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Pacote de teste" })).toBeTruthy();
     const createRequest = requests.find((request) => request.init?.method === "POST");
@@ -327,7 +336,7 @@ describe("carteira de créditos", () => {
       name: "Pacote de teste",
       description: null,
       credit_quantity: 25,
-      price_cents: null,
+      price_cents: expectedPrice,
       currency_code: null,
       active: false,
       current_password: "synthetic-owner-password",
@@ -418,7 +427,7 @@ describe("carteira de créditos", () => {
     expect(screen.getByRole("button", { name: "Comprar pacote" })).toHaveProperty("disabled", true);
   });
 
-  it("permite editar pacote já configurado pelo proprietário", async () => {
+  it("permite editar pacote com preço em moeda sem alterar seu valor em centavos", async () => {
     const requests: Array<{ path: string; init?: RequestInit }> = [];
     const fetcher = vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const path = String(input);
@@ -430,7 +439,7 @@ describe("carteira de créditos", () => {
       if (path === "/api/admin/platform/credit-packages/package-1" && init?.method === "PUT") {
         return Promise.resolve(jsonResponse({ ...packageItem, credit_quantity: 30 }));
       }
-      if (path === "/api/admin/platform/credit-packages") return Promise.resolve(jsonResponse({ items: [packageItem] }));
+      if (path === "/api/admin/platform/credit-packages") return Promise.resolve(jsonResponse({ items: [{ ...packageItem, price_cents: 1050, currency_code: "BRL" }] }));
       throw new Error(`Rota inesperada: ${path}`);
     });
     vi.stubGlobal("fetch", fetcher);
@@ -438,6 +447,7 @@ describe("carteira de créditos", () => {
     render(<CreditsPage />);
     await screen.findByRole("heading", { name: packageItem.name });
     fireEvent.click(screen.getByRole("button", { name: "Editar pacote" }));
+    expect(screen.getByLabelText("Preço (opcional)")).toHaveProperty("value", "10,50");
     fireEvent.change(screen.getByLabelText("Quantidade de créditos"), { target: { value: "30" } });
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
@@ -445,5 +455,7 @@ describe("carteira de créditos", () => {
 
     expect(await screen.findByText("Pacote atualizado.")).toBeTruthy();
     await waitFor(() => expect(requests.some((request) => request.path.endsWith("/package-1") && request.init?.method === "PUT")).toBe(true));
+    const update = requests.find((request) => request.init?.method === "PUT");
+    expect(JSON.parse(String(update?.init?.body))).toMatchObject({ price_cents: 1050, currency_code: "BRL" });
   });
 });

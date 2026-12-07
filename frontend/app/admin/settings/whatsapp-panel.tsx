@@ -196,7 +196,7 @@ export default function WhatsAppPanel() {
         </span>
       </div>
 
-      <p className="intro">O sistema envia OTP e avisos pelo número próprio pareado. É recomendável usar um número de negócios, e não o seu número pessoal. API key, sessão e QR nunca ficam gravados nesta tela, para sua segurança. Para configurar, adicione o número de WhatsApp e escaneie o QR Code, da mesma forma como se estivesse entrando no WhatsApp Web.</p>
+      <p className="intro">O sistema envia OTP (código temporário) e avisos pelo número próprio pareado para o seu cliente. É recomendável usar um número de negócios, e não o seu número pessoal. Nenhuma informação confidencial sua ficam gravas nessa tela, para sua segurança. Para configurar, adicione o número de WhatsApp e escaneie o QR Code, da mesma forma como se estivesse entrando no WhatsApp Web.</p>
 
       {channel ? <div className="whatsapp-overview" aria-live="polite">
         <div><span>Canal</span><strong>{channel.provider === "sandbox" ? "WhatsApp de teste" : "WhatsApp"}</strong></div>

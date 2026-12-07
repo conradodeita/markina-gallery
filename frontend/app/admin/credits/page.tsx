@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { mercadoPagoState, paymentMoney } from "../../library/mercadopago";
+import { formatBrazilianCurrency, parseBrazilianCurrency } from "../galleries/pricing-rules";
 import { notifyPhotographerOnboardingGate } from "../../photographer-onboarding-gate";
 import { MarkinaButton, MetricCard, PageHeading, StatusBadge, SurfaceCard, SystemState } from "../../ui-kit";
 import { CreditShortfallNotice } from "./credit-shortfall-notice";
@@ -49,7 +50,7 @@ type PackageDraft = {
   name: string;
   description: string;
   credit_quantity: string;
-  price_cents: string;
+  price: string;
   currency_code: string;
   active: boolean;
 };
@@ -60,7 +61,7 @@ const blankDraft: PackageDraft = {
   name: "",
   description: "",
   credit_quantity: "",
-  price_cents: "",
+  price: "",
   currency_code: "",
   active: false,
 };
@@ -273,7 +274,7 @@ export default function CreditsPage() {
       name: item.name,
       description: item.description ?? "",
       credit_quantity: String(item.credit_quantity),
-      price_cents: item.price_cents === null ? "" : String(item.price_cents),
+      price: item.price_cents === null ? "" : formatBrazilianCurrency(item.price_cents).replace(/^R\$\s*/, ""),
       currency_code: item.currency_code ?? "",
       active: item.active,
     });
@@ -292,15 +293,16 @@ export default function CreditsPage() {
     setSavingPackage(true);
     setPackageMessage("");
     const quantity = Number(draft.credit_quantity);
-    const price = draft.price_cents.trim() ? Number(draft.price_cents) : null;
+    const hasPrice = Boolean(draft.price.trim());
+    const price = hasPrice ? parseBrazilianCurrency(draft.price) : null;
     const currency = draft.currency_code.trim().toUpperCase() || null;
     if (!Number.isSafeInteger(quantity) || quantity < 1) {
       setPackageMessage("Informe uma quantidade inteira de créditos maior que zero.");
       setSavingPackage(false);
       return;
     }
-    if (price !== null && (!Number.isSafeInteger(price) || price < 1)) {
-      setPackageMessage("Informe o preço em centavos como um inteiro maior que zero.");
+    if (hasPrice && (price === null || price < 1)) {
+      setPackageMessage("Informe um preço maior que zero no formato 10,50.");
       setSavingPackage(false);
       return;
     }
@@ -570,7 +572,7 @@ export default function CreditsPage() {
                 <div className={styles.formGrid}>
                   <label>Nome do pacote<input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
                   <label>Quantidade de créditos<input required type="number" min="1" step="1" value={draft.credit_quantity} onChange={(event) => setDraft({ ...draft, credit_quantity: event.target.value })} /></label>
-                  <label>Preço em centavos (opcional)<input type="number" min="1" step="1" value={draft.price_cents} onChange={(event) => setDraft({ ...draft, price_cents: event.target.value })} /></label>
+                  <label>Preço (opcional)<input inputMode="decimal" placeholder="10,50" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
                   <label>Moeda ISO (opcional)<input maxLength={3} autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
                   <label className={styles.descriptionField}>Descrição (opcional)<textarea maxLength={500} rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
                   <label className={styles.activeField}><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /> Ativar pacote</label>
