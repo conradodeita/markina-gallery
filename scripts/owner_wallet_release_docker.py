@@ -56,11 +56,12 @@ def create_container(name, body):
 class WalletDockerEffects:
     """No phase can run until the protected host verifies it holds its lock."""
 
-    def __init__(self, assert_locked, journal, *, run=docker, create=create_container):
+    def __init__(self, assert_locked, journal, *, run=docker, create=create_container, release_label=RELEASE_LABEL):
         self._assert_locked = assert_locked
         self._journal = journal
         self._run = run
         self._create = create
+        self._release_label = release_label
 
     def inspect(self, container_id):
         _require(HEX64.fullmatch(container_id), "wallet_docker_id_invalid")
@@ -97,7 +98,7 @@ class WalletDockerEffects:
         _require(NAME.fullmatch(name) and NAME.fullmatch(retained) and name != retained
                  and body["Image"] == source["candidate_image"]
                  and body["Labels"]["com.docker.compose.service"] == role
-                 and body["Labels"][RELEASE_LABEL] == self._journal.fingerprint
+                 and body["Labels"][self._release_label] == self._journal.fingerprint
                  and set(document["services"]) == {role}, "wallet_docker_model_invalid")
         original = self._original(source, name, True)
         _require(bridge.adoption_runtime_binding({role: original})[role] == source["original"],
@@ -121,13 +122,17 @@ class WalletDockerEffects:
         item = self.inspect(candidate)
         labels = item["Config"]["Labels"]
         _require(item["Image"] == prepared["body"]["Image"] and item["Name"] == "/" + prepared["name"]
-                 and labels.get(RELEASE_LABEL) == self._journal.fingerprint and item["State"]["Running"] is running
+                 and labels.get(self._release_label) == self._journal.fingerprint and item["State"]["Running"] is running
                  and not item["State"].get("Paused") and not item["State"].get("Restarting")
                  and item["RestartCount"] == 0, "wallet_docker_candidate_identity_changed")
         # The per-attempt marker is checked above. The staged model is unchanged.
         projected = deepcopy(item)
-        projected["Config"]["Labels"].pop(RELEASE_LABEL)
         document = prepared["document"]
+        previous_marker = document["services"][role].get("labels", {}).get(self._release_label)
+        if previous_marker is None:
+            projected["Config"]["Labels"].pop(self._release_label)
+        else:
+            projected["Config"]["Labels"][self._release_label] = previous_marker
         bridge._prove_service_model_fields(role, document["services"][role], document, projected, prepared["image"])
         return item
 
@@ -151,7 +156,7 @@ class WalletDockerEffects:
         if candidate is not None:
             new = self.inspect(candidate)
             labels = new["Config"]["Labels"]
-            _require(new["Image"] == source["candidate_image"] and labels.get(RELEASE_LABEL) == self._journal.fingerprint
+            _require(new["Image"] == source["candidate_image"] and labels.get(self._release_label) == self._journal.fingerprint
                      and labels.get("com.docker.compose.service") == role, "wallet_docker_recovery_candidate_unknown")
             observed[candidate] = {"name": new["Name"].lstrip("/"), "running": new["State"]["Running"]}
         abandoned = f"pyp-wallet-abandoned-{role}-{self._journal.fingerprint[:12]}"
