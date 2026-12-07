@@ -57,15 +57,23 @@ def validate_manifest(value):
 
 
 def validate_image(value, manifest):
+    validate_role_image(value, manifest, "web")
+
+
+def validate_role_image(value, manifest, role):
     require(value["Id"] == manifest["image_id"] and value["Os"] == "linux"
             and value["Architecture"] == "arm64"
             and value["Config"]["Labels"].get(REVISION) == manifest["product_sha"]
-            and value["Config"]["Labels"].get(TARGET) == "web", "image_invalid")
+            and value["Config"]["Labels"].get(TARGET) == role, "image_invalid")
 
 
 def validate_archive(path, manifest):
     """Read metadata, never extract untrusted paths; bind config and all bytes."""
     validate_manifest(manifest)
+    validate_role_archive(path, manifest, "web")
+
+
+def validate_role_archive(path, manifest, role):
     checksum = hashlib.sha256()
     size = 0
     with open(path, "rb") as stream:
@@ -97,7 +105,7 @@ def validate_archive(path, manifest):
         require("sha256:" + hashlib.sha256(config).hexdigest() == manifest["image_id"],
                 "archive_image_invalid")
         decoded = json.loads(config)
-        validate_image({"Id": manifest["image_id"], "Os": decoded["os"],
-                        "Architecture": decoded["architecture"], "Config": decoded["config"]}, manifest)
+        validate_role_image({"Id": manifest["image_id"], "Os": decoded["os"],
+                             "Architecture": decoded["architecture"], "Config": decoded["config"]}, manifest, role)
         require(all(name in names and names[name].isfile() for name in entry["Layers"]),
                 "archive_layers_invalid")

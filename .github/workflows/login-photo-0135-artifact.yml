@@ -51,6 +51,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          from scripts.login_photo_release_contract import PROFILE, verify_artifacts
 
           runner = Path(os.environ["RUNNER_TEMP"])
           directory = runner / "login-photo-bundle"
@@ -69,8 +70,9 @@ jobs:
               with archive.open("rb") as handle:
                   archive_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
               images[role] = dict(tag=tag, image_id=image["Id"], archive_sha256=archive_sha256, archive_size=size)
-          manifest = dict(profile="login-photo-api-web-0135-v1", revision=sha,
+          manifest = dict(profile=PROFILE, revision=sha,
                           build_run_id=int(os.environ["GITHUB_RUN_ID"]), images=images)
+          verify_artifacts(directory, manifest, sha, manifest["build_run_id"])
           (directory / "manifest.json").write_text(json.dumps(manifest, sort_keys=True))
           PY
       - uses: actions/upload-artifact@v4
