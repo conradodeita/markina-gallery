@@ -1,4 +1,4 @@
-name: Preparação protegida da publicação 0135
+name: Publicação protegida da foto de login 0135
 run-name: Login photo 0135 ${{ inputs.operation }} ${{ inputs.build_run_id }} ${{ inputs.release }} ${{ inputs.approval }}
 
 on:
@@ -7,7 +7,7 @@ on:
       operation:
         type: choice
         required: true
-        options: [stage, inventory]
+        options: [stage, inventory, publish, recovery-inventory, recover]
       revision:
         description: SHA completo do build ARM64
         type: string
@@ -17,11 +17,11 @@ on:
         type: string
         required: true
       release:
-        description: Use none para preparação
+        description: Fingerprint da publicação ou none na preparação
         type: string
         default: none
       approval:
-        description: Hash do manifesto para stage, none para inventário
+        description: Hash do manifesto no stage, fingerprint em publish e recover, none nos inventários
         type: string
         default: none
 
@@ -51,10 +51,13 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: |
           set -Eeuo pipefail
-          [[ "$REVISION" =~ ^[a-f0-9]{40}$ && "$BUILD" =~ ^[1-9][0-9]{0,14}$ && "$RELEASE" == none ]]
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ && "$BUILD" =~ ^[1-9][0-9]{0,14}$ ]]
           case "$OPERATION" in
-            stage) [[ "$APPROVAL" =~ ^[a-f0-9]{64}$ ]] ;;
-            inventory) [[ "$APPROVAL" == none ]] ;;
+            stage) [[ "$RELEASE" == none && "$APPROVAL" =~ ^[a-f0-9]{64}$ ]] ;;
+            inventory) [[ "$RELEASE" == none && "$APPROVAL" == none ]] ;;
+            publish) [[ "$RELEASE" =~ ^[a-f0-9]{64}$ && "$RELEASE" == "$APPROVAL" ]] ;;
+            recovery-inventory) [[ "$RELEASE" =~ ^[a-f0-9]{64}$ && "$APPROVAL" == none ]] ;;
+            recover) [[ "$RELEASE" =~ ^[a-f0-9]{64}$ && "$APPROVAL" =~ ^[a-f0-9]{64}$ && "$RELEASE" != "$APPROVAL" ]] ;;
             *) exit 1 ;;
           esac
           git merge-base --is-ancestor efa76b9485bf6da009c496ab459d1856bc3511b2 "$REVISION"
@@ -65,7 +68,7 @@ jobs:
   prepare:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 55
     environment: production
     permissions:
       actions: read
@@ -80,7 +83,7 @@ jobs:
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ github.token }}
           path: bundle
-      - name: Executar preparação fixada sem troca de contêineres
+      - name: Executar operação vinculada ao SHA aprovado
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REVISION: ${{ inputs.revision }}
