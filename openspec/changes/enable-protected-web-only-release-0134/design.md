@@ -21,6 +21,16 @@ Ver proposal.md. A web operacional não é representada pelo checkout legado `49
 
 ## Risks / Trade-offs
 
+Diagnóstico do inventário `47801897299`: a web saudável tem projeto
+`markina-gallery-app-54decb99848c77d4f55ccf3908da45a8`, gerado pelo canal anterior.
+O gate web-only fixava incorretamente `markina-gallery`. Corrigir dentro desta
+change para as identidades já admitidas pela ponte: projeto legado exato ou
+`markina-gallery-app-<32 hex>`, mantendo nome operacional e serviço web exatos.
+Não renomear/recriar o projeto: label original permanece na configuração vinculada
+ao fingerprint e a modelagem preserva seu valor. Mensagem de identidade será
+separada de saúde. Fonte, modelo Compose, HTTP, lifecycle e peers foram provados
+em diagnóstico somente leitura; a falha isolada é a suposição de projeto.
+
 - Recriar web pode interromper brevemente HTTP → declarar impacto e manter original por ID; limitar timeout e não tocar peers.
 - Nova identidade web não deve ser confundida com recibo histórico → journal e diretório próprios, rejeição de drift; futuros inventários partem do runtime real.
 - Origem/configuração muda durante build → repetir fingerprint sob lock antes de parar a web.
