@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
 const navigation = vi.hoisted(() => ({ galleryId: "public-1" }));
 vi.mock("next/navigation", () => ({ useParams: () => navigation }));
-vi.mock("../push-control", () => ({ PushControl: () => null, LogoutButton: () => null }));
+vi.mock("../client-header", () => ({ ClientHeader: () => null }));
 
 import PublicGalleryPage from "./[galleryId]/page";
 

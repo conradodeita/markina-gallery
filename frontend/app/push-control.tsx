@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import styles from "./push-control.module.css";
 import { clearFacialSearchStorage } from "./facial-search-storage";
+import { ClientIcon } from "./client-icon";
 
 import {
   cancelPushWork, clearDeviceNotifications, fetchPushState, PUSH_CHOICE_PREFIX, PUSH_LOGOUT_EVENT,
@@ -12,7 +13,7 @@ import {
 } from "./push-device";
 export { clearDeviceNotifications } from "./push-device";
 
-export function LogoutButton() {
+export function LogoutButton({ iconOnly = false }: { iconOnly?: boolean } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
@@ -30,10 +31,14 @@ export function LogoutButton() {
     } catch { setError("Não foi possível sair. Tente novamente."); }
     finally { setBusy(false); }
   }
-  return <span className={styles.control}><button className={styles.button} type="button" disabled={busy} onClick={logout}>{busy ? "Saindo…" : "Sair"}</button>{error && <span role="status">{error}</span>}</span>;
+  const label = busy ? "Saindo…" : "Sair";
+  return <span className={styles.control}>
+    <button className={iconOnly ? `${styles.button} ${styles.iconButton}` : styles.button} type="button" disabled={busy} onClick={logout} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined}>{iconOnly ? <ClientIcon name="logout" /> : label}</button>
+    {error && <span className={iconOnly ? `${styles.message} ${styles.iconMessage}` : undefined} role="status">{error}</span>}
+  </span>;
 }
 
-export function PushControl() {
+export function PushControl({ iconOnly = false }: { iconOnly?: boolean } = {}) {
   const pathname = usePathname();
   const [loaded, setLoaded] = useState<{ path: string; data: PushState } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,11 +121,14 @@ export function PushControl() {
     rememberPushChoice(state.identity, "dismissed");
     setDismissedIdentity(state.identity);
   }
+  const label = state.active ? "Desativar notificações neste dispositivo" : "Ativar notificações";
   return <div className={styles.control}>
-    <button type="button" className={styles.button} disabled={busy} onClick={toggle} aria-label={state.active ? "Desativar notificações neste dispositivo" : "Ativar notificações"}>
-      <span aria-hidden="true">{state.active ? "●" : "○"}</span> {busy ? "Aguarde…" : state.active ? "Notificações ativadas" : "Ativar notificações"}
+    <button type="button" className={iconOnly ? `${styles.button} ${styles.iconButton}` : styles.button}
+      disabled={busy} onClick={toggle} aria-label={label} title={iconOnly ? label : undefined}
+      data-active={iconOnly ? state.active : undefined}>
+      {iconOnly ? <ClientIcon name="bell" /> : <><span aria-hidden="true">{state.active ? "●" : "○"}</span> {busy ? "Aguarde…" : state.active ? "Notificações ativadas" : "Ativar notificações"}</>}
     </button>
-    {message && <span className={styles.message} role="status">{message}</span>}
+    {message && <span className={iconOnly ? `${styles.message} ${styles.iconMessage}` : styles.message} role="status">{message}</span>}
     {invite && <PushInvitation onActivate={toggle} onDismiss={dismissInvitation} />}
   </div>;
 }

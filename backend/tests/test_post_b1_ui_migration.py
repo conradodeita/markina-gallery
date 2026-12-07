@@ -7,9 +7,10 @@ from app import post_b1_ui_migration as migration
 from app.global_postgresql_backup_release_migration import ReleaseMigrationError
 
 
-def test_real_graph_and_content_are_approved_but_historical_b1_still_refuses():
+def test_historical_release_entrypoints_refuse_the_new_graph():
     from app.global_postgresql_backup_release_migration import _verified_config
-    assert migration.verified_config()
+    with pytest.raises(ReleaseMigrationError, match="post_b1_image_head_mismatch"):
+        migration.verified_config()
     with pytest.raises(ReleaseMigrationError, match="image_revision_mismatch"):
         _verified_config()
 

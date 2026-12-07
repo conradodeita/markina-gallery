@@ -553,6 +553,14 @@ BRANDING_ASSETS = {
         },
         "max_bytes": 1024 * 1024,
     },
+    "login-photo": {
+        "formats": {
+            "PNG": (".png", "image/png"),
+            "JPEG": (".jpg", "image/jpeg"),
+            "WEBP": (".webp", "image/webp"),
+        },
+        "max_bytes": 2 * 1024 * 1024,
+    },
     "favicon": {
         "formats": {"PNG": (".png", "image/png"), "ICO": (".ico", "image/x-icon")},
         "max_bytes": 512 * 1024,
@@ -2862,11 +2870,12 @@ def _branding_payload(
         "login_intro": settings.login_intro,
         "login_helper": settings.login_helper,
         "logo_url": "/branding/logo" if settings.logo_key else None,
+        "login_photo_url": "/branding/login-photo" if settings.login_photo_key else None,
         "app_icon_url": "/branding/app-icon" if settings.app_icon_key else None,
         "favicon_url": "/branding/favicon" if settings.favicon_key else None,
     }
     if access_token is not None:
-        for field in ("logo_url", "app_icon_url", "favicon_url"):
+        for field in ("logo_url", "app_icon_url", "favicon_url", "login_photo_url"):
             if payload[field]:
                 payload[field] += "?" + urlencode({"access_token": access_token})
     if include_protection:
@@ -2969,20 +2978,25 @@ async def upload_branding_asset(
     tenant_id = directory_tenant_id(db, request)
     if asset not in BRANDING_ASSETS:
         raise HTTPException(status_code=404, detail="Ativo de marca não encontrado.")
-    body = await request.body()
+    body = await read_bounded_body(
+        request, max_bytes=BRANDING_ASSETS[asset]["max_bytes"],
+        error_detail="O arquivo excede o limite permitido.",
+    )
     suffix, _ = validate_branding_asset(asset, request.headers.get("content-type"), body)
     key = f"tenants/{tenant_id}/branding/{asset}-{sha256(body).hexdigest()}{suffix}"
     destination = branding_asset_path(key, tenant_id=tenant_id)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(f"{suffix}.uploading")
     require_active_owner(db, tenant_id)
+    settings = branding_settings(db, tenant_id=tenant_id, create=True)
+    temporary = destination.with_suffix(f"{suffix}.uploading")
     temporary.write_bytes(body)
     temporary.replace(destination)
-    settings = branding_settings(db, tenant_id=tenant_id, create=True)
     if asset == "logo":
         settings.logo_key = key
     elif asset == "app-icon":
         settings.app_icon_key = key
+    elif asset == "login-photo":
+        settings.login_photo_key = key
     else:
         settings.favicon_key = key
     audit(db, "branding.asset_uploaded", f"{settings.id}:{asset}", tenant_id=tenant_id)
@@ -3006,6 +3020,7 @@ def public_branding_asset(
         if not settings
         else {
             "logo": settings.logo_key,
+            "login-photo": settings.login_photo_key,
             "app-icon": settings.app_icon_key,
             "favicon": settings.favicon_key,
         }[asset]

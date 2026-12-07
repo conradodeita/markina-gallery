@@ -1,6 +1,7 @@
 "use client";
 
 import { DEFAULT_WATERMARK_TEXT } from "../../product-brand";
+import { LoginPhoto } from "../../login-photo";
 
 
 import { ChangeEvent, CSSProperties, FormEvent, MouseEvent, ReactNode, useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ type Branding = {
   login_intro: string;
   login_helper: string;
   logo_url: string | null;
+  login_photo_url: string | null;
   app_icon_url: string | null;
   favicon_url: string | null;
   watermark_text: string;
@@ -34,13 +36,15 @@ type Branding = {
   watermark_security_lines: boolean;
 };
 
-type Asset = "logo" | "app-icon" | "favicon";
+const iconAssets = ["logo", "app-icon", "favicon"] as const;
+type Asset = typeof iconAssets[number] | "login-photo";
 
 const fallback: Branding = {
   login_title: "Sua galeria, do seu jeito.",
   login_intro: "Entre para acessar fotos, seleções e entregas — ou gerenciar sua operação.",
   login_helper: "Escolha seu tipo de acesso para continuar.",
   logo_url: null,
+  login_photo_url: null,
   app_icon_url: null,
   favicon_url: null,
   watermark_text: DEFAULT_WATERMARK_TEXT,
@@ -62,6 +66,7 @@ const watermarkPositions = [
 
 const assetDetails: Record<Asset, { label: string; accept: string; help: string; url: keyof Branding }> = {
   logo: { label: "Logo principal", accept: "image/png,image/jpeg,image/webp", help: "PNG, JPEG ou WebP; até 2 MB.", url: "logo_url" },
+  "login-photo": { label: "Foto da tela de login", accept: "image/png,image/jpeg,image/webp", help: "PNG, JPEG ou WebP; até 2 MB.", url: "login_photo_url" },
   "app-icon": { label: "Ícone do aplicativo", accept: "image/png,image/jpeg,image/webp,image/x-icon", help: "PNG, JPEG, WebP ou ICO; até 1 MB.", url: "app_icon_url" },
   favicon: { label: "Favicon", accept: "image/png,image/x-icon", help: "PNG ou ICO; até 512 KB.", url: "favicon_url" },
 };
@@ -262,7 +267,7 @@ export default function AdminSettingsPage() {
           link.href = `/api/branding/favicon?v=${version}`;
         });
       }
-      setMessage(`${assetDetails[asset].label} atualizado.`);
+      setMessage(asset === "login-photo" ? "Foto da tela de login atualizada." : `${assetDetails[asset].label} atualizado.`);
     } catch {
       setMessage(`Não foi possível enviar ${assetDetails[asset].label.toLowerCase()}.`);
     } finally {
@@ -347,6 +352,7 @@ export default function AdminSettingsPage() {
           </div>
           <div className="auth-preview" aria-live="polite">
             <p className="eyebrow">Prévia</p>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Ativo da marca autenticado e atualizado por versão. */}
             {settings.logo_url ? <img className="auth-brand-logo" src={`/api${settings.logo_url}?v=${assetVersion}`} alt="Logo configurado" /> : null}
             <h2>{settings.login_title}</h2>
             <p>{settings.login_intro}</p>
@@ -357,7 +363,7 @@ export default function AdminSettingsPage() {
           <h3 id="branding-assets-title">Logo e ícones</h3>
           <p className="intro">Envie os ativos da sua marca. O servidor confere formato, dimensões e tamanho antes de substituir a configuração.</p>
           <div className="gallery-settings-assets">
-            {(Object.keys(assetDetails) as Asset[]).map((asset) => {
+            {iconAssets.map((asset) => {
               const detail = assetDetails[asset];
               const configuredUrl = settings[detail.url] as string | null;
               return <label key={asset} className="gallery-settings-asset">
@@ -370,6 +376,28 @@ export default function AdminSettingsPage() {
               </label>;
             })}
           </div>
+        </section>
+        <section className="admin-card" aria-labelledby="login-photo-title">
+          <h3 id="login-photo-title">Foto da tela de login</h3>
+          <p className="intro">A foto aparece ao lado do formulário em telas de PC e tablet. O corte se adapta à janela.</p>
+          <label className="gallery-settings-asset">
+            <span>Enviar foto da tela de login</span>
+            <small>{assetDetails["login-photo"].help}</small>
+            <input type="file" accept={assetDetails["login-photo"].accept} disabled={uploading !== null} onChange={(event) => upload("login-photo", event)} />
+            {uploading === "login-photo" ? <span className="asset-status">Enviando…</span> : null}
+          </label>
+          <figure className={styles.loginPreview}>
+            <div className={styles.loginPreviewWindow}>
+              <LoginPhoto preview url={settings.login_photo_url ? `/branding/login-photo?v=${assetVersion}` : null} />
+              <div className={styles.loginPreviewForm}>
+                <strong>{settings.login_title}</strong>
+                <p>{settings.login_intro}</p>
+                <span>Cliente · Fotógrafo</span>
+                <span>Continuar</span>
+              </div>
+            </div>
+            <figcaption>Prévia do enquadramento em PC e tablet</figcaption>
+          </figure>
         </section>
         <section className="admin-card protection-settings" aria-labelledby="visual-protection-title">
           <div className="protection-settings-heading">

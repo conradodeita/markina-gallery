@@ -2,6 +2,9 @@
 .button { min-height:44px; padding:9px 13px; border:1px solid var(--mk-border); border-radius:12px; background:var(--mk-surface-subtle); color:var(--mk-ink); font:inherit; font-size:.82rem; font-weight:700; cursor:pointer; }
 .button:focus-visible { outline:3px solid var(--mk-focus); outline-offset:3px; }
 .button:disabled { opacity:.65; cursor:wait; }
+.iconButton { display:grid; place-items:center; width:44px; padding:0; }
+.iconButton[data-active="true"] { color:var(--mk-success); background:var(--mk-success-soft); border-color:currentColor; }
+.iconMessage { position:absolute; z-index:25; inset-block-start:calc(100% + 4px); inset-inline-end:var(--mk-page-gutter); max-width:min(36ch, 85vw); padding:8px 12px; border:1px solid var(--mk-border); border-radius:10px; background:var(--mk-surface); }
 .message { max-width:36ch; color:var(--mk-ink-muted); font-size:.8rem; overflow-wrap:anywhere; }
 .actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; }
 .identity { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px; max-width:min(100%, 360px); padding:8px 11px; border:1px solid var(--mk-border); border-radius:12px; color:var(--mk-ink-muted); background:var(--mk-surface-subtle); font-size:.8rem; line-height:1.35; overflow-wrap:anywhere; }

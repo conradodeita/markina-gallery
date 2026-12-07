@@ -183,3 +183,25 @@
     gap: 9px;
   }
 }
+.loginPreview { margin: 16px 0 0; max-width: 680px; }
+.loginPreviewWindow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 180px;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border: 1px solid var(--mk-border);
+  border-radius: 14px;
+  background: var(--mk-surface);
+}
+.loginPreviewForm {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  padding: clamp(8px, 3vw, 24px);
+  font-size: clamp(.7rem, 2vw, .95rem);
+  overflow-wrap: anywhere;
+}
+.loginPreviewForm p { margin: 0; }
+.loginPreviewForm span { border-radius: 8px; padding: 5px; background: var(--mk-surface-subtle); }
+.loginPreview figcaption { margin-block-start: 6px; color: var(--mk-ink-muted); }

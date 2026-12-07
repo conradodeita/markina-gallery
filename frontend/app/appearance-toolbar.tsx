@@ -13,7 +13,8 @@ export function AppearanceToolbar({ children }: { children: ReactNode }) {
   const ownerArea = pathname === "/admin/platform" || pathname.startsWith("/admin/platform/")
     || pathname === "/admin/credits" || pathname.startsWith("/admin/credits/");
   const monitorArea = pathname === "/admin/system-monitor";
-  const integrated = usesPhotographerShell(pathname) || ownerArea || monitorArea;
+  const clientArea = /^\/(library|gallery|public-galleries)(\/|$)/.test(pathname);
+  const integrated = usesPhotographerShell(pathname) || ownerArea || monitorArea || clientArea;
   const photographerAdmin = (pathname === "/admin" || pathname.startsWith("/admin/")) && !ownerArea && !monitorArea;
   useEffect(() => {
     const controller = new AbortController();
@@ -54,7 +55,7 @@ export function AppearanceToolbar({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [pathname]);
   return (
-    <div className={integrated ? "appearance-toolbar appearance-toolbar--integrated" : "appearance-toolbar"}>
+    <div className={`appearance-toolbar${clientArea ? " appearance-toolbar--client" : integrated ? " appearance-toolbar--integrated" : ""}`}>
       {!integrated && <><ThemeControl allowPalette={photographerAdmin} /><AdminSessionToolbar /></>}
       {children}
     </div>

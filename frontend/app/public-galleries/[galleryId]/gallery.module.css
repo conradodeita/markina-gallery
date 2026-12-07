@@ -16,18 +16,6 @@
   background: var(--mk-surface);
 }
 
-.navigation,
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem;
-}
-
-.navigation {
-  justify-content: space-between;
-}
-
 .returnLink {
   display: inline-flex;
   align-items: center;

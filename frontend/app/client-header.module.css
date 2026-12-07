@@ -1,0 +1,42 @@
+.header {
+  position: relative;
+  z-index: 21;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.brand { flex: 1 1 96px; min-width: 0; width: fit-content; }
+.brand :global(.product-logo img) { width: auto; max-width: min(100%, 170px); height: 48px; }
+.brand :global(.product-name) { white-space: normal; overflow-wrap: anywhere; }
+.actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-inline-start: auto; }
+.actions :global(.theme-quick-control) button,
+.profileButton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.profileButton {
+  list-style: none;
+  border: 1px solid var(--mk-border);
+  border-radius: 12px;
+  color: var(--mk-ink);
+  background: var(--mk-surface-subtle);
+  cursor: pointer;
+}
+.profileButton::-webkit-details-marker { display: none; }
+.profileButton:focus-visible { outline: 3px solid var(--mk-focus); outline-offset: 3px; }
+.profile[open] .profileButton { border-color: var(--mk-brand); }
+.profilePanel {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: var(--mk-page-gutter);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--mk-page-gutter));
+  padding: 8px;
+  border: 1px solid var(--mk-border);
+  border-radius: 12px;
+  background: var(--mk-surface);
+  box-shadow: 0 8px 20px #0002;
+}

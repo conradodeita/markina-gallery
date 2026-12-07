@@ -79,12 +79,12 @@ describe("recuperação uniforme de sessão", () => {
     await expect(window.fetch("/api/admin/upload", { method: "POST" })).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("403 específico com sessão válida não é expiração", async () => {
+  it("mutação recusada com sessão válida mantém aviso da ação", async () => {
     const navigate = vi.fn();
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request) => Promise.resolve(String(input) === "/api/auth/destination" ? authorized() : new Response(null, { status: 403 }))));
     render(<SessionBoundary navigate={navigate}><p>Conteúdo privado</p></SessionBoundary>);
     await screen.findByText("Conteúdo privado");
-    await act(async () => { await window.fetch("/api/admin/restricted"); });
+    await act(async () => { await window.fetch("/api/admin/restricted", { method: "POST" }); });
     expect((await screen.findByRole("alert")).textContent).toContain("Acesso negado");
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(screen.getByRole("alert").textContent).toContain("Acesso negado");
@@ -92,7 +92,7 @@ describe("recuperação uniforme de sessão", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("403 esperado da leitura opcional do link do fotógrafo não mostra aviso global", async () => {
+  it.each(["/api/admin/onboarding/address", "/api/admin/optional-widget"])("403 de leitura revalida sem aviso global em %s", async (path) => {
     const navigate = vi.fn();
     const fetchMock = vi.fn((input: string | URL | Request) => Promise.resolve(
       String(input) === "/api/auth/destination" ? authorized() : new Response(null, { status: 403 }),
@@ -100,7 +100,10 @@ describe("recuperação uniforme de sessão", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<SessionBoundary navigate={navigate}><p>Console do proprietário</p></SessionBoundary>);
     await screen.findByText("Console do proprietário");
-    await act(async () => { await window.fetch("/api/admin/onboarding/address"); });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await act(async () => { expect((await window.fetch(path)).status).toBe(403); });
+    }
+    expect(fetchMock.mock.calls.filter(([input]) => input === "/api/auth/destination")).toHaveLength(3);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("Console do proprietário")).toBeTruthy();
     expect(navigate).not.toHaveBeenCalled();
