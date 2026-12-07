@@ -1,0 +1,82 @@
+name: Preparar imagens da publicação 0135
+run-name: Login photo 0135 build ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  bundle:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verificar a revisão integrada e a CI
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git merge-base --is-ancestor efa76b9485bf6da009c496ab459d1856bc3511b2 "$GITHUB_SHA"
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+      - name: Preparar imagens com referências de staging e provar a migração empacotada
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          mkdir "$RUNNER_TEMP/login-photo-bundle"
+          api="pyp-login-photo-stage-api:$GITHUB_SHA"
+          web="pyp-login-photo-stage-web:$GITHUB_SHA"
+          docker buildx build --platform linux/arm64 --load --target api-runtime \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label com.markina-gallery.build-target=api \
+            --tag "$api" --file backend/Dockerfile backend
+          docker buildx build --platform linux/arm64 --load \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label com.markina-gallery.build-target=web \
+            --tag "$web" --file frontend/Dockerfile frontend
+          docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint python "$api" -c 'from app.login_photo_release_migration import verified_config; verified_config()'
+          for role in api web; do
+            tag="pyp-login-photo-stage-${role}:$GITHUB_SHA"
+            docker image inspect "$tag" > "$RUNNER_TEMP/login-photo-$role.json"
+            docker save "$tag" | gzip -1 > "$RUNNER_TEMP/login-photo-bundle/$role.tar.gz"
+          done
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          runner = Path(os.environ["RUNNER_TEMP"])
+          directory = runner / "login-photo-bundle"
+          sha = os.environ["GITHUB_SHA"]
+          images = {}
+          for role in ("api", "web"):
+              image, = json.loads((runner / f"login-photo-{role}.json").read_text())
+              tag = f"pyp-login-photo-stage-{role}:{sha}"
+              assert (image["Os"], image["Architecture"]) == ("linux", "arm64")
+              assert image["RepoTags"] == [tag]
+              assert image["Config"]["Labels"]["org.opencontainers.image.revision"] == sha
+              assert image["Config"]["Labels"]["com.markina-gallery.build-target"] == role
+              archive = directory / f"{role}.tar.gz"
+              size = archive.stat().st_size
+              assert 0 < size < 1024 ** 3
+              with archive.open("rb") as handle:
+                  archive_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+              images[role] = dict(tag=tag, image_id=image["Id"], archive_sha256=archive_sha256, archive_size=size)
+          manifest = dict(profile="login-photo-api-web-0135-v1", revision=sha,
+                          build_run_id=int(os.environ["GITHUB_RUN_ID"]), images=images)
+          (directory / "manifest.json").write_text(json.dumps(manifest, sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: login-photo-0135-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/login-photo-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
