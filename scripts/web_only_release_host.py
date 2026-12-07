@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -125,9 +126,11 @@ class WebHost(WalletDockerHost):
         selected = [item for item in items.values() if item["Name"] == "/" + WEB_NAME]
         require(len(selected) == 1, "web_identity_invalid")
         original = selected[0]
-        require(original["Config"]["Labels"].get("com.docker.compose.project") == "markina-gallery"
-                and original["Config"]["Labels"].get("com.docker.compose.service") == "web"
-                and original["State"]["Running"] is True
+        labels = original["Config"]["Labels"]
+        require(re.fullmatch(r"markina-gallery(?:-app-[0-9a-f]{32})?",
+                             labels.get("com.docker.compose.project", ""))
+                and labels.get("com.docker.compose.service") == "web", "web_identity_invalid")
+        require(original["State"]["Running"] is True
                 and original["State"].get("Health", {}).get("Status") == "healthy"
                 and original["RestartCount"] == 0, "web_unhealthy")
         old_image = image(original["Image"])

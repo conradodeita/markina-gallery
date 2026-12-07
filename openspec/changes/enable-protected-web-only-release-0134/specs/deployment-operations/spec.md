@@ -8,6 +8,11 @@ O canal SHALL publicar exclusivamente a web de fonte integrada e aprovada, usand
 - **WHEN** o operador prepara produto com mudanças frontend e backend/configuração de runtime inalterados desde a fonte ativa
 - **THEN** o canal admite o artifact de web verificado, preservando API, banco, carteira, workers, proxy, volumes e terceiros
 
+#### Scenario: Web com projeto gerado pela publicação anterior
+- **WHEN** a web operacional exata usa `markina-gallery` ou `markina-gallery-app-<32 hex>` como projeto, conforme a ponte existente
+- **THEN** o inventário aceita e preserva essa identidade, vinculando o valor real ao fingerprint sem renomear ou recriar o projeto
+- **AND** projetos terceiros, prefixos arbitrários e serviço diferente de web são recusados antes de mutação
+
 #### Scenario: Divergência antes da troca
 - **WHEN** fonte, artifact, aprovação, imagem, configuração, lock ou peer diverge do inventário
 - **THEN** o canal recusa a publicação antes de parar a web, sem enfraquecer gates de outros canais

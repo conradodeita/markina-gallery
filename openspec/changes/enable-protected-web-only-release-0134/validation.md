@@ -62,3 +62,36 @@ ou refactor de outros canais. O adaptador bloqueia papel diferente de web.
 CI do novo suporte, revisão/integração do PR, CI main, build ARM64, stage protegido,
 inventário/fingerprint atual, publicação e smoke continuam pendentes. As aprovações
 dos environments não são substituídas pelo pedido de execução neste chat.
+
+## Integração — 07/12/2026
+
+CI PR `47791432774` confirmada como `completed/success` no SHA exato
+`38b1f3044befaae579117635280f30c94fe9d9fc`. Main anterior revalidada em
+`5aa169b37ed8c6bbcfcd96064c150c9ee27fe2a4`, PR #518 sem conflitos e checks
+concluídos. PR integrado por merge normal em
+`4cef2186cbe361de0266ad67171b87c96c390f3c`, às 07:04 de Brasília.
+Nenhum serviço alterado. Aguardar CI push/main do novo SHA antes do build/stage;
+o proprietário trará o resultado, sem monitoramento repetitivo neste chat.
+
+## Correção da identidade de projeto — 07/12/2026
+
+Run de inventário `47801897299` falhou com recusa antes de produzir plano ou
+trocar serviços. Log também trouxe erros de auto-GC Git sobre worktrees antigas;
+não atribuir a causa a esses erros nem alterar permissões: o diagnóstico isolou
+o gate `web_only_web_unhealthy` em `observe_web`, causado por exigir label de
+projeto `markina-gallery`. A identidade efetiva, saudável e sem restarts é
+`markina-gallery-app-54decb99848c77d4f55ccf3908da45a8`, admitida pela ponte atual.
+
+Diagnóstico SSH executou apenas leitura/modelagem do suporte integrado em
+`4cef2186`: ancestralidade/escopo da fonte, modelo Compose, HTTP, lifecycle e
+projeção dos peers passaram. Sem SQL, dados de clientes, correção de permissões,
+reinício/reload, troca de contêiner ou alteração de configuração.
+
+Teste sintético do contrato real de observação: legado passa e projeto gerado
+falha antes da correção com o mesmo erro. Após corrigir o gate, **35 testes e
+30 subtests aprovados**, incluindo projetos terceiros/malformados e papel API
+recusados antes do acesso à imagem/modelo. Fixture e expectativas derivadas da
+identidade/contrato da ponte; somente fronteiras Docker/Git/HTTP mockadas.
+Configuração observada, inclusive label original, permanece vinculada ao
+fingerprint. Ruff Python 3.10 aprovado. Não modificar produto ou outros canais.
+CI da correção e repetição do inventário protegido permanecem pendentes.

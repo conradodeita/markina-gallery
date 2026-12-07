@@ -22,6 +22,46 @@ NEW_IMAGE = "sha256:" + "d" * 64
 FP = "e" * 64
 
 
+@pytest.mark.parametrize("project", ["markina-gallery", "markina-gallery-app-54decb99848c77d4f55ccf3908da45a8"])
+def test_inventory_preserves_project_identity_from_previous_release(monkeypatch, tmp_path, project):
+    _, manifest = ContractTests().artifact(tmp_path)
+    original = {"Id": OLD, "Image": OLD_IMAGE, "Name": "/markina-gallery-web-1", "RestartCount": 0,
+                "Config": {"Labels": {"com.docker.compose.project": project, "com.docker.compose.service": "web"}},
+                "HostConfig": {}, "Mounts": [], "NetworkSettings": {"Networks": {}},
+                "State": {"Running": True, "StartedAt": "unchanged", "Health": {"Status": "healthy"}}}
+    candidate = {"Id": manifest["image_id"], "Os": "linux", "Architecture": "arm64", "Config": {"Labels": {
+        "org.opencontainers.image.revision": manifest["product_sha"], "com.markina-gallery.build-target": "web"}}}
+    monkeypatch.setattr(host, "containers", lambda: {OLD: original})
+    monkeypatch.setattr(host, "image", lambda name: candidate if name == manifest["tag"] else {
+        "Config": {"Labels": {"org.opencontainers.image.revision": "c" * 40}}})
+    monkeypatch.setattr(host, "source_scope", lambda *_: None)
+    monkeypatch.setattr(host, "http_health", lambda: None)
+    seen = []
+
+    def model(bridge, role, item, *args):
+        seen.append((role, item["Config"]["Labels"]["com.docker.compose.project"]))
+        return {}, {}, {}
+
+    monkeypatch.setattr(host, "prepare_service_model", model)
+    adapter = host.WebHost(SimpleNamespace(selection={"support_sha": manifest["support_sha"]}))
+    plan, observed = adapter.observe_web(manifest)
+    assert observed is original
+    assert seen == [("web", project)]
+    assert observed["Config"]["Labels"]["com.docker.compose.project"] == project
+    assert plan["source"]["original"] == host.bridge.adoption_runtime_binding({"web": original})["web"]
+
+
+@pytest.mark.parametrize("project,role", [("other-project", "web"), ("markina-gallery-other", "web"),
+                                        ("markina-gallery-app-short", "web"), ("markina-gallery", "api")])
+def test_inventory_rejects_foreign_or_malformed_project_and_other_role(monkeypatch, project, role):
+    original = {"Name": "/markina-gallery-web-1", "Config": {"Labels": {
+        "com.docker.compose.project": project, "com.docker.compose.service": role}}}
+    monkeypatch.setattr(host, "containers", lambda: {OLD: original})
+    monkeypatch.setattr(host, "image", lambda *_: pytest.fail("must reject before image/model access"))
+    with pytest.raises(ValueError):
+        host.WebHost(None).observe_web({})
+
+
 def web_fixture(monkeypatch):
     events = []
     legacy = "wallet-receipt"
