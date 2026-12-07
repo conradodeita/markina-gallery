@@ -1,4 +1,4 @@
-"""Protected staging and read-only inventory for the 0135 release."""
+"""Entry point for the protected 0135 release."""
 
 from __future__ import annotations
 
@@ -15,9 +15,14 @@ from scripts.login_photo_release_contract import (
     validate_manifest,
     verify_artifacts,
 )
+from scripts.login_photo_release_execute import (
+    publication_plan,
+    publish,
+    recover,
+    recovery_inventory,
+)
 from scripts.login_photo_release_inventory import (
     INITIAL_SCHEMA,
-    observe,
     require,
     schema_revision,
     select_runtime,
@@ -84,24 +89,44 @@ def main(expected_support_sha):
         require(set(request) == {"support_sha", "run_id", "token", "operation", "manifest", "release", "approval"}
                 and request["support_sha"] == expected_support_sha
                 and type(request["run_id"]) is int and request["run_id"] > 0
-                and request["operation"] in {"stage", "inventory"} and request["release"] == "none",
+                and request["operation"] in {"stage", "inventory", "publish", "recovery-inventory", "recover"},
                 "request_invalid")
         manifest = request["manifest"]
         validate_manifest(manifest, manifest["revision"], manifest["build_run_id"])
         approval = request["approval"]
-        if request["operation"] == "stage":
-            require(HEX.fullmatch(approval) and approval == digest(manifest), "artifact_approval_invalid")
+        operation = request["operation"]
+        release = request["release"]
+        if operation == "stage":
+            require(release == "none" and HEX.fullmatch(approval) and approval == digest(manifest),
+                    "artifact_approval_invalid")
         else:
-            require(approval == "none" and not stream.read(1), "inventory_request_invalid")
+            require(not stream.read(1), "unexpected_payload")
+            if operation == "inventory":
+                require(release == approval == "none", "inventory_request_invalid")
+            elif operation == "publish":
+                require(HEX.fullmatch(release) and release == approval, "publication_request_invalid")
+            elif operation == "recovery-inventory":
+                require(HEX.fullmatch(release) and approval == "none", "recovery_inventory_request_invalid")
+            else:
+                require(HEX.fullmatch(release) and HEX.fullmatch(approval) and release != approval,
+                        "recovery_request_invalid")
         authorization = LoginPhotoApproval(request)
         authorization.validate()
         host = WalletDockerHost(authorization, STATE)
-        if request["operation"] == "stage":
+        if operation == "stage":
             receipt = stage(stream, manifest, authorization, host)
-        else:
+        elif operation == "inventory":
             with host.lock():
-                plan, _ = observe(manifest, manifest["revision"], manifest["build_run_id"])
+                plan, _ = publication_plan(manifest)
             receipt = {"status": "inventory_verified", "inventory": plan, "fingerprint": digest(plan)}
+        elif operation == "publish":
+            receipt = publish(manifest, release, authorization, host, STATE)
+        elif operation == "recovery-inventory":
+            with host.lock():
+                proof, _, _, _ = recovery_inventory(manifest, release, STATE)
+            receipt = {"status": "recovery_inventory_verified", "recovery": proof, "fingerprint": digest(proof)}
+        else:
+            receipt = recover(manifest, release, approval, authorization, host, STATE)
         print(json.dumps(receipt, sort_keys=True))
     except Exception:  # noqa: BLE001 - host details and credentials must not escape
         print('{"status":"refused","error":"login_photo_host_failed"}')

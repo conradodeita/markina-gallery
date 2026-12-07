@@ -16,6 +16,7 @@ ALLOWED = (
     "web_only_release_contract", "web_only_release_approval", "web_only_release_host",
     "login_photo_release_contract", "login_photo_release_inventory",
     "login_photo_release_approval", "login_photo_release_host",
+    "login_photo_release_oneoff", "login_photo_release_execute",
 )
 
 

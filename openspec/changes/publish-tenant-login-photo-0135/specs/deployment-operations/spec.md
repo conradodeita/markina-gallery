@@ -11,3 +11,8 @@ O canal SHALL aplicar apenas a migração 0135, validando origem 0134 e hash do 
 #### Scenario: Divergência
 - **WHEN** revisão, conteúdo ou inventário diverge
 - **THEN** o canal recusa a operação antes dos efeitos correspondentes
+
+#### Scenario: Evidência de recuperação imediatamente anterior
+- **WHEN** a publicação revalida o inventário e recebe aprovação para a janela
+- **THEN** o executor MUST confirmar a leitura verificada de um backup consistente de 0134 antes de qualquer alteração no schema
+- **AND** a recuperação de contêineres exige fingerprint e revisão próprios e mantém a expansão aditiva
