@@ -10,6 +10,7 @@ const branding = {
   login_intro: "Entre para acessar fotos.",
   login_helper: "Escolha seu acesso.",
   logo_url: null,
+  login_photo_url: null,
   app_icon_url: null,
   favicon_url: null,
   watermark_text: "MARKINA • PRÉVIA",
@@ -120,6 +121,21 @@ describe("configurações administrativas de marca", () => {
     await screen.findByText(`${label} atualizado.`);
     expect(fetchMock).toHaveBeenCalledWith(`/api/admin/branding/${asset}`, expect.objectContaining({ method: "PUT", body: file }));
     expect(screen.getByAltText(`${label} configurado`).getAttribute("src")).toMatch(new RegExp(`/api/branding/${asset}\\?v=\\d+`));
+  });
+
+  it("atualiza a prévia do login com a foto aceita pelo servidor", async () => {
+    const fetchMock = vi.fn(async (_path: string, init?: RequestInit) => new Response(JSON.stringify(
+      init?.method === "PUT" ? { ...branding, login_photo_url: "/branding/login-photo" } : branding,
+    )));
+    stubBrandingFetch(fetchMock);
+    renderBrandSettings();
+    const panel = await screen.findByRole("region", { name: "Foto da tela de login" });
+    expect(panel.querySelector("source")?.getAttribute("srcset")).toBe("/login-editorial.webp");
+    const file = new File(["foto sintética"], "entrada.webp", { type: "image/webp" });
+    fireEvent.change(within(panel).getByLabelText(/Enviar foto da tela de login/), { target: { files: [file] } });
+    await screen.findByText("Foto da tela de login atualizada.");
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/branding/login-photo", expect.objectContaining({ method: "PUT", body: file }));
+    expect(panel.querySelector("source")?.getAttribute("srcset")).toBe("/api/branding/login-photo?v=1");
   });
 
   it("informa falha de rede do upload e permite tentar novamente", async () => {

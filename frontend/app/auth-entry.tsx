@@ -1,6 +1,7 @@
 "use client";
 
 import { BrandLogo } from "./brand-logo";
+import { LoginPhoto } from "./login-photo";
 import Link from "next/link";
 import { safeAdminReturn, safeClientGalleryReturn, safeClientPurchaseReturn } from "./session-recovery";
 import { type FormEvent, useEffect, useState } from "react";
@@ -14,7 +15,7 @@ const brazilPhoneError =
   "Informe DDD e celular com o nono dígito: (11) 99999-9999.";
 const clientOtpGuidance =
   "O código será enviado somente se este telefone tiver acesso à galeria. Se não receber, confirme seu acesso com o fotógrafo.";
-const defaultBranding = { login_title: "Sua galeria, do seu jeito.", login_intro: "Entre para acessar fotos, seleções e entregas — ou gerenciar sua operação.", login_helper: "Escolha seu tipo de acesso para continuar.", logo_url: null as string | null, app_icon_url: null as string | null, favicon_url: null as string | null };
+const defaultBranding = { login_title: "Sua galeria, do seu jeito.", login_intro: "Entre para acessar fotos, seleções e entregas — ou gerenciar sua operação.", login_helper: "Escolha seu tipo de acesso para continuar.", logo_url: null as string | null, app_icon_url: null as string | null, favicon_url: null as string | null, login_photo_url: null as string | null };
 const recoverySteps = [
   { step: "recovery-email", label: "Informe o e-mail" },
   { step: "recovery-code", label: "Confirme pelo WhatsApp, quando aplicável" },
@@ -382,7 +383,7 @@ export function AuthEntry({
       {recoveringAdmin ? <aside className={styles.recoverySteps} aria-labelledby="recovery-steps-title">
         <h2 id="recovery-steps-title">Etapas da recuperação</h2>
         <ol>{recoverySteps.map((item) => <li key={item.step} aria-current={item.step === step ? "step" : undefined}>{item.label}</li>)}</ol>
-      </aside> : confirmingClient ? null : <div className={styles.editorial} aria-hidden="true" />}
+      </aside> : confirmingClient ? null : <LoginPhoto url={branding.login_photo_url} />}
       <section className={`${styles.card} ${confirmingClient ? styles.confirmation : ""}`} aria-labelledby="entry-title">
         <div className={styles.heading}>
           <h1 id="entry-title">{confirmingClient ? "Confirme seu acesso" : recoveringAdmin ? "Recuperação de acesso do fotógrafo" : branding.login_title}</h1>
@@ -484,7 +485,7 @@ export function AuthEntry({
                   : "Continuar"}
             </button>
             {context === "admin" ? (
-              <>
+              <div className={styles.secondaryActions}>
                 <button
                   type="button"
                   className="link-button"
@@ -493,7 +494,7 @@ export function AuthEntry({
                   Esqueci minha senha
                 </button>
                 <Link className="link-button" href="/photographer-signup">Criar conta de fotógrafo</Link>
-              </>
+              </div>
             ) : null}
           </form>
         ) : step === "private-notice" && context === "client" ? (

@@ -2,10 +2,10 @@
   --auth-canvas: #fbfaf8;
   --auth-accent: #7a5200;
   display: grid;
-  min-height: calc(100svh - 3.25rem);
-  gap: clamp(1rem, 3vw, 2rem);
+  min-height: calc(100svh - 53px);
+  gap: clamp(.65rem, 2vh, 1.25rem);
   align-content: start;
-  padding: clamp(.9rem, 3vw, 2.5rem);
+  padding: clamp(.75rem, 2vh, 1.25rem) clamp(.9rem, 3vw, 2.5rem);
   background: var(--auth-canvas);
   color: var(--mk-ink);
 }
@@ -19,6 +19,8 @@
   width: min(100%, 70rem);
   margin-inline: auto;
 }
+.brand :global(.product-logo--entry) { margin-bottom: 0; }
+.brand :global(.product-logo--entry img) { max-height: 48px; }
 
 .layout,
 .centered,
@@ -30,7 +32,7 @@
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(20rem, 1fr);
-  min-height: min(70svh, 34rem);
+  min-height: min(66svh, 34rem);
   overflow: hidden;
   border: 1px solid var(--mk-border);
   border-radius: 1.35rem;
@@ -85,28 +87,9 @@
   font-weight: 750;
 }
 
-.editorial {
-  min-height: 15rem;
-  background-image:
-    url("/login-editorial.webp"),
-    radial-gradient(ellipse at 68% 30%, #efd196 0, #d0a265 21%, transparent 45%),
-    radial-gradient(ellipse at 76% 7%, #f4dfb9, transparent 60%),
-    linear-gradient(154deg, #ceae7d 0%, #a17650 46%, #534033 77%, #2d261e 100%);
-  background-position: center;
-  background-size: cover;
-}
-
-:global(html[data-theme="dark"]) .editorial {
-  background-image:
-    linear-gradient(rgb(19 12 7 / 20%), rgb(19 12 7 / 30%)),
-    url("/login-editorial.webp"),
-    radial-gradient(ellipse at 62% 31%, #ba8843 0, #7f552c 24%, transparent 47%),
-    linear-gradient(154deg, #6a4c37, #3e2920 48%, #1c1613 90%);
-}
-
 .card {
   min-width: 0;
-  padding: clamp(1.15rem, 4vw, 2.75rem);
+  padding: clamp(1rem, 2.7vh, 2.5rem) clamp(1rem, 3vw, 2.5rem);
   align-self: center;
 }
 
@@ -119,8 +102,8 @@
 
 .heading {
   display: grid;
-  gap: .65rem;
-  margin-block-end: 1.25rem;
+  gap: .45rem;
+  margin-block-end: .75rem;
 }
 
 .heading h1,
@@ -180,7 +163,7 @@
 }
 
 .tabs {
-  margin-block-start: 1rem;
+  margin-block-start: .65rem;
   border: 1px solid var(--mk-border);
   border-radius: .9rem;
 }
@@ -195,8 +178,8 @@
 }
 
 .card :global(.auth-form) {
-  gap: .85rem;
-  margin-block-start: 1.15rem;
+  gap: .65rem;
+  margin-block-start: .85rem;
 }
 
 .card :global(.auth-form h2),
@@ -230,6 +213,14 @@
   text-align: center;
 }
 
+.secondaryActions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: center;
+  gap: .35rem;
+  font-size: .875rem;
+}
+
 .otpForm .otpInput {
   text-align: center;
   font-size: 1.45rem;
@@ -238,7 +229,7 @@
   letter-spacing: .45em;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 599px) {
   .layout {
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
@@ -248,7 +239,4 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .editorial {
-    display: none;
-  }
 }

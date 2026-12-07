@@ -5,8 +5,8 @@ import styles from "./push-control.module.css";
 
 type Identity = { role: "admin" | "client"; identity: string };
 
-export function AuthenticatedIdentity() {
-  const [identity, setIdentity] = useState<Identity | null>(null);
+export function AuthenticatedIdentity({ fallback }: { fallback?: string } = {}) {
+  const [identity, setIdentity] = useState<Identity | null | undefined>();
 
   useEffect(() => {
     let active = true;
@@ -35,7 +35,7 @@ export function AuthenticatedIdentity() {
     };
   }, []);
 
-  if (!identity) return null;
+  if (!identity) return fallback ? <span className={styles.identity}>{identity === undefined ? "Carregando perfil…" : fallback}</span> : null;
   return (
     <span className={styles.identity} aria-label={`Logado como: ${identity.identity}`}>
       <span aria-hidden="true">Logado como:</span> {identity.identity}

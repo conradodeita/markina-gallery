@@ -58,4 +58,5 @@ def technical_branding() -> dict:
     return {"login_title": "Sua galeria, do seu jeito.",
             "login_intro": "Entre para acessar fotos, seleções e entregas — ou gerenciar sua operação.",
             "login_helper": "Escolha seu tipo de acesso para continuar.",
-            "appearance_palette": "neutral", "logo_url": None, "app_icon_url": None, "favicon_url": None}
+            "appearance_palette": "neutral", "logo_url": None, "app_icon_url": None, "favicon_url": None,
+            "login_photo_url": None}

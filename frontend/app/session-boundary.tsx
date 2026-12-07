@@ -24,7 +24,7 @@ function ProtectedSession({ pathname, children, navigate }: {
     let blocked = false;
     let verified = verifiedOnce.current;
     let pending: Promise<void> | null = null;
-    let followUp = false;
+    let followUp: "access" | "forbidden" | null = null;
     let controller: AbortController | null = null;
     let retryTimer: number | null = null;
     let retryDelay = 1_000;
@@ -64,10 +64,10 @@ function ProtectedSession({ pathname, children, navigate }: {
       if (retryTimer === null) void check();
     }
 
-    function check(cause?: "forbidden") {
+    function check(cause?: "access" | "forbidden") {
       if (!active || blocked || document.visibilityState !== "visible") return pending;
       if (pending) {
-        if (cause === "forbidden") followUp = true;
+        if (cause && followUp !== "forbidden") followUp = cause;
         return pending;
       }
       controller = new AbortController();
@@ -124,8 +124,9 @@ function ProtectedSession({ pathname, children, navigate }: {
           window.clearTimeout(timeout);
           pending = null;
           if (followUp) {
-            followUp = false;
-            void check("forbidden");
+            const nextCause = followUp;
+            followUp = null;
+            void check(nextCause);
           }
         }
       })();
@@ -135,23 +136,22 @@ function ProtectedSession({ pathname, children, navigate }: {
     const observedFetch: typeof fetch = async (input, options) => {
       let ownApi = false;
       let activitySignal = false;
-      let requestPath = "";
       try {
         const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
         ownApi = url.origin === window.location.origin && url.pathname.startsWith("/api/");
         activitySignal = url.pathname === "/api/auth/activity";
-        requestPath = url.pathname;
       } catch {
         ownApi = false;
       }
       const method = (options?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
       const mutation = !activitySignal && !["GET", "HEAD", "OPTIONS"].includes(method);
-      const optionalAddressEligibilityRead = method === "GET" && requestPath === "/api/admin/onboarding/address";
       if (ownApi && blocked) throw new DOMException("Sessão indisponível", "AbortError");
       try {
         const response = await originalFetch(input, options);
         if (ownApi && active && verified && !blocked) {
-          if (response.status === 401 || (response.status === 403 && !optionalAddressEligibilityRead)) void check("forbidden");
+          if (response.status === 401 || response.status === 403) {
+            void check(response.status === 403 && mutation ? "forbidden" : "access");
+          }
           else if (response.status === 408 || response.status >= 500) checkAfterFailure(mutation);
         }
         return response;

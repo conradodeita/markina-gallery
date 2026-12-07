@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { ClientNavigation, notifyCartChanged } from "../../client-navigation";
 import { ClientCartLink } from "../../client-cart";
-import { PushControl, LogoutButton } from "../../push-control";
+import { ClientHeader } from "../../client-header";
 import { FacialApiError, facialSearchApi, type FacialSearchResult } from "../../facial-search-client";
 import { galleryFontFamily } from "../../gallery-fonts";
 import { GalleryPresentation, type GalleryPresentationFolder } from "../../gallery-presentation";
@@ -316,12 +315,9 @@ function PublicGallery({ galleryId }: { galleryId: string }) {
 
 
   return (
+    <div className="client-frame"><ClientHeader />
     <main className={`admin-shell public-gallery-shell ${styles.shell}`}>
       <header className={styles.header}>
-        <nav className={styles.navigation} aria-label="Acessos da cliente">
-          <Link href="/library" className={styles.returnLink}><span aria-hidden="true">←</span> Minhas galerias</Link>
-          <div className={styles.controls}><PushControl /><LogoutButton /></div>
-        </nav>
         <div className={styles.title}>
           <h1>{gallery.name}</h1>
           {gallery.description || gallery.event_name ? <p>{gallery.description || gallery.event_name}</p> : null}
@@ -383,5 +379,6 @@ function PublicGallery({ galleryId }: { galleryId: string }) {
           : <p>Dúvidas sobre privacidade ou para relatar um problema? Fale com o fotógrafo pelo canal em que recebeu o convite.</p>}
       </section>
     </main>
+    </div>
   );
 }

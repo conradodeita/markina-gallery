@@ -258,7 +258,12 @@ def entries(root):
 
 def branding_manifest(rows, root, tenant_id):
     prefix = f"tenants/{tenant_id}/branding/"
-    keys = {r[key] for r in rows["branding_settings"] for key in ("logo_key", "app_icon_key", "favicon_key") if r[key]}
+    keys = {
+        row[key]
+        for row in rows["branding_settings"]
+        for key in ("logo_key", "app_icon_key", "favicon_key", "login_photo_key")
+        if row.get(key)
+    }
     for key in keys:
         relative = Path(key)
         if "\\" in key or relative.is_absolute() or ".." in relative.parts:

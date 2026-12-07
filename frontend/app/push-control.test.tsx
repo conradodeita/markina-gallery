@@ -53,6 +53,18 @@ it("explica permissão negada e não envia inscrição", async () => {
   expect(fetchMock.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
 });
 
+it("marca o sino como ativo só após confirmar a inscrição e remove a marca na desativação", async () => {
+  render(<PushControl iconOnly />);
+  const bell = await screen.findByRole("button", { name: "Ativar notificações" });
+  expect(bell.dataset.active).toBe("false");
+  expect(bell.textContent).toBe("");
+  fireEvent.click(bell);
+  const active = await screen.findByRole("button", { name: "Desativar notificações neste dispositivo" });
+  expect(active.dataset.active).toBe("true");
+  fireEvent.click(active);
+  expect((await screen.findByRole("button", { name: "Ativar notificações" })).dataset.active).toBe("false");
+});
+
 it("informa instalação iOS e navegador incompatível sem abrir prompt", async () => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone Safari");
   const { unmount } = render(<PushControl />);

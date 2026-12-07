@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ClientIcon } from "./client-icon";
 
 export function notifyCartChanged() {
   window.dispatchEvent(new Event("client-cart-changed"));
@@ -38,8 +39,8 @@ export function useCartCount(refreshKey = 0) {
 export function ClientNavigation() {
   const count = useCartCount();
   return <nav className="client-commerce-nav" aria-label="Navegação da cliente">
-    <Link href="/library">Galerias</Link>
-    <Link href="/library/cart">Carrinho{count === null ? "" : ` (${count})`}</Link>
-    <Link href="/library/purchases">Compras</Link>
+    <Link href="/library"><ClientIcon name="gallery" />Galerias</Link>
+    <Link href="/library/cart"><ClientIcon name="cart" />Carrinho{count === null ? "" : ` (${count})`}</Link>
+    <Link href="/library/purchases"><ClientIcon name="purchases" />Compras</Link>
   </nav>;
 }

@@ -433,7 +433,7 @@ jobs:
       - name: Build local da API (sem publicar ou iniciar serviços)
         if: ${{ matrix.arch == 'amd64' && needs.ci-scope.outputs.backend_image == 'true' }}
         run: docker build --tag backend:validation --file backend/Dockerfile backend
-      - name: Build e smoke offline do target de migration pós-B1
+      - name: Build e smoke offline do target de migration
         if: ${{ needs.ci-scope.outputs.backend_image == 'true' }}
         shell: bash
         run: |
@@ -442,8 +442,28 @@ jobs:
             --tag pyp-backup-migrate:validation-${{ matrix.arch }} \
             --target migrate --file backend/Dockerfile backend
           docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
-            --entrypoint python pyp-backup-migrate:validation-${{ matrix.arch }} \
-            -c 'from app.post_b1_ui_migration import verified_config; verified_config()'
+            --interactive --env DATABASE_URL=postgresql+psycopg://offline@127.0.0.1/offline \
+            --entrypoint python pyp-backup-migrate:validation-${{ matrix.arch }} - <<'PY'
+          from io import StringIO
+          from alembic import command
+          from alembic.script import ScriptDirectory
+          from app.global_postgresql_backup_release_migration import ReleaseMigrationError, _config
+          from app.post_b1_ui_migration import verified_config
+
+          config = _config()
+          scripts = ScriptDirectory.from_config(config)
+          assert scripts.get_heads() == ["20261207_0135"]
+          assert scripts.get_revision("20261207_0135").down_revision == "20261204_0134"
+          config.output_buffer = StringIO()
+          command.upgrade(config, "20261204_0134:20261207_0135", sql=True)
+          assert "ALTER TABLE branding_settings ADD COLUMN login_photo_key VARCHAR(512);" in config.output_buffer.getvalue()
+          try:
+              verified_config()
+          except ReleaseMigrationError as error:
+              assert str(error) == "post_b1_image_head_mismatch"
+          else:
+              raise AssertionError("O executor histórico aceitou uma revisão fora da janela de 0134.")
+          PY
       - name: Build do target isolado do worker de backup
         if: ${{ needs.ci-scope.outputs.backend_image == 'true' }}
         run: >-

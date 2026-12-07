@@ -143,6 +143,29 @@ def test_assets_marca_namespace_own_legacy_e_cache_privado(client_db, configured
     assert "access_token=" in public["logo_url"]
 
 
+def test_foto_de_login_tem_escopo_de_marca_do_tenant(client_db, configured, links, tmp_path, monkeypatch):
+    monkeypatch.setenv("BRANDING_ASSETS_ROOT", str(tmp_path))
+    first, second = configured
+    content = BytesIO()
+    Image.new("RGB", (48, 32), (8, 35, 70)).save(content, format="PNG")
+    incoming = request(first["admin_request"].headers["cookie"].split("=", 1)[1])
+    incoming.scope["headers"].append((b"content-type", b"image/png"))
+    incoming._body = content.getvalue()
+    result = asyncio.run(main.upload_branding_asset("login-photo", incoming, client_db))
+    assert result["login_photo_url"] == "/branding/login-photo"
+    assert main.admin_branding(second["admin_request"], client_db)["login_photo_url"] is None
+    assert main.public_branding(request(), Response(), None, client_db)["login_photo_url"] is None
+    contextual = main.public_branding(request(), Response(), links[0][0], client_db)
+    assert contextual["login_photo_url"].startswith("/branding/login-photo?access_token=")
+    served = main.public_branding_asset("login-photo", request(), None, links[0][0], client_db)
+    assert served.path.read_bytes() == content.getvalue()
+    assert served.headers["cache-control"] == "private, no-store"
+    for token in (None, "invalid", links[1][0]):
+        with pytest.raises(HTTPException) as error:
+            main.public_branding_asset("login-photo", request(), None, token, client_db)
+        assert error.value.status_code == 404
+
+
 def test_preset_mesmo_codigo_por_conta_e_operacoes_estrangeiras_neutras(client_db, configured):
     presets = [main.create_progressive_pricing_preset(preset_input(label), row["admin_request"], client_db)
                for row, label in zip(configured, ("A", "B"), strict=True)]

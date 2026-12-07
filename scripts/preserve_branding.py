@@ -22,12 +22,13 @@ BACKUPS = Path("/var/lib/markina-gallery/backups")
 STATE = Path("/var/lib/markina-gallery/deploy-state")
 ALLOWED = {
     **{f"logo.{ext}": 2 * 1024 * 1024 for ext in ("png", "jpg", "webp")},
+    **{f"login-photo.{ext}": 2 * 1024 * 1024 for ext in ("png", "jpg", "webp")},
     **{f"app-icon.{ext}": 1024 * 1024 for ext in ("png", "jpg", "webp", "ico")},
     **{f"favicon.{ext}": 512 * 1024 for ext in ("png", "ico")},
 }
 MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
 SCOPED_KEY = re.compile(
-    r"tenants/([0-9a-f-]{36})/branding/(logo|app-icon|favicon)-([0-9a-f]{64})\.(png|jpg|webp|ico)"
+    r"tenants/([0-9a-f-]{36})/branding/(logo|app-icon|favicon|login-photo)-([0-9a-f]{64})\.(png|jpg|webp|ico)"
 )
 OVERRIDE = """services:
   api:
@@ -43,7 +44,7 @@ volumes:
 
 
 def key_valid(key):
-    if isinstance(key, str) and key in ALLOWED:
+    if isinstance(key, str) and key in ALLOWED and not key.startswith("login-photo."):
         return key
     match = SCOPED_KEY.fullmatch(key) if isinstance(key, str) else None
     if not match or str(UUID(match[1])) != match[1] or f"{match[2]}.{match[4]}" not in ALLOWED:
@@ -261,7 +262,7 @@ def preserve():
     try:
         sql = (
             "SELECT json_build_object('tenant_id',to_jsonb(settings)->>'tenant_id',"
-            "'keys',json_build_array(logo_key,app_icon_key,favicon_key)) "
+            "'keys',json_build_array(logo_key,app_icon_key,favicon_key,to_jsonb(settings)->>'login_photo_key')) "
             "FROM branding_settings settings ORDER BY id;"
         )
         def read_settings():

@@ -147,6 +147,7 @@ class BrandingSettings(Base):
         String(240), default="Escolha seu tipo de acesso para continuar."
     )
     logo_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    login_photo_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     app_icon_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     favicon_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     watermark_text: Mapped[str] = mapped_column(String(120), default=DEFAULT_WATERMARK_TEXT)

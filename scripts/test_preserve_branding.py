@@ -169,6 +169,10 @@ class BrandingTransferTest(unittest.TestCase):
             key = f"tenants/{owner}/branding/logo-{branding.digest(body)}.png"
             files[key] = body
             rows.append({"tenant_id": owner, "keys": [key, None, None]})
+        photo = b"synthetic login photo"
+        photo_key = f"tenants/{owners[-1]}/branding/login-photo-{branding.digest(photo)}.webp"
+        files[photo_key] = photo
+        rows[-1]["keys"].append(photo_key)
         self.run_preserve(valid_source=True, rows=rows, asset_bytes=files)
         backup = next((self.root / "backups").glob("branding-*"))
         branding.transfer(backup, self.destination)
