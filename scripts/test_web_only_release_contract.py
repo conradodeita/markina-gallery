@@ -20,10 +20,10 @@ from scripts.web_only_release_contract import (
 
 
 class ContractTests(unittest.TestCase):
-    def artifact(self, directory, *, architecture="arm64", tags=None, traversal=False):
+    def artifact(self, directory, *, architecture="arm64", tags=None, traversal=False, role="web"):
         product = "a" * 40
         config = json.dumps({"os": "linux", "architecture": architecture, "config": {"Labels": {
-            "org.opencontainers.image.revision": product, "com.markina-gallery.build-target": "web",
+            "org.opencontainers.image.revision": product, "com.markina-gallery.build-target": role,
         }}}).encode()
         config_id = hashlib.sha256(config).hexdigest()
         entries = [{"Config": config_id + ".json", "RepoTags": tags or [tag(product)], "Layers": ["layer.tar"]}]

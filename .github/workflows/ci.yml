@@ -104,6 +104,12 @@ jobs:
         run: |
           ruff check --target-version py310 scripts/web_only_release*.py scripts/test_web_only_release*.py
           python -m pytest -q scripts/test_web_only_release*.py
+      - name: Validar preparação da expansão 0135
+        env:
+          PYTHONPATH: .
+        run: |
+          ruff check --target-version py310 scripts/login_photo_release*.py scripts/test_login_photo_release*.py
+          python -m pytest -q scripts/test_login_photo_release*.py
       - name: Lint do inventário APP_ENV
         run: ruff check scripts/app_env_transition_inventory.py scripts/app_env_transition_inventory_report.py scripts/test_app_env_transition_inventory.py scripts/test_production_release_workflow_policy.py scripts/test_prod_release_state.py
       - name: Lint do bundle de release API/web
