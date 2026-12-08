@@ -11,3 +11,5 @@ O gerador local produziu duas vezes o mesmo manifesto e apenas os três módulos
 O executor, com revisão protegida, inventário, journal e recuperação, foi preparado. Dez testes em contêiner ARM64 com emulação passaram para ordem, recusa do corte, recuperação após admissão MPO e integridade do candidato. O pacote foi verificado separadamente. A etapa 1.2 aguarda o CI e a verificação do candidato e inventário reais no host.
 
 A execução de stage 47983911740 foi recusada no bootstrap antes da leitura do pacote. A prova somente leitura no host identificou a ausência de global_postgresql_publication_caller na allowlist. A importação completa passou no Python 3.10 do Oracle com a entrada adicionada, sem iniciar o executor.
+
+O stage 48007013004 parou antes da transmissão dos artefatos. A consulta somente leitura reproduziu sha_nao_e_main_atual ao verificar o commit de produto pelo gate de ponta da main. A prova passa ao verificar o CI de push/main daquele ancestral e os jobs obrigatórios, mantendo a checagem da ponta da main para o executor e a igualdade do código de produto entre as revisões.

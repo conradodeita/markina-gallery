@@ -98,14 +98,17 @@ def validate_request(stream, support):
 
 
 def main(expected_support_sha):
+    phase = "request"
     try:
         os.umask(0o077)
         stream = sys.stdin.buffer
         request = validate_request(stream, expected_support_sha)
+        phase = "authorization"
         approval = PublicUploadApproval(request)
         approval.validate()
         host = WalletDockerHost(approval, STATE)
         manifest, operation, release = (request[p] for p in ("manifest", "operation", "release"))
+        phase = operation
         if operation == "stage":
             receipt = stage(stream, manifest, approval, host)
         elif operation == "inventory":
@@ -122,6 +125,6 @@ def main(expected_support_sha):
             receipt = recover(manifest, release, request["approval"], approval, host, STATE)
         print(json.dumps(receipt, sort_keys=True))
     except Exception:  # noqa: BLE001 - production output must never disclose private models or secrets
-        print('{"status":"refused","error":"public_upload_host_failed"}')
+        print(json.dumps({"status": "refused", "error": "public_upload_host_failed", "phase": phase}, sort_keys=True))
         return 1
     return 0
