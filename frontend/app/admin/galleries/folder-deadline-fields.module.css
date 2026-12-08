@@ -1,5 +1,6 @@
 .fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
   margin: 0;
@@ -23,6 +24,7 @@
 .daysControl {
   display: inline-flex;
   width: max-content;
+  min-width: 0;
   max-width: 100%;
   align-items: center;
   gap: 9px;
@@ -37,8 +39,9 @@
   outline-offset: 2px;
 }
 
-.daysControl input {
+.fields .daysControl input {
   width: 5.25rem;
+  min-width: 0;
   min-height: 40px;
   padding: 7px 9px;
   border: 0;
