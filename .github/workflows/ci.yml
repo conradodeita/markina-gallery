@@ -77,6 +77,8 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -98,6 +100,12 @@ jobs:
         run: |
           ruff check --target-version py310 scripts/owner_wallet_*.py scripts/test_owner_wallet_*.py
           python -m pytest -q scripts/test_owner_wallet_*.py
+      - name: Validar publicação protegida de upload
+        env:
+          PYTHONPATH: .
+        run: |
+          ruff check --target-version py310 scripts/prepare_public_upload_index_overlay.py scripts/public_upload_*.py scripts/test_prepare_public_upload_index_overlay.py scripts/test_public_upload_*.py
+          python -m pytest -q scripts/test_prepare_public_upload_index_overlay.py scripts/test_public_upload_*.py
       - name: Validar canal exclusivo web
         env:
           PYTHONPATH: .
