@@ -46,3 +46,9 @@ O proprietário informou o resultado e a API confirmou `success` na CI #1761/run
 Nova leitura SSH confirmou os mesmos contêineres/imagens de produção do baseline, saúde e schema 0135; worker de ajuste preservado com zero reinícios e limites originais, indexador saudável ainda com 24 reinícios acumulados.
 
 O [stage protegido 48155783572](https://github.com/conradodeita/markina-gallery/actions/runs/48155783572), `profile=api-web`, passou no job verify e aguarda revisão humana do environment production no job prepare. Nenhuma importação ou troca foi executada nessa espera. Próximo passo: proprietário aprovar prepare no GitHub; conferir staged_verified e então solicitar inventory para a mesma revisão/build, release=none, approval=none. Não aprovar automaticamente a própria revisão humana nem contornar o gate por SSH. Tasks 2.3 e 2.4 permanecem pendentes.
+
+## Estágio concluído e inventário protegido pendente
+
+O stage 48155783572 concluiu com `success` e recibo `staged_verified` às 20:38:55 UTC de 08/12/2026, vinculado ao fingerprint do manifesto registrado acima. Somente as imagens foram importadas; API e web não foram substituídas.
+
+Foi solicitada a execução [inventory 48156515168](https://github.com/conradodeita/markina-gallery/actions/runs/48156515168), `profile=api-web`, revisão `b24e76e02c85627437686b3ce0298053af61b34e`, build 48155314914, release=none e approval=none. Ao novo pedido de prosseguir, a consulta confirmou main inalterada e job verify aprovado; prepare permanece `waiting`, com deployment pendente no environment production e revisor `conradodeita`. Foi solicitado ao proprietário liberar esse gate no GitHub. Não há fingerprint de inventário disponível antes da execução de prepare, e nenhum publish foi disparado. Próximo passo: conferir inventory_verified após a aprovação, apresentar o inventário/fingerprint e disparar publish do mesmo perfil/revisão/build; a publicação também deverá passar pela revisão do environment.
