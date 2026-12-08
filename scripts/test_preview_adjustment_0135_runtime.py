@@ -1,5 +1,6 @@
 """Exercise the dedicated worker publication without contacting a Docker daemon."""
 
+import json
 from contextlib import nullcontext
 from copy import deepcopy
 from unittest.mock import Mock
@@ -111,6 +112,21 @@ def fake_compose_and_network(monkeypatch):
 
     monkeypatch.setattr(release, "resolve", deepcopy)
     monkeypatch.setattr(release, "docker", docker)
+
+
+def test_compose_resolution_excludes_host_locale_before_resolving_bare_lang(monkeypatch):
+    monkeypatch.setenv("LANG", "C.UTF-8")
+    service = {"environment": {"LANG": None, "APP_ENV": "production"}}
+    document = {"name": release.PROJECT, "services": {release.ROLE: service}}
+
+    def command(*args, data):
+        assert args[:3] == ("/usr/bin/env", "-u", "LANG")
+        assert args[3:3 + len(release.DOCKER)] == release.DOCKER
+        assert json.loads(data)["services"][release.ROLE]["environment"]["LANG"] is None
+        return json.dumps(document).encode()
+
+    monkeypatch.setattr(release, "command", command)
+    assert release.resolve(document) == document
 
 
 def test_model_keeps_original_configuration_and_unset_lang(monkeypatch):

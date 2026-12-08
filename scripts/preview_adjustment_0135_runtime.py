@@ -21,7 +21,7 @@ from scripts.login_photo_release_inventory import (
 )
 from scripts.owner_wallet_release_docker import WalletDockerEffects
 from scripts.owner_wallet_release_journal import ReleaseJournal, recovery_actions
-from scripts.owner_wallet_release_stage import docker, git, image
+from scripts.owner_wallet_release_stage import DOCKER, command, docker, git, image
 from scripts.preview_adjustment_0135_contract import ROLE, validate_manifest
 from scripts.web_only_release_contract import (
     HEX,
@@ -71,7 +71,12 @@ def resolve(document):
     payload = json.dumps(bridge._escape_compose(document), sort_keys=True).encode()
     normalized = bridge._decode_compose_literals(
         json.loads(
-            docker(
+            # A null Compose value would otherwise inherit the SSH locale.
+            command(
+                "/usr/bin/env",
+                "-u",
+                "LANG",
+                *DOCKER,
                 "compose",
                 "--env-file",
                 "/dev/null",

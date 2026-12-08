@@ -8,3 +8,11 @@ A publicação afeta somente o serviço `markina-gallery-preview-adjustment-work
 4. Em falha, inventariar efeitos com `recovery-inventory`, o fingerprint da publicação em `release` e `approval=none`. Usar `recover` somente com autorização correspondente ao novo fingerprint de recuperação. O contêiner original e os registros ficam preservados.
 
 A retomada dos ajustes de **Encerramento 2026** é uma ação posterior à publicação. Os ajustes podem reutilizar as prévias convencionais. A recuperação da foto cujo envio já foi debitado e ficou pendente na fila facial é uma operação própria.
+
+## Reconciliação do inventário de produção
+
+Em 08/12/2026, o [build ARM64](https://github.com/conradodeita/markina-gallery/actions/runs/48114860338) passou com RawTherapee 5.13 no limite do worker. O [estágio](https://github.com/conradodeita/markina-gallery/actions/runs/48115698920) confirmou a importação pelo fingerprint `38bb1e317db8d78b505cb7af9034f88101b7714b4b153a316d6f4966a81c2ffb`.
+
+O [inventário](https://github.com/conradodeita/markina-gallery/actions/runs/48116354439) recusou o modelo porque o Compose herdou o locale da sessão SSH no campo que deveria permanecer sem valor. Reproduzimos a recusa com o código publicado em uma checagem somente leitura. Na mesma checagem, isolando o locale do processo que resolve o modelo, a comparação passou para o candidato no schema 0135. Essa checagem não substitui o recibo oficial do inventário.
+
+A correção usa a configuração original e exclui apenas o locale herdado na invocação do Compose. A imagem já importada pode ser usada novamente após a integração do ajuste e o CI verde. A troca continua condicionada à confirmação de fim do upload e à aprovação do inventário protegido.
