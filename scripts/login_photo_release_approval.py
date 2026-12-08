@@ -47,7 +47,7 @@ class LoginPhotoApproval(transport.GitHubApproval):
         release = request["release"]
         run = self.get(f"/actions/runs/{run_id}")
         require(matches_run(run, support, WORKFLOW, "in_progress",
-                            f"Login photo 0135 {operation} {build} {release} {approval}"), "workflow_run_invalid")
+                            f"Login photo 0135 {request['profile']} {operation} {build} {release} {approval}"), "workflow_run_invalid")
         self._review(run_id, "production")
         build_run = self.get(f"/actions/runs/{build}")
         require(matches_run(build_run, revision, BUILD, "completed", f"Login photo 0135 build {revision}")

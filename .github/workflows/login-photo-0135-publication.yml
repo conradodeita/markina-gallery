@@ -1,9 +1,15 @@
-name: Publicação protegida da foto de login 0135
-run-name: Login photo 0135 ${{ inputs.operation }} ${{ inputs.build_run_id }} ${{ inputs.release }} ${{ inputs.approval }}
+name: Publicação protegida de API e web 0135
+run-name: Login photo 0135 ${{ inputs.profile }} ${{ inputs.operation }} ${{ inputs.build_run_id }} ${{ inputs.release }} ${{ inputs.approval }}
 
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: API e web no schema atual ou migração histórica
+        type: choice
+        required: true
+        default: api-web
+        options: [api-web, migration]
       operation:
         type: choice
         required: true
@@ -46,12 +52,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           REVISION: ${{ inputs.revision }}
           BUILD: ${{ inputs.build_run_id }}
+          PROFILE: ${{ inputs.profile }}
           OPERATION: ${{ inputs.operation }}
           APPROVAL: ${{ inputs.approval }}
           RELEASE: ${{ inputs.release }}
         run: |
           set -Eeuo pipefail
           [[ "$REVISION" =~ ^[a-f0-9]{40}$ && "$BUILD" =~ ^[1-9][0-9]{0,14}$ ]]
+          [[ "$PROFILE" == api-web || "$PROFILE" == migration ]]
           case "$OPERATION" in
             stage) [[ "$RELEASE" == none && "$APPROVAL" =~ ^[a-f0-9]{64}$ ]] ;;
             inventory) [[ "$RELEASE" == none && "$APPROVAL" == none ]] ;;
@@ -88,6 +96,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           REVISION: ${{ inputs.revision }}
           BUILD: ${{ inputs.build_run_id }}
+          PROFILE: ${{ inputs.profile }}
           OPERATION: ${{ inputs.operation }}
           APPROVAL: ${{ inputs.approval }}
           RELEASE: ${{ inputs.release }}
@@ -120,7 +129,8 @@ jobs:
           verify_artifacts(directory, manifest, e["REVISION"], int(e["BUILD"]))
           assert e["OPERATION"] != "stage" or digest(manifest) == e["APPROVAL"]
           print(json.dumps(dict(support_sha=e["GITHUB_SHA"], run_id=int(e["GITHUB_RUN_ID"]),
-                                token=e["GITHUB_TOKEN"], operation=e["OPERATION"], manifest=manifest,
+                                token=e["GITHUB_TOKEN"], profile=e["PROFILE"], operation=e["OPERATION"],
+                                manifest=manifest,
                                 release=e["RELEASE"], approval=e["APPROVAL"])))
           PY
           blob="$(git rev-parse "$GITHUB_SHA:scripts/login_photo_release_bootstrap.py")"

@@ -23,6 +23,7 @@ from scripts.login_photo_release_execute import (
 )
 from scripts.login_photo_release_inventory import (
     INITIAL_SCHEMA,
+    TARGET_SCHEMA,
     require,
     schema_revision,
     select_runtime,
@@ -33,6 +34,7 @@ from scripts.web_only_release_contract import HEX, digest, validate_role_image
 from scripts.web_only_release_host import containers, peers
 
 STATE = Path("/var/lib/markina-gallery/deploy-state/login-photo-0135")
+API_WEB_STATE = STATE.with_name("api-web-0135")
 RESERVE = 2 * 1024 ** 3
 
 
@@ -49,7 +51,7 @@ def receive(stream, directory, manifest):
     verify_artifacts(directory, manifest, manifest["revision"], manifest["build_run_id"])
 
 
-def stage(stream, manifest, authorization, host):
+def stage(stream, manifest, authorization, host, *, schema=INITIAL_SCHEMA):
     with host.lock(), tempfile.TemporaryDirectory(prefix="pyp-login-photo-0135-") as private:
         host._assert_locked()
         directory = Path(private)
@@ -63,7 +65,7 @@ def stage(stream, manifest, authorization, host):
         receive(stream, directory, manifest)
         items = containers()
         selected = select_runtime(items)
-        require(schema_revision(selected["db"]) == INITIAL_SCHEMA, "initial_schema_invalid")
+        require(schema_revision(selected["db"]) == schema, "initial_schema_invalid")
         before = peers(items, set())
         # Validate both tag slots before importing either image.
         for item in manifest["images"].values():
@@ -86,9 +88,10 @@ def main(expected_support_sha):
         line = stream.readline(65537)
         require(len(line) <= 65536 and line.endswith(b"\n"), "request_size_invalid")
         request = json.loads(line)
-        require(set(request) == {"support_sha", "run_id", "token", "operation", "manifest", "release", "approval"}
+        require(set(request) == {"support_sha", "run_id", "token", "profile", "operation", "manifest", "release", "approval"}
                 and request["support_sha"] == expected_support_sha
                 and type(request["run_id"]) is int and request["run_id"] > 0
+                and request["profile"] in {"migration", "api-web"}
                 and request["operation"] in {"stage", "inventory", "publish", "recovery-inventory", "recover"},
                 "request_invalid")
         manifest = request["manifest"]
@@ -112,21 +115,25 @@ def main(expected_support_sha):
                         "recovery_request_invalid")
         authorization = LoginPhotoApproval(request)
         authorization.validate()
-        host = WalletDockerHost(authorization, STATE)
+        if request["profile"] == "api-web":
+            schema, root = TARGET_SCHEMA, API_WEB_STATE
+        else:
+            schema, root = INITIAL_SCHEMA, STATE
+        host = WalletDockerHost(authorization, root)
         if operation == "stage":
-            receipt = stage(stream, manifest, authorization, host)
+            receipt = stage(stream, manifest, authorization, host, schema=schema)
         elif operation == "inventory":
             with host.lock():
-                plan, _ = publication_plan(manifest)
+                plan, _ = publication_plan(manifest, schema=schema)
             receipt = {"status": "inventory_verified", "inventory": plan, "fingerprint": digest(plan)}
         elif operation == "publish":
-            receipt = publish(manifest, release, authorization, host, STATE)
+            receipt = publish(manifest, release, authorization, host, root, schema=schema)
         elif operation == "recovery-inventory":
             with host.lock():
-                proof, _, _, _ = recovery_inventory(manifest, release, STATE)
+                proof, _, _, _ = recovery_inventory(manifest, release, root, schema=schema)
             receipt = {"status": "recovery_inventory_verified", "recovery": proof, "fingerprint": digest(proof)}
         else:
-            receipt = recover(manifest, release, approval, authorization, host, STATE)
+            receipt = recover(manifest, release, approval, authorization, host, root, schema=schema)
         print(json.dumps(receipt, sort_keys=True))
     except Exception:  # noqa: BLE001 - host details and credentials must not escape
         print('{"status":"refused","error":"login_photo_host_failed"}')
