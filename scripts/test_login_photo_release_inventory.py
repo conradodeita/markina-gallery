@@ -30,7 +30,11 @@ def runtime():
     }
 
 
-def test_inventory_binds_pair_schema_and_peers_without_exposing_env(monkeypatch, tmp_path):
+@pytest.mark.parametrize("schema, profile", [
+    (inventory.INITIAL_SCHEMA, inventory.PROFILE),
+    (inventory.TARGET_SCHEMA, inventory.API_WEB_PROFILE),
+])
+def test_inventory_binds_pair_schema_and_peers_without_exposing_env(monkeypatch, tmp_path, schema, profile):
     manifest = BundleTests().bundle(tmp_path)
     items = runtime()
     staged = {
@@ -40,18 +44,19 @@ def test_inventory_binds_pair_schema_and_peers_without_exposing_env(monkeypatch,
         for role, entry in manifest["images"].items()
     }
     monkeypatch.setattr(inventory, "containers", lambda: items)
-    monkeypatch.setattr(inventory, "schema_revision", lambda _: inventory.INITIAL_SCHEMA)
+    monkeypatch.setattr(inventory, "schema_revision", lambda _: schema)
     monkeypatch.setattr(inventory, "http_health", lambda: None)
     monkeypatch.setattr(inventory, "image", lambda ref: staged.get(ref, {}))
     monkeypatch.setattr(inventory, "lifecycle_configuration", lambda _: "fixture-lifecycle")
     monkeypatch.setattr(inventory, "prove_model", lambda *args: "model-" + args[1])
-    plan, _ = inventory.observe(manifest, REVISION, 42)
+    plan, _ = inventory.observe(manifest, REVISION, 42, schema=schema)
+    assert plan["schema"] == schema and plan["profile"] == profile
     assert set(plan["replace"]) == {"api", "web"}
     assert plan["peers_count"] == 2
     assert "fixture-must-not-be-exposed" not in repr(plan)
     baseline = plan["peers_digest"]
     items[plan["proxy"]]["State"]["StartedAt"] = "restarted"
-    assert inventory.observe(manifest, REVISION, 42)[0]["peers_digest"] != baseline
+    assert inventory.observe(manifest, REVISION, 42, schema=schema)[0]["peers_digest"] != baseline
 
 
 def test_refuses_name_without_project_identity_and_wrong_schema(monkeypatch, tmp_path):

@@ -9,6 +9,8 @@ from scripts import production_app_compose_bridge as bridge
 from scripts.global_postgresql_host_observation import lifecycle_configuration
 from scripts.login_photo_release_contract import ROLES
 from scripts.login_photo_release_inventory import (
+    API_WEB_PROFILE,
+    INITIAL_SCHEMA,
     NAMES,
     TARGET_SCHEMA,
     observe,
@@ -33,12 +35,13 @@ from scripts.web_only_release_contract import HEX, digest
 from scripts.web_only_release_host import containers, http_health, peers
 
 
-def publication_plan(manifest):
-    plan, selected = observe(manifest, manifest["revision"], manifest["build_run_id"])
+def publication_plan(manifest, *, schema=INITIAL_SCHEMA):
+    plan, selected = observe(manifest, manifest["revision"], manifest["build_run_id"], schema=schema)
     items = containers()
     require(same_peers(plan, items), "peers_changed")
-    plan["backup"] = backup_source(items)
-    database_input(selected["api"], selected["db"])
+    if schema == INITIAL_SCHEMA:
+        plan["backup"] = backup_source(items)
+        database_input(selected["api"], selected["db"])
     return plan, selected
 
 
@@ -77,10 +80,10 @@ def check_current_services(effects, plan, prepared, candidates):
     require(same_peers(plan, containers(), candidates.values()), "peers_changed")
 
 
-def publish(manifest, fingerprint, authorization, host, root):
+def publish(manifest, fingerprint, authorization, host, root, *, schema=INITIAL_SCHEMA):
     with host.lock():
         authorization.check()
-        plan, selected = publication_plan(manifest)
+        plan, selected = publication_plan(manifest, schema=schema)
         require(digest(plan) == fingerprint, "approval_inventory_changed")
         candidate = {"target_sha": manifest["revision"],
                      "tags": {role: manifest["images"][role]["tag"] for role in ROLES},
@@ -107,14 +110,16 @@ def publish(manifest, fingerprint, authorization, host, root):
         effects = WalletDockerEffects(host._assert_locked, journal, release_label=MARKER)
         for role in ROLES:
             effects._no_container(prepared[role]["retained"])
-        private = database_input(selected["api"], selected["db"])
-        backup = run_oneoff("backup", plan["backup"]["image"], private, selected["db"], journal, effects, host)
-        authorization.check()
-        after_backup, selected = publication_plan(manifest)
-        require(after_backup == plan, "inventory_changed_after_backup")
-        require(not image(candidate["images"]["api"])["Config"].get("Volumes"), "migration_image_volumes_invalid")
-        run_oneoff("migration", candidate["images"]["api"], private, selected["db"], journal, effects, host)
-        require(same_peers(plan, containers()), "peers_changed_after_migration")
+        backup = None
+        if schema == INITIAL_SCHEMA:
+            private = database_input(selected["api"], selected["db"])
+            backup = run_oneoff("backup", plan["backup"]["image"], private, selected["db"], journal, effects, host)
+            authorization.check()
+            after_backup, selected = publication_plan(manifest, schema=schema)
+            require(after_backup == plan, "inventory_changed_after_backup")
+            require(not image(candidate["images"]["api"])["Config"].get("Volumes"), "migration_image_volumes_invalid")
+            run_oneoff("migration", candidate["images"]["api"], private, selected["db"], journal, effects, host)
+            require(same_peers(plan, containers()), "peers_changed_after_migration")
         candidates = {}
         for role in ROLES:
             authorization.check()
@@ -143,12 +148,13 @@ def journal_id(rows, event):
     return found[0] if found else None
 
 
-def recovery_inventory(manifest, fingerprint, root):
+def recovery_inventory(manifest, fingerprint, root, *, schema=INITIAL_SCHEMA):
     journal = ReleaseJournal(root, fingerprint)
     rows = journal.read()
     plan = rows[0]["detail"]
     require(digest(plan) == fingerprint and plan["manifest_digest"] == digest(manifest)
             and rows[-1]["event"] != "recovered_verified", "recovery_manifest_invalid")
+    require((plan["profile"] == API_WEB_PROFILE) == (schema == TARGET_SCHEMA), "recovery_profile_invalid")
     items = containers()
     for kind in ("backup", "migration"):
         cid = journal_id(rows, kind + "_identified")
@@ -181,17 +187,18 @@ def recovery_inventory(manifest, fingerprint, root):
         actions[role] = recovery_actions(role, cid, candidate, states, NAMES[role], retained, abandoned)
         observed.update(states)
     require(same_peers(plan, items, candidates.values()), "recovery_peers_changed")
-    schema = schema_revision(items[plan["database"]])
-    proof = {"release": fingerprint, "schema": schema, "actions": actions, "observed": observed,
+    observed_schema = schema_revision(items[plan["database"]])
+    require(schema != TARGET_SCHEMA or observed_schema == schema, "recovery_schema_changed")
+    proof = {"release": fingerprint, "schema": observed_schema, "actions": actions, "observed": observed,
              "bindings": bridge.adoption_runtime_binding({identity: items[identity] for identity in observed}),
              "journal_digest": digest(rows), "peers_digest": plan["peers_digest"]}
     return proof, journal, plan, candidates
 
 
-def recover(manifest, fingerprint, approved, authorization, host, root):
+def recover(manifest, fingerprint, approved, authorization, host, root, *, schema=INITIAL_SCHEMA):
     with host.lock():
         authorization.check()
-        proof, journal, plan, candidates = recovery_inventory(manifest, fingerprint, root)
+        proof, journal, plan, candidates = recovery_inventory(manifest, fingerprint, root, schema=schema)
         require(digest(proof) == approved, "recovery_approval_changed")
         effects = WalletDockerEffects(host._assert_locked, journal, release_label=MARKER)
         journal.record("recovery_approved", approved)

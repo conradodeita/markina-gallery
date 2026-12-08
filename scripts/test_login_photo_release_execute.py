@@ -46,7 +46,7 @@ def fixture(monkeypatch, tmp_path):
     chosen = {role: {"Config": {"Labels": {release.RELEASE_LABEL: "old-marker"}}} for role in release.ROLES}
     chosen["db"] = {"Id": PEER}
     events = []
-    monkeypatch.setattr(release, "publication_plan", lambda _: (plan, chosen))
+    monkeypatch.setattr(release, "publication_plan", lambda _, **kwargs: (plan, chosen))
     monkeypatch.setattr(release, "ensure_root", lambda _: None)
     monkeypatch.setattr(release, "database_input", lambda *_: b"private")
     monkeypatch.setattr(release, "containers", dict)
@@ -111,6 +111,23 @@ def test_publish_requires_verified_backup_then_expansion_then_pair(monkeypatch, 
                       "http_verified", "published_verified"]
 
 
+def test_current_schema_publication_only_replaces_app_pair(monkeypatch, tmp_path):
+    manifest, plan, events, host, auth = fixture(monkeypatch, tmp_path)
+    plan.pop("backup")
+
+    def forbidden(*args):
+        pytest.fail("The API/web profile must not access backup or migration.")
+
+    monkeypatch.setattr(release, "run_oneoff", forbidden)
+    monkeypatch.setattr(release, "database_input", forbidden)
+    result = release.publish(manifest, digest(plan), auth, host, tmp_path, schema=release.TARGET_SCHEMA)
+    assert result["schema"] == release.TARGET_SCHEMA
+    assert result["candidates"] == CANDIDATES
+    assert result["backup"] is None
+    assert [event for event in events if event.startswith("replace_")] == ["replace_api", "replace_web"]
+    assert events[-2:] == ["http_verified", "published_verified"]
+
+
 def test_unapproved_inventory_or_unverified_backup_cannot_expand(monkeypatch, tmp_path):
     manifest, plan, events, host, auth = fixture(monkeypatch, tmp_path)
 
@@ -130,7 +147,7 @@ def test_unapproved_inventory_or_unverified_backup_cannot_expand(monkeypatch, tm
 @pytest.mark.parametrize("created", [False, True])
 def test_recovery_uses_known_originals_and_rejects_uncertain_create(monkeypatch, tmp_path, created):
     manifest = BundleTests().bundle(tmp_path)
-    plan = {"manifest_digest": digest(manifest), "replace": {}, "peers_digest": "pinned", "database": PEER}
+    plan = {"profile": "login-photo-0135-v1", "manifest_digest": digest(manifest), "replace": {}, "peers_digest": "pinned", "database": PEER}
     for role in release.ROLES:
         plan["replace"][role] = {"original": {"container_id": ORIGINALS[role], "image_id": IMAGES[role]},
                                  "candidate_image": IMAGES[role], "original_lifecycle": "stable"}
