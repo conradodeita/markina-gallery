@@ -30,7 +30,7 @@ type FolderAccess = {
   reopening_request: ReopeningRequest | null;
 };
 type CommercialState = "available" | "selected" | "awaiting_payment" | "payment_reported" | "purchased" | "selection_finalized";
-type PublicPhoto = { id: string; name: string; preview_url: string; folder_id: string; folder_name: string; folder_position: number; width: number | null; height: number | null; selected: boolean; favorited: boolean; commercial_state?: CommercialState; previewUrl: string };
+type PublicPhoto = { id: string; name: string; preview_url: string; folder_id: string; folder_name: string; folder_position: number; folder_created_at?: string; width: number | null; height: number | null; selected: boolean; favorited: boolean; commercial_state?: CommercialState; previewUrl: string };
 type Cart = {
   quantity: number;
   total_cents?: number | null;
@@ -293,12 +293,12 @@ function PublicGallery({ galleryId }: { galleryId: string }) {
   const photosFailed = photoLoad.galleryId === galleryId && photoLoad.status === "failed";
 
   const folders = [...photos.reduce((grouped, photo) => {
-    const folder = grouped.get(photo.folder_id) ?? { id: photo.folder_id, name: photo.folder_name, position: photo.folder_position, photos: [] as PublicPhoto[] };
+    const folder = grouped.get(photo.folder_id) ?? { id: photo.folder_id, name: photo.folder_name, position: photo.folder_position, createdAt: Date.parse(photo.folder_created_at ?? "") || 0, photos: [] as PublicPhoto[] };
     folder.photos.push(photo);
     grouped.set(photo.folder_id, folder);
     return grouped;
-  }, new Map<string, { id: string; name: string; position: number; photos: PublicPhoto[] }>()).values()]
-    .sort((left, right) => left.position - right.position)
+  }, new Map<string, { id: string; name: string; position: number; createdAt: number; photos: PublicPhoto[] }>()).values()]
+    .sort((left, right) => right.createdAt - left.createdAt || left.position - right.position || left.id.localeCompare(right.id))
     .map(({ id, name, photos: folderPhotos }) => ({ id, name, photos: folderPhotos })) as GalleryPresentationFolder<PublicPhoto>[];
   const candidateByPhoto = (facialResult?.candidates ?? []).reduce((unique, candidate) => {
     const current = unique.get(candidate.photo_id);

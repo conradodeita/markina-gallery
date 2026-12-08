@@ -13105,7 +13105,7 @@ def public_gallery_photos(
     visible_folders = list(
         db.scalars(
             authorized_canonical_folders(parent_gallery_id, session.subject_id)
-            .order_by(PhotoFolder.position, PhotoFolder.created_at, PhotoFolder.id)
+            .order_by(PhotoFolder.created_at.desc(), PhotoFolder.position, PhotoFolder.id)
         )
     )
     folder_counts = dict(db.execute(
@@ -13133,6 +13133,7 @@ def public_gallery_photos(
                 "folder_id": str(photo.folder_id),
                 "folder_name": folders[photo.folder_id].name,
                 "folder_position": folders[photo.folder_id].position,
+                "folder_created_at": folders[photo.folder_id].created_at.isoformat(),
                 "preview_url": (f"/public-galleries/{parent_gallery_id}/photos/{photo.id}/preview"),
                 "width": derivatives[photo.id].width if photo.id in derivatives else None,
                 "height": derivatives[photo.id].height if photo.id in derivatives else None,
