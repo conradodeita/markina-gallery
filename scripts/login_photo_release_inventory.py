@@ -14,6 +14,7 @@ from scripts.web_only_release_host import containers, http_health, peers
 
 INITIAL_SCHEMA = "20261204_0134"
 TARGET_SCHEMA = "20261207_0135"
+API_WEB_PROFILE = "api-web-0135-v1"
 NAMES = {"api": "markina-gallery-api-1", "web": "markina-gallery-web-1",
          "db": "markina-gallery-db-1", "proxy": "markina-gallery-nginx-1"}
 PROJECT = re.compile(r"markina-gallery(?:-app-[0-9a-f]{32})?")
@@ -55,11 +56,12 @@ def schema_revision(db):
     return revisions[0]
 
 
-def observe(manifest, revision, build_run):
+def observe(manifest, revision, build_run, *, schema=INITIAL_SCHEMA):
     validate_manifest(manifest, revision, build_run)
     items = containers()
     selected = select_runtime(items)
-    require(schema_revision(selected["db"]) == INITIAL_SCHEMA, "initial_schema_invalid")
+    require(schema in {INITIAL_SCHEMA, TARGET_SCHEMA} and schema_revision(selected["db"]) == schema,
+            "initial_schema_invalid")
     try:
         http_health()
     except (URLError, TimeoutError):
@@ -81,11 +83,11 @@ def observe(manifest, revision, build_run):
         }
     peer_bindings = peers(items, {selected[role]["Id"] for role in ROLES})
     return {
-        "profile": PROFILE,
+        "profile": API_WEB_PROFILE if schema == TARGET_SCHEMA else PROFILE,
         "revision": revision,
         "build_run_id": build_run,
         "manifest_digest": digest(manifest),
-        "schema": INITIAL_SCHEMA,
+        "schema": schema,
         "replace": replace,
         "proxy": selected["proxy"]["Id"],
         "database": selected["db"]["Id"],

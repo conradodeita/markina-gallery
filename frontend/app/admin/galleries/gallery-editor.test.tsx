@@ -1505,7 +1505,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     expect(await screen.findByText("Upload concluído · 1 de 1 fotos")).toBeTruthy();
   });
 
-  it("mostra reserva durante o envio e consumo confirmado por arquivo", async () => {
+  it("mostra a reserva por arquivo e atualiza o saldo ao confirmar o envio", async () => {
     let finishUpload: (() => void) | undefined;
     let transferFinished = false;
     vi.spyOn(sourceUpload, "jpegStorageKey").mockResolvedValue("folder-credit/file.jpg");
@@ -1545,8 +1545,10 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     expect(within(wallet).getByText("Reservados").parentElement?.textContent).toContain("1");
 
     await act(async () => { transferFinished = true; finishUpload?.(); });
-    expect(await screen.findByText("1 crédito consumido, confirmado pelo servidor.")).toBeTruthy();
     expect(await screen.findByText("Upload concluído · 1 de 1 fotos")).toBeTruthy();
+    expect(within(wallet).getByText("Disponíveis").parentElement?.textContent).toBe("Disponíveis2");
+    expect(within(wallet).getByText("Reservados").parentElement?.textContent).toBe("Reservados0");
+    expect(within(wallet).queryByRole("list", { name: "Estado de créditos por arquivo" })).toBeNull();
   });
 
   it("mantém timeout ambíguo pendente até consultar a confirmação do servidor", async () => {
@@ -1584,7 +1586,11 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
 
     operationStatus = "consumed";
     fireEvent.click(screen.getByRole("button", { name: "Verificar estado dos créditos" }));
-    expect(await screen.findByText("1 crédito consumido, confirmado pelo servidor.")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Verificar estado dos créditos" })).toBeNull();
+    });
+    expect(screen.getByText("Reservados").parentElement?.textContent).toBe("Reservados0");
+    expect(screen.queryByRole("list", { name: "Estado de créditos por arquivo" })).toBeNull();
   });
 
   it.each(["source", "registration", "close"])("conta envios confirmados e fecha o lote com falha em %s", async (failure) => {
@@ -1653,32 +1659,133 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     }
   });
 
-  it("não cria lote de notificação para upload de pasta pública na etapa Imagens", async () => {
-    vi.spyOn(sourceUpload, "jpegStorageKey").mockResolvedValue("public/file.jpg");
-    vi.spyOn(sourceUpload, "uploadJpeg").mockResolvedValue();
+  async function setupPublicFolder(existingFingerprints: string[] = []) {
+    const transfers = vi.spyOn(sourceUpload, "uploadJpeg").mockResolvedValue();
+    const registrations: Array<{ filename: string; storage_key: string; allow_duplicate_content: boolean }> = [];
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
       if (path.endsWith("/editor")) return response(editor);
       if (path.split("?")[0].endsWith("/folders")) return response({ folders: [{
-        id: "public-folder", name: "Pública", audience_scope: "all", status: "released", position: 0, photo_count: 0, preview_url: null,
+        id: "public-folder", name: "Pública", audience_scope: "all", status: "preparing", position: 0,
+        photo_count: existingFingerprints.length, preview_url: null,
       }] });
-      if (path.endsWith("/photos") && init?.method === "POST") return response({ id: "photo-public" }, 201);
-      if (path.endsWith("/photos")) return response({ photos: [] });
+      if (path.endsWith("/photos") && init?.method === "POST") {
+        const registration = JSON.parse(String(init.body));
+        registrations.push(registration);
+        return response({ id: `photo-${registration.filename}` }, 201);
+      }
+      if (path.endsWith("/photos")) return response({
+        photos: existingFingerprints.map((content_fingerprint, index) => ({
+          id: `stored-${index}`, name: `Existente ${index + 1}`, status: "ready", content_fingerprint,
+        })),
+      });
+      const wallet = { mode: "finite", available_credits: 10000 - registrations.length, reserved_credits: 0, pending_operations: 0 };
+      if (path.endsWith("/credit-operation")) return response({ wallet, operation: { status: "consumed" } });
+      if (path.endsWith("/credits/wallet")) return response({ wallet });
       return response({});
     });
     vi.stubGlobal("fetch", fetchMock);
     const { container } = render(<GalleryEditor sourceId="source-1" step="imagens" initialFolderId="public-folder" />);
     const input = await waitFor(() => {
-      const found = container.querySelector('input[name="jpeg"]') as HTMLInputElement | null;
+      const found = container.querySelector('input[name="jpeg"]');
       if (!found) throw new Error("Upload ainda não foi montado");
       return found;
     });
     const form = input.closest("form")!;
     vi.spyOn(form, "requestSubmit").mockImplementation(() => { fireEvent.submit(form); });
-    fireEvent.change(input, { target: { files: [new File(["jpeg"], "public.jpg", { type: "image/jpeg" })] } });
-    await screen.findByText("Upload concluído · 1 de 1 fotos");
-    expect(fetchMock.mock.calls.some(([path]) => String(path).includes("/upload-batches"))).toBe(false);
-    const registration = fetchMock.mock.calls.find(([path, init]) => String(path).endsWith("/photos") && init?.method === "POST");
-    expect(JSON.parse(String(registration?.[1]?.body))).not.toHaveProperty("upload_batch_id");
+    return {
+      transfers,
+      registrations,
+      fetchMock,
+      select(files: File[]) {
+        fireEvent.change(input, { target: { files } });
+      },
+    };
+  }
+
+  it("começa a enviar 1.019 fotos de pasta pública antes de conferir toda a seleção", async () => {
+    const { transfers, registrations, fetchMock, select } = await setupPublicFolder();
+    const files = Array.from({ length: 1019 }, (_, index) =>
+      new File([`jpeg-${index}`], `foto-${index}.jpg`, { type: "image/jpeg" }));
+    const firstRead = vi.spyOn(files[0], "arrayBuffer");
+    const secondRead = files[1].arrayBuffer.bind(files[1]);
+    const releaseSecondRead = Promise.withResolvers<void>();
+    const releaseFirstTransfer = Promise.withResolvers<void>();
+    vi.spyOn(files[1], "arrayBuffer").mockImplementation(async () => {
+      await releaseSecondRead.promise;
+      return secondRead();
+    });
+    const lastTransfer = Promise.withResolvers<void>();
+    transfers.mockImplementation(async (_path, file) => {
+      if (file === files.at(-1)) lastTransfer.resolve();
+    }).mockImplementationOnce(() => releaseFirstTransfer.promise);
+
+    select(files);
+    try {
+      await waitFor(() => expect(transfers).toHaveBeenCalledTimes(1));
+      expect(screen.getByText("Enviando foto 1 de 1019")).toBeTruthy();
+      expect(registrations).toEqual([{
+        filename: "foto-0.jpg",
+        storage_key: expect.stringMatching(/^source-1\/public-folder\/[a-f0-9]{64}-[a-f0-9-]{36}\.jpg$/),
+        allow_duplicate_content: false,
+      }]);
+      releaseFirstTransfer.resolve();
+      expect(await screen.findByText("Conferindo foto 2 de 1019")).toBeTruthy();
+      expect(transfers).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        releaseSecondRead.resolve();
+        await lastTransfer.promise;
+      });
+    } finally {
+      releaseFirstTransfer.resolve();
+      releaseSecondRead.resolve();
+    }
+    expect(await screen.findByText("Upload concluído · 1019 de 1019 fotos", {}, { timeout: 10000 })).toBeTruthy();
+    expect(firstRead).toHaveBeenCalledOnce();
+    expect(transfers).toHaveBeenCalledTimes(1019);
+    expect(registrations).toHaveLength(1019);
+    expect(fetchMock.mock.calls.some(([path]) => path.includes("/upload-batches"))).toBe(false);
+  }, 15000);
+
+  it.each([false, true])("só envia fotos repetidas após confirmação explícita (%s)", async (allowed) => {
+    const previous = new File(["conteudo existente"], "repetida-da-pasta.jpg", { type: "image/jpeg" });
+    const fresh = new File(["conteudo novo"], "nova.jpg", { type: "image/jpeg" });
+    const repeated = new File(["conteudo novo"], "repetida-da-selecao.jpg", { type: "image/jpeg" });
+    const { transfers, registrations, select } = await setupPublicFolder([await sourceUpload.jpegFingerprint(previous)]);
+    const confirm = vi.spyOn(window, "confirm").mockClear().mockImplementation((message) => {
+      expect(message).toContain("2 arquivos repetidos");
+      expect(message).toContain("2 crédito(s) adicional(is)");
+      expect(registrations.map((photo) => photo.filename)).toEqual(["nova.jpg"]);
+      expect(transfers).toHaveBeenCalledTimes(1);
+      return allowed;
+    });
+
+    select([previous, fresh, repeated]);
+    const count = allowed ? 3 : 1;
+    expect(await screen.findByText(`Upload concluído · ${count} de ${count} fotos`)).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(registrations.map((photo) => [photo.filename, photo.allow_duplicate_content])).toEqual(allowed
+      ? [["nova.jpg", false], ["repetida-da-pasta.jpg", true], ["repetida-da-selecao.jpg", true]]
+      : [["nova.jpg", false]]);
+    expect(transfers).toHaveBeenCalledTimes(count);
+    if (allowed) {
+      expect(registrations[0].storage_key).not.toBe(registrations[2].storage_key);
+      expect(sourceUpload.jpegFingerprintFromStorageKey(registrations[0].storage_key))
+        .toBe(sourceUpload.jpegFingerprintFromStorageKey(registrations[2].storage_key));
+    } else {
+      expect(screen.getByText(/2 repetida\(s\) ignorada\(s\)/)).toBeTruthy();
+    }
+  });
+
+  it("continua o envio da pasta pública depois de uma falha de leitura", async () => {
+    const unreadable = new File(["conteudo indisponível"], "falha.jpg", { type: "image/jpeg" });
+    vi.spyOn(unreadable, "arrayBuffer").mockRejectedValue(new Error("Falha ao ler falha.jpg"));
+    const { transfers, registrations, select } = await setupPublicFolder();
+    select([unreadable, new File(["conteudo disponível"], "depois.jpg", { type: "image/jpeg" })]);
+
+    expect(await screen.findByText("Envio encerrado com pendências · 1 de 2 fotos com envio confirmado")).toBeTruthy();
+    expect(screen.getByText("Falha ao ler falha.jpg")).toBeTruthy();
+    expect(registrations.map((photo) => photo.filename)).toEqual(["depois.jpg"]);
+    expect(transfers).toHaveBeenCalledTimes(1);
   });
 
 it("usa um painel único entre pasta pública e dez pastas privadas sem enfileirar pela seleção", async () => {

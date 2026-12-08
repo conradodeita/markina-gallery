@@ -335,8 +335,10 @@ from app.global_pix import (
 )
 from app.historical_media import historical_media_path
 from app.media import (
+    HIGHRES_SOURCE_MAX_PIXELS,
     derivatives_root,
     enqueue_derivatives,
+    is_photo_source_jpeg,
     safe_derivative_path,
     safe_source_path,
 )
@@ -8419,7 +8421,13 @@ async def import_photo_source(
         try:
             with Image.open(BytesIO(body)) as image:
                 if image.format != "JPEG":
-                    raise ValueError
+                    if (
+                        folder.purpose != "content"
+                        or not is_photo_source_jpeg(image)
+                        or image.width * image.height > HIGHRES_SOURCE_MAX_PIXELS
+                    ):
+                        raise ValueError
+                    image.load()
         except Exception as exc:
             raise HTTPException(status_code=422, detail="Imagem JPEG inválida.") from exc
         if folder.purpose == "cover_assets":
@@ -13114,7 +13122,7 @@ def public_gallery_photos(
     visible_folders = list(
         db.scalars(
             authorized_canonical_folders(parent_gallery_id, session.subject_id)
-            .order_by(PhotoFolder.position, PhotoFolder.created_at, PhotoFolder.id)
+            .order_by(PhotoFolder.created_at.desc(), PhotoFolder.position, PhotoFolder.id)
         )
     )
     folder_counts = dict(db.execute(
@@ -13142,6 +13150,7 @@ def public_gallery_photos(
                 "folder_id": str(photo.folder_id),
                 "folder_name": folders[photo.folder_id].name,
                 "folder_position": folders[photo.folder_id].position,
+                "folder_created_at": folders[photo.folder_id].created_at.isoformat(),
                 "preview_url": (f"/public-galleries/{parent_gallery_id}/photos/{photo.id}/preview"),
                 "width": derivatives[photo.id].width if photo.id in derivatives else None,
                 "height": derivatives[photo.id].height if photo.id in derivatives else None,
