@@ -1505,7 +1505,7 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     expect(await screen.findByText("Upload concluído · 1 de 1 fotos")).toBeTruthy();
   });
 
-  it("mostra reserva durante o envio e consumo confirmado por arquivo", async () => {
+  it("mostra a reserva por arquivo e atualiza o saldo ao confirmar o envio", async () => {
     let finishUpload: (() => void) | undefined;
     let transferFinished = false;
     vi.spyOn(sourceUpload, "jpegStorageKey").mockResolvedValue("folder-credit/file.jpg");
@@ -1545,8 +1545,10 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
     expect(within(wallet).getByText("Reservados").parentElement?.textContent).toContain("1");
 
     await act(async () => { transferFinished = true; finishUpload?.(); });
-    expect(await screen.findByText("1 crédito consumido, confirmado pelo servidor.")).toBeTruthy();
     expect(await screen.findByText("Upload concluído · 1 de 1 fotos")).toBeTruthy();
+    expect(within(wallet).getByText("Disponíveis").parentElement?.textContent).toBe("Disponíveis2");
+    expect(within(wallet).getByText("Reservados").parentElement?.textContent).toBe("Reservados0");
+    expect(within(wallet).queryByRole("list", { name: "Estado de créditos por arquivo" })).toBeNull();
   });
 
   it("mantém timeout ambíguo pendente até consultar a confirmação do servidor", async () => {
@@ -1584,7 +1586,11 @@ it("recupera exclusão falha ao reabrir e só retoma após confirmar o inventár
 
     operationStatus = "consumed";
     fireEvent.click(screen.getByRole("button", { name: "Verificar estado dos créditos" }));
-    expect(await screen.findByText("1 crédito consumido, confirmado pelo servidor.")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Verificar estado dos créditos" })).toBeNull();
+    });
+    expect(screen.getByText("Reservados").parentElement?.textContent).toBe("Reservados0");
+    expect(screen.queryByRole("list", { name: "Estado de créditos por arquivo" })).toBeNull();
   });
 
   it.each(["source", "registration", "close"])("conta envios confirmados e fecha o lote com falha em %s", async (failure) => {
