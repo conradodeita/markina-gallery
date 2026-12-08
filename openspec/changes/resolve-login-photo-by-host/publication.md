@@ -30,3 +30,11 @@ O stage será vinculado ao hash do manifesto; o inventário protegido será apre
 - Foto real preservada antes da troca: arquivo presente, SHA-256 `35557fb830997f3ea49c758646ca32f030991755ea45a1cc6ae5e1889a892307`.
 
 Recibos da CI e publicação serão acrescentados conforme concluídos.
+
+## Integração e próximo gate
+
+O proprietário informou CI verde e a consulta confirmou sucesso na execução [48144753173](https://github.com/conradodeita/markina-gallery/actions/runs/48144753173), head `8d83979e167f10532966d816b393bb0d29f64285`. A main ainda era `2a34215c`, o PR estava mergeable/CLEAN e foi integrado por merge no [PR #524](https://github.com/conradodeita/markina-gallery/pull/524), revisão `b24e76e02c85627437686b3ce0298053af61b34e`.
+
+A [CI push/main 48150234389](https://github.com/conradodeita/markina-gallery/actions/runs/48150234389) começou para essa revisão. O build [48150270514](https://github.com/conradodeita/markina-gallery/actions/runs/48150270514) foi solicitado antes do fechamento desse gate e recusou a CI pendente na etapa de verificação, sem construir imagens nem publicar artefato. Não houve stage, inventário protegido nem publicação desta revisão. Após CI push/main verde, iniciar uma nova execução (não reexecutar o run anterior, pois o contrato exige run_attempt=1) de `login-photo-0135-artifact.yml` na main, conferir revisão exata e seguir stage/inventory/publish com `profile=api-web`.
+
+O acompanhamento foi pausado seguindo o pedido anterior do proprietário para aguardar seu resultado quando restar somente CI. A task 2.2 permanece pendente porque ainda falta CI da main e build ARM64. Produção permanece sem alteração por este trabalho.
