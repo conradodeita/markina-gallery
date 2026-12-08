@@ -58,3 +58,22 @@ Foi solicitada a execução [inventory 48156515168](https://github.com/conradode
 O proprietário informou verde e a consulta confirmou sucesso no inventário 48156515168. Recibo `inventory_verified` de 08/12/2026 às 20:42:47 UTC: perfil `api-web-0135-v1`, schema `20261207_0135`, 84 contêineres preserváveis e fingerprint `82b418aaba8933b21ea7f97b81107a2848b3a7ed8899fd852f73c82a0e45921d`. Originais: API `69bd480a600f`/imagem `ba067d5bf1d8`, web `a26e7f212ae5`/imagem `278a98c30dfa`. Candidatos e manifesto correspondem ao build registrado acima. A main ainda era `b24e76e0`.
 
 Após apresentar escopo/inventário e reiterar a preservação dos 84 peers, foi solicitada a [publicação 48157032539](https://github.com/conradodeita/markina-gallery/actions/runs/48157032539) com profile=api-web, mesma revisão/build e release/approval iguais ao fingerprint do inventário. Aguardar a revisão humana do environment production e o recibo antes de marcar a task 2.3. Após sucesso, verificar HTTPS anônimo, hash da foto original, cache e convites inválidos, schema e identidade/reinícios/limites do worker de prévias; nenhum upload real para testar.
+
+## Publicação concluída e verificação final
+
+Em 08/12/2026 às 17:45 BRT (20:45 UTC), a publicação 48157032539 concluiu com `success` e recibo `published_verified`, revisão `b24e76e02c85627437686b3ce0298053af61b34e`, fingerprint `82b418aaba8933b21ea7f97b81107a2848b3a7ed8899fd852f73c82a0e45921d`, schema `20261207_0135`, 84 peers preservados e backup=null (perfil sem backup/migration).
+
+API ativa `9211a23d3369583a14516add722b3a9cd1ff4f52ecf524a5304c2727b69198fb` e web ativa `97c3377098a639e5ce47b12cc0135ed9b68a72b74cc2e2081fd5f98556aacb4a` usam as imagens/revisão do build aprovado, ambas saudáveis e sem reinícios. Os originais foram preservados, parados, como `pyp-login-photo-retained-api-82b418aaba89` e `pyp-login-photo-retained-web-82b418aaba89`, com os mesmos IDs/imagens do inventário. O proxy e o banco continuam nos IDs originais.
+
+Verificação independente somente leitura, após a publicação:
+
+- HTTPS `/` e `/api/health`: HTTP 200; saúde da API `ok`.
+- HTTPS anônimo `/api/branding`: HTTP 200, `login_photo_url=/branding/login-photo`, `Cache-Control: private, no-store`. Antes da publicação era null.
+- HTTPS anônimo `/api/branding/login-photo`: HTTP 200, image/jpeg, 522953 bytes, `Cache-Control: private, no-store`. SHA-256 `35557fb830997f3ea49c758646ca32f030991755ea45a1cc6ae5e1889a892307`, idêntico ao arquivo salvo e ao baseline anterior à troca; nenhum upload, substituição ou edição da foto real foi necessário.
+- Convite explicitamente inválido: metadados neutros com login_photo_url=null; imagem retorna 404. Logo sem contexto autorizado continua 404.
+- Worker de prévias original `9a2bcc92e6f5ef0bcd8548d7040f4df05c52668b1dc6b7f9437f7034e01a2405`, mesma imagem dedicada `sha256:0d32ad3b30eaeaa2a4e7dd4ab57fd538660d8462f856ed7c695125d39760bd2c`, running/healthy, zero reinícios, 500000000 NanoCPUs e 805306368 bytes. A CLI confirma RawTherapee 5.13. Não foi parado nem substituído por este deploy.
+- Indexador facial original `b2451302c598`, saudável com os mesmos 24 reinícios acumulados do baseline; sem intervenção neste trabalho. Schema consultado no banco permanece 0135.
+
+O contrato de substituição da foto foi revalidado com uploads sintéticos nos testes PostgreSQL (task 2.1); a publicação comprova o caminho HTTPS anônimo até o arquivo real preservado. Não foi executado novo upload real, lote de fotos, OTP ou acompanhamento do processamento do fotógrafo. Não se afirma aceitação visual nova em navegador anônimo: a tentativa de reutilizar o navegador encontrou sessão de ferramenta expirada, sem alterar a página ou dados; o frontend permanece com o layout e a media query já validados. A nova foto aparece ao reabrir/recarregar a entrada elegível; a tela que já está aberta não recebe atualização em tempo real. Smartphone permanece sem foto conforme o layout vigente.
+
+Implementação e publicação concluídas. Sincronização do delta e arquivamento continuam sujeitos à revisão humana, sem executá-los automaticamente neste fechamento. Nenhum ajuste de capacidade nem recuperação da exceção do lote anterior foi realizado.
