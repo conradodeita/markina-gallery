@@ -5,4 +5,11 @@
 
 ## Workflow follow-up
 
-- Publicação em produção depende da revisão, CI e autorização operacional deste hotfix. Preservar a foto gravada e o schema 0135.
+- Em 08/12/2026, o proprietário autorizou finalizar este hotfix e solicitou conferir a main e o servidor para evitar regressões. Preservar a foto gravada e o schema 0135. Ver `publication.md`.
+
+## 2. Integração e publicação
+
+- [x] 2.1 Reconciliar o PR #524 com a main atual, validar novamente os contratos de marca/host em PostgreSQL sintético e confirmar que os componentes protegidos continuam iguais à main. Merge local `3d3fb923`; 32 testes de marca/host e três casos JPEG/MPO passaram em PostgreSQL sintético. Ruff, OpenSpec strict e diff aprovados.
+- [ ] 2.2 Integrar o PR com CI aprovada, obter CI push/main e construir o par ARM64 da revisão integrada pelo workflow existente.
+- [ ] 2.3 Apresentar o inventário e o plano, importar os artefatos e executar o perfil protegido `api-web` no schema 0135 com o fingerprint do inventário.
+- [ ] 2.4 Verificar foto pública, privacidade/cache, saúde/schema e preservação do worker RawTherapee 5.13, seus limites e serviços fora da troca; registrar recibos e limitações.
