@@ -1,0 +1,136 @@
+name: Candidato ARM64 do ajuste de prévias 0135
+run-name: Preview adjustment 0135 build ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  bundle:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PRODUCT_SHA: 0a1eb1d2c6337405e6f332b2c5a0d0bed9843910
+      ROLE: preview-adjustment-worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Verificar as revisões e a CI da main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C product rev-parse HEAD)" = "$PRODUCT_SHA"
+          git merge-base --is-ancestor "$PRODUCT_SHA" "$GITHUB_SHA"
+          python3 scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+      - name: Construir o worker dedicado
+        run: |
+          set -Eeuo pipefail
+          docker buildx build --platform linux/arm64 --load \
+            --label "org.opencontainers.image.revision=$PRODUCT_SHA" \
+            --label "com.markina-gallery.build-target=$ROLE" \
+            --tag "pyp-preview-adjustment-stage:$PRODUCT_SHA" \
+            --file product/backend/Dockerfile.preview-adjustment product/backend
+      - name: Renderizar prévias sintéticas nos limites do worker
+        run: |
+          set -Eeuo pipefail
+          tag="pyp-preview-adjustment-stage:$PRODUCT_SHA"
+          sandbox=(--rm --network none --read-only --cpus 0.5 --memory 768m --memory-swap 768m
+            --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges:true
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m -e PYTHONPATH=/app)
+          docker run "${sandbox[@]}" --tmpfs /out:rw,noexec,nosuid,size=32m \
+            -v "$GITHUB_WORKSPACE/product/scripts/preview_adjustment_smoke.py:/tmp/smoke.py:ro" \
+            "$tag" python /tmp/smoke.py
+          docker run -i "${sandbox[@]}" "$tag" python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          from time import monotonic
+
+          from PIL import Image, ImageChops, ImageDraw
+          from app.media import save_presentation_jpeg
+          from app.preview_adjustment.engine import RawTherapeeEngine
+
+          for size in ((1980, 1320), (1320, 1980)):
+              source = Image.linear_gradient("L").resize(size).convert("RGB")
+              source = source.point([round(20 + level * 0.55) for level in range(256)] * 3)
+              ImageDraw.Draw(source).rectangle((70, 80, 260, 410), fill=(82, 63, 36))
+              fingerprint = hashlib.sha256(source.tobytes()).hexdigest()
+              started = monotonic()
+              rendered = RawTherapeeEngine().render(source, 50)
+              assert rendered.size == size and rendered.mode == "RGB"
+              assert ImageChops.difference(source, rendered).getbbox() is not None
+              assert hashlib.sha256(source.tobytes()).hexdigest() == fingerprint
+              path = Path("/tmp/prova.jpg")
+              save_presentation_jpeg(rendered, path)
+              with Image.open(path) as verified:
+                  verified.load()
+                  assert verified.format == "JPEG" and verified.size == size
+                  assert not verified.getexif()
+              print(f"Prévia {size[0]}x{size[1]}: {path.stat().st_size} bytes em {monotonic() - started:.2f}s")
+          PY
+      - name: Verificar o arquivo Docker e selar o manifesto
+        run: |
+          set -Eeuo pipefail
+          bundle="$RUNNER_TEMP/preview-adjustment-bundle"
+          mkdir "$bundle"
+          tag="pyp-preview-adjustment-stage:$PRODUCT_SHA"
+          docker image inspect "$tag" > "$RUNNER_TEMP/preview-adjustment-image.json"
+          docker save "$tag" | gzip -1 > "$bundle/$ROLE.tar.gz"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          from scripts.preview_adjustment_0135_contract import (
+              ARCHIVE_NAME, PROFILE, PRODUCT_SHA, ROLE, TAG, validate_artifact,
+          )
+          from scripts.web_only_release_contract import digest, validate_role_image
+
+          runner = Path(os.environ["RUNNER_TEMP"])
+          bundle = runner / "preview-adjustment-bundle"
+          image, = json.loads((runner / "preview-adjustment-image.json").read_text())
+          archive = bundle / ARCHIVE_NAME
+          with archive.open("rb") as stream:
+              checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+          manifest = {
+              "profile": PROFILE,
+              "product_sha": os.environ["PRODUCT_SHA"],
+              "support_sha": os.environ["GITHUB_SHA"],
+              "build_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "tag": TAG,
+              "image_id": image["Id"],
+              "archive_sha256": checksum,
+              "archive_size": archive.stat().st_size,
+          }
+          assert os.environ["PRODUCT_SHA"] == PRODUCT_SHA and os.environ["ROLE"] == ROLE
+          assert image["RepoTags"] == [TAG]
+          validate_role_image(image, manifest, ROLE)
+          validate_artifact(archive, manifest)
+          (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("Manifesto SHA-256", digest(manifest), file=summary)
+              print("Imagem", manifest["image_id"], file=summary)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-adjustment-0135-${{ env.PRODUCT_SHA }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/preview-adjustment-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
