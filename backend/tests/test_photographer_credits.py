@@ -38,6 +38,7 @@ from app.auth import (
     now,
 )
 from app.system_monitor.models import MonitorGrant, PlatformOwner
+from tests.photo_fixtures import camera_mpo
 from tests.test_tenant_client_isolation import client_db as _client_db
 
 client_db = _client_db
@@ -498,6 +499,62 @@ def test_upload_cancelled_while_receiving_body_releases_credit_reservation(
         PhotographerCreditEntry.tenant_id == tenant.id,
         PhotographerCreditEntry.entry_type == "upload_consumption",
     )) == 0
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [("miniatura", 202), ("segunda_foto", 422), ("truncado", 422)],
+)
+def test_upload_camera_jpeg_with_mpf_keeps_primary_and_charges_once(
+    client_db, monkeypatch, tmp_path, case, status,
+):
+    from app.media import generate_derivatives, safe_derivative_path
+
+    _, tenant, owner, _ = create_accounts(client_db)
+    credits.grant_credits(client_db, owner.id, tenant.id, 2, "camera-mpf", "synthetic")
+    photo = create_photo(client_db, tenant.id)
+    payload = camera_mpo(secondary_type=0x020002 if case == "segunda_foto" else 0x010002)
+    if case == "truncado":
+        # Mantém o cabeçalho JPEG e o índice MPF, mas corta os dados da foto principal.
+        scan_start = payload.index(b"\xff\xda")
+        payload = payload[:scan_start + 18]
+    fingerprint = sha256(payload).hexdigest()
+    photo.filename = "camera.JPG"
+    photo.storage_key = f"{photo.storage_key.rsplit('/', 1)[0]}/{fingerprint}.jpg"
+    client_db.commit()
+    main, _ = configure_upload_route(monkeypatch, tenant.id, tmp_path)
+    monkeypatch.setenv("MEDIA_DERIVATIVES_ROOT", str(tmp_path / "derivatives"))
+
+    source = main.safe_source_path(photo)
+    if status == 202:
+        for _ in range(2):
+            assert asyncio.run(main.import_photo_source(photo.id, upload_request(payload), client_db)) == {
+                "status": "queued",
+            }
+        assert source.read_bytes() == payload
+        derivatives = generate_derivatives(client_db, photo)
+        administrative_preview = next(item for item in derivatives if item.variant == "admin_preview")
+        with Image.open(safe_derivative_path(administrative_preview)) as preview:
+            assert preview.format == "JPEG"
+            assert preview.size == (1200, 800)
+    else:
+        with pytest.raises(HTTPException) as denied:
+            asyncio.run(main.import_photo_source(photo.id, upload_request(payload), client_db))
+        assert denied.value.status_code == status
+        assert denied.value.detail == "Imagem JPEG inválida."
+        assert not source.exists()
+
+    operation = client_db.scalar(select(PhotoCreditOperation).where(
+        PhotoCreditOperation.photo_asset_id_snapshot == photo.id,
+    ))
+    assert operation.payload_fingerprint == fingerprint
+    assert operation.status == ("consumed" if status == 202 else "released")
+    assert credits.wallet_snapshot(client_db, tenant.id)["available_credits"] == (1 if status == 202 else 2)
+    consumption = client_db.scalar(select(func.count()).select_from(PhotographerCreditEntry).where(
+        PhotographerCreditEntry.tenant_id == tenant.id,
+        PhotographerCreditEntry.entry_type == "upload_consumption",
+    ))
+    assert consumption == (1 if status == 202 else 0)
 
 
 def test_upload_body_must_match_content_addressed_photo_identity(

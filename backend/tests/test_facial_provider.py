@@ -20,6 +20,7 @@ from app.facial.reference import (
     observe_reference_image,
     reference_candidates,
 )
+from tests.photo_fixtures import camera_mpo
 
 
 class FakeImage:
@@ -167,6 +168,16 @@ def test_provider_bounds_high_resolution_detection_without_changing_contract(
     assert max(width, height) <= 1600
     assert width * height <= 2_000_000
     assert cv2.detector.input_size == (width, height)
+
+
+def test_highres_provider_reads_only_primary_frame_of_camera_jpeg(tmp_path: Path) -> None:
+    pytest.importorskip("numpy")  # Dependência do worker facial.
+    path = tmp_path / "camera.JPG"
+    path.write_bytes(camera_mpo())
+    provider = OpenCvSFaceProvider(*_model_files(tmp_path), cv2_module=FakeCv2(None))
+
+    assert provider.observe_highres_path(path) == []
+    assert (provider.last_metrics["width"], provider.last_metrics["height"]) == (1200, 800)
 
 
 def test_reference_detection_embeds_only_two_faces_before_multiple_face_rejection(

@@ -213,6 +213,7 @@ class OpenCvSFaceProvider:
             restore,
             tiles,
         )
+        from app.media import HIGHRES_SOURCE_MAX_PIXELS, is_photo_source_jpeg
 
         config = config or DetectionConfig.from_environment()
         started = perf_counter()
@@ -220,7 +221,10 @@ class OpenCvSFaceProvider:
         phase = "detection"
         try:
             with Image.open(image_path) as opened:
-                if opened.format != "JPEG" or opened.width * opened.height > 40_000_000:
+                if (
+                    not is_photo_source_jpeg(opened)
+                    or opened.width * opened.height > HIGHRES_SOURCE_MAX_PIXELS
+                ):
                     raise FacialProviderError("Resolução facial inválida.")
                 image = np.asarray(ImageOps.exif_transpose(opened).convert("RGB"))[:, :, ::-1].copy()
             height, width = image.shape[:2]

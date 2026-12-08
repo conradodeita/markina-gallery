@@ -330,8 +330,10 @@ from app.global_pix import (
 )
 from app.historical_media import historical_media_path
 from app.media import (
+    HIGHRES_SOURCE_MAX_PIXELS,
     derivatives_root,
     enqueue_derivatives,
+    is_photo_source_jpeg,
     safe_derivative_path,
     safe_source_path,
 )
@@ -8402,7 +8404,13 @@ async def import_photo_source(
         try:
             with Image.open(BytesIO(body)) as image:
                 if image.format != "JPEG":
-                    raise ValueError
+                    if (
+                        folder.purpose != "content"
+                        or not is_photo_source_jpeg(image)
+                        or image.width * image.height > HIGHRES_SOURCE_MAX_PIXELS
+                    ):
+                        raise ValueError
+                    image.load()
         except Exception as exc:
             raise HTTPException(status_code=422, detail="Imagem JPEG inválida.") from exc
         if folder.purpose == "cover_assets":

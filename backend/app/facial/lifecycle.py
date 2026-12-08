@@ -31,6 +31,7 @@ from app.facial.config import _boolean, _integer, facial_settings_from_environme
 from app.facial.jobs import FacialJobRepository
 from app.facial.policy import ensure_automatic_policy
 from app.facial.rollout import rollout_is_active
+from app.media import HIGHRES_SOURCE_MAX_PIXELS, is_photo_source_jpeg
 from app.tenancy import TenantContextError, require_single_tenant
 
 PIPELINE_VERSION = "highres-v1"
@@ -95,7 +96,7 @@ def admit_source(db, photo, payload: bytes, *, settings=None, reindex=False):
         raise SourceCapacityError("Esta foto já possui processamento. Envie como uma nova foto.")
     _require_source_capacity(db, len(payload))
     with Image.open(BytesIO(payload)) as opened:
-        if opened.format != "JPEG" or opened.width * opened.height > 40_000_000:
+        if not is_photo_source_jpeg(opened) or opened.width * opened.height > HIGHRES_SOURCE_MAX_PIXELS:
             raise ValueError("JPEG excede a resolução permitida.")
         visual = ImageOps.exif_transpose(opened)
         visual.load()

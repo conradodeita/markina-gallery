@@ -38,6 +38,7 @@ from app.facial.lifecycle import (
     media_can_proceed,
 )
 from app.media import generate_derivatives, safe_source_path
+from tests.photo_fixtures import camera_mpo
 from tests.tenant_fixtures import FIXTURE_TENANT_ID, fixture_unmetered_owner
 
 
@@ -96,20 +97,23 @@ class HighresProvider:
         raise AssertionError("Prévia nunca pode ser reescaneada")
 
 
-def prepare(scene):
+def prepare(scene, source=None):
     db, _, photo, settings, _ = scene
-    row = admit_source(db, photo, jpeg(), settings=settings)
+    payload = jpeg() if source is None else source
+    row = admit_source(db, photo, payload, settings=settings)
     path = safe_source_path(photo)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(jpeg())
+    path.write_bytes(payload)
     finalize_source(db, photo, settings=settings)
     db.commit()
     return row, path
 
 
-def test_lifecycle_analyzes_before_media_then_removes_and_never_rescans(scene, monkeypatch):
+@pytest.mark.parametrize("source_factory", [jpeg, lambda: camera_mpo((2400, 1600))], ids=["jpeg", "camera-mpo"])
+def test_lifecycle_analyzes_before_media_then_removes_and_never_rescans(scene, monkeypatch, source_factory):
     db, _, photo, settings, tmp = scene
-    _row, path = prepare(scene)
+    row, path = prepare(scene, source_factory())
+    assert (row.width, row.height) == (2400, 1600)
     assert not media_can_proceed(db, photo.id, tenant_id=FIXTURE_TENANT_ID)
     assert not cleanup_source(db, photo.id, tenant_id=FIXTURE_TENANT_ID)
     with pytest.raises(ValueError, match="Análise"):
