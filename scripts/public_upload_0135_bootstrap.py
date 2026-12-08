@@ -11,7 +11,7 @@ import types
 
 ROOT = "/opt/markina-gallery"
 ALLOWED = (
-    "owner_wallet_release_docker", "owner_wallet_release_journal", "owner_wallet_release_preflight",
+    "global_postgresql_publication_caller", "owner_wallet_release_docker", "owner_wallet_release_journal", "owner_wallet_release_preflight",
     "owner_wallet_release_stage", "web_only_release_contract", "web_only_release_approval",
     "web_only_release_host", "login_photo_release_contract", "login_photo_release_inventory",
     "login_photo_release_approval", "login_photo_release_host", "login_photo_release_oneoff",
