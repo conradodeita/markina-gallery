@@ -16,8 +16,12 @@ export class UploadJpegError extends Error {
 /** Identidade estável do mesmo intento e distinta para cada novo envio deliberado. */
 export async function jpegStorageKey(galleryId: string, folderId: string, file: File,
   uploadIntentId = crypto.randomUUID()) {
-  const hash = await jpegFingerprint(file);
-  return `${galleryId}/${folderId}/${hash}-${uploadIntentId}.jpg`;
+  return jpegStorageKeyFromFingerprint(galleryId, folderId, await jpegFingerprint(file), uploadIntentId);
+}
+
+export function jpegStorageKeyFromFingerprint(galleryId: string, folderId: string, fingerprint: string,
+  uploadIntentId = crypto.randomUUID()) {
+  return `${galleryId}/${folderId}/${fingerprint}-${uploadIntentId}.jpg`;
 }
 
 /** Lê fingerprints de chaves novas e legadas, inclusive as lógicas de lote. */
@@ -25,6 +29,15 @@ export function jpegFingerprintFromStorageKey(storageKey: string) {
   const basename = storageKey.split("/").at(-1) ?? "";
   const match = /^([a-f0-9]{64})(?:-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\.jpg$/i.exec(basename);
   return match?.[1]?.toLowerCase() ?? null;
+}
+
+export function confirmDuplicateJpegCount(duplicateCount: number) {
+  const duplicateLabel = duplicateCount === 1
+    ? "1 arquivo repetido"
+    : `${duplicateCount} arquivos repetidos`;
+  return window.confirm(
+    `Esta seleção contém ${duplicateLabel} (com os mesmos bytes de fotos da pasta ou de outro arquivo selecionado). Reenviar cria cópias e, em carteiras finitas, consome até ${duplicateCount} crédito(s) adicional(is).\n\nConfirmar envia as repetidas. Cancelar ignora somente essas fotos.`,
+  );
 }
 
 export async function confirmDuplicateJpegs<T>(
@@ -45,12 +58,7 @@ export async function confirmDuplicateJpegs<T>(
   }
 
   const duplicateCount = duplicateIndexes.size;
-  const duplicateLabel = duplicateCount === 1
-    ? "1 arquivo repetido"
-    : `${duplicateCount} arquivos repetidos`;
-  const confirmed = window.confirm(
-    `Esta seleção contém ${duplicateLabel} (com os mesmos bytes de fotos da pasta ou de outro arquivo selecionado). Reenviar cria cópias e, em carteiras finitas, consome até ${duplicateCount} crédito(s) adicional(is). A conta ilimitada do proprietário não tem débito.\n\nConfirmar envia as repetidas. Cancelar pula somente essas fotos e continua com os arquivos novos.`,
-  );
+  const confirmed = confirmDuplicateJpegCount(duplicateCount);
   return {
     items: confirmed ? items : items.filter((_item, index) => !duplicateIndexes.has(index)),
     duplicateCount,

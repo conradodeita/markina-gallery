@@ -1,5 +1,5 @@
 "use client";
-import { confirmDuplicateJpegs, isJpegFilename, jpegStorageKey, uploadJpeg } from "../../../../../upload-jpeg";
+import { confirmDuplicateJpegCount, confirmDuplicateJpegs, isJpegFilename, jpegFingerprint, jpegStorageKey, jpegStorageKeyFromFingerprint, uploadJpeg } from "../../../../../upload-jpeg";
 import { notifyPhotographerOnboardingGate } from "../../../../../photographer-onboarding-gate";
 
 import Image from "next/image";
@@ -695,100 +695,152 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
       input.value = "";
       return;
     }
-    const folderName = folders.find((folder) => folder.id === folderId)?.name ?? "Pasta";
+    const folder = folders.find((item) => item.id === folderId);
+    const folderName = folder?.name ?? "Pasta";
+    const restrictedFolder = folder?.audience_scope === "selected";
     function updateUpload(value: Omit<FolderUpload, "folderId" | "folderName">) {
       setUploads((current) => ({ ...current, [folderId]: { folderId, folderName, ...value } }));
     }
-    updateUpload({ phase: "uploading", current: 0, progress: 0, total: files.length });
-    let batchId: string | null = null;
-    let firstFailure: { error: unknown; file: File; index: number } | null = null;
-    let confirmedUploads = 0;
-    let closeFailure: unknown = null;
-    let uploadFiles = files;
+
+    const result: { confirmedUploads: number; firstFailure: { error: unknown; filename: string } | null } = {
+      confirmedUploads: 0, firstFailure: null,
+    };
+    async function sendPhoto(file: File, index: number, total: number, options: {
+      fingerprint?: string; allowDuplicate?: boolean; batchId?: string;
+    }) {
+      const status = {
+        phase: "uploading" as const, current: index + 1, progress: index, total, filename: file.name,
+      };
+      updateUpload(status);
+      let photoId: string | null = null;
+      try {
+        const storageKey = options.fingerprint
+          ? jpegStorageKeyFromFingerprint(sourceId, folderId, options.fingerprint)
+          : await jpegStorageKey(sourceId, folderId, file);
+        const photo = await jsonRequest(`/api/admin/photo-folders/${folderId}/photos`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ filename: file.name, storage_key: storageKey,
+            allow_duplicate_content: options.allowDuplicate ?? false,
+            ...(options.batchId ? { upload_batch_id: options.batchId } : {}) }),
+        });
+        const registeredPhotoId = typeof photo.id === "string" ? photo.id : "";
+        if (!registeredPhotoId) throw new Error("O servidor não confirmou o cadastro da foto.");
+        photoId = registeredPhotoId;
+        creditUpload.startPhoto(registeredPhotoId, file.name);
+        await uploadJpeg(`/api/admin/photo-assets/${registeredPhotoId}/source`, file,
+          () => updateUpload({ ...status, waiting: true }),
+          (loaded, fileSize) => updateUpload({ ...status, progress: index + loaded / Math.max(fileSize, 1) }));
+        result.confirmedUploads += 1;
+        await creditUpload.refreshPhoto(registeredPhotoId, file.name);
+      } catch (error) {
+        if (photoId) {
+          void creditUpload.refreshPhoto(photoId, file.name, isDefinitiveUploadRejection(error));
+        }
+        result.firstFailure ??= { error, filename: file.name };
+      }
+    }
+
+    updateUpload({ phase: "uploading", current: 0, progress: 0, total: files.length, checking: !restrictedFolder });
+    let uploadTotal = files.length;
     let skippedDuplicates = 0;
-    let duplicateIndexes = new Set<number>();
+    let closeFailure: unknown = null;
+    let lastBatchFilename: string | undefined;
     try {
       const folderPhotos = await jsonRequest(`/api/admin/photo-folders/${folderId}/photos`) as {
         photos: Array<{ content_fingerprint?: string | null }>;
       };
-      const review = await confirmDuplicateJpegs(files, (file) => file,
-        folderPhotos.photos.map((photo) => photo.content_fingerprint));
-      uploadFiles = review.items;
-      skippedDuplicates = review.skippedCount;
-      duplicateIndexes = new Set(review.confirmed ? review.duplicateIndexes : []);
-      if (!uploadFiles.length) {
-        updateUpload({ phase: "success", current: files.length, progress: files.length,
-          total: files.length });
-        setMessage(`${skippedDuplicates} foto(s) repetida(s) ignorada(s). Nenhuma foto nova para enviar.`);
-        formElement.reset();
-        return;
-      }
-      updateUpload({ phase: "uploading", current: 0, progress: 0, total: uploadFiles.length });
-      if (folders.find((folder) => folder.id === folderId)?.audience_scope === "selected") {
-        const batch = await jsonRequest(`/api/admin/photo-folders/${folderId}/upload-batches`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-        });
-        batchId = batch.id;
-      }
-      try {
-        for (const [index, file] of uploadFiles.entries()) {
-          updateUpload({ phase: "uploading", current: index + 1, progress: index, total: uploadFiles.length, filename: file.name });
-          let photoId: string | null = null;
+      const existingFingerprints = folderPhotos.photos.map((photo) => photo.content_fingerprint);
+
+      if (restrictedFolder) {
+        const review = await confirmDuplicateJpegs(files, (file) => file, existingFingerprints);
+        uploadTotal = review.items.length;
+        skippedDuplicates = review.skippedCount;
+        if (uploadTotal) {
+          updateUpload({ phase: "uploading", current: 0, progress: 0, total: uploadTotal });
+          const batch = await jsonRequest(`/api/admin/photo-folders/${folderId}/upload-batches`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          const batchId: string | undefined = batch.id;
+          const duplicateIndexes = new Set(review.confirmed ? review.duplicateIndexes : []);
+          lastBatchFilename = review.items.at(-1)?.name;
           try {
-            const storageKey = await jpegStorageKey(sourceId, folderId, file);
-            const photo = await jsonRequest(`/api/admin/photo-folders/${folderId}/photos`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ filename: file.name, storage_key: storageKey,
-                allow_duplicate_content: duplicateIndexes.has(index),
-                ...(batchId ? { upload_batch_id: batchId } : {}) }),
-            });
-            const registeredPhotoId = typeof photo.id === "string" ? photo.id : "";
-            if (!registeredPhotoId) throw new Error("O servidor não confirmou o cadastro da foto.");
-            photoId = registeredPhotoId;
-            creditUpload.startPhoto(registeredPhotoId, file.name);
-            await uploadJpeg(`/api/admin/photo-assets/${registeredPhotoId}/source`, file, () => updateUpload({ phase: "uploading", current: index + 1, progress: index, total: uploadFiles.length, filename: file.name, waiting: true }),
-              (loaded, total) => updateUpload({ phase: "uploading", current: index + 1, progress: index + loaded / Math.max(total, 1), total: uploadFiles.length, filename: file.name }));
-            confirmedUploads += 1;
-            await creditUpload.refreshPhoto(registeredPhotoId, file.name);
-          } catch (error) {
-            if (photoId) {
-              void creditUpload.refreshPhoto(photoId, file.name, isDefinitiveUploadRejection(error));
+            for (const [index, file] of review.items.entries()) {
+              await sendPhoto(file, index, uploadTotal, { batchId, allowDuplicate: duplicateIndexes.has(index) });
             }
-            firstFailure ??= { error, file, index };
+          } finally {
+            if (batchId) {
+              try {
+                await jsonRequest(`/api/admin/photo-folders/${folderId}/upload-batches/${batchId}/close`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: "{}",
+                });
+              } catch (error) {
+                closeFailure = error;
+              }
+            }
           }
         }
-      } finally {
-        if (batchId) {
+      } else {
+        const knownFingerprints = new Set(existingFingerprints);
+        const duplicates: Array<{ file: File; fingerprint: string }> = [];
+        let attempted = 0;
+        for (const [index, file] of files.entries()) {
+          updateUpload({ phase: "uploading", current: index + 1, progress: attempted,
+            total: uploadTotal, filename: file.name, checking: true });
+          let fingerprint: string;
           try {
-            await jsonRequest(`/api/admin/photo-folders/${folderId}/upload-batches/${batchId}/close`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: "{}",
-            });
+            fingerprint = await jpegFingerprint(file);
           } catch (error) {
-            closeFailure = error;
+            result.firstFailure ??= { error, filename: file.name };
+            attempted += 1;
+            continue;
           }
+          if (knownFingerprints.has(fingerprint)) {
+            duplicates.push({ file, fingerprint });
+            continue;
+          }
+          knownFingerprints.add(fingerprint);
+          await sendPhoto(file, attempted, uploadTotal, { fingerprint });
+          attempted += 1;
+        }
+        if (duplicates.length && confirmDuplicateJpegCount(duplicates.length)) {
+          for (const { file, fingerprint } of duplicates) {
+            await sendPhoto(file, attempted, uploadTotal, { fingerprint, allowDuplicate: true });
+            attempted += 1;
+          }
+        } else {
+          skippedDuplicates = duplicates.length;
+          uploadTotal -= skippedDuplicates;
         }
       }
     } catch (error) {
-      firstFailure ??= { error, file: files[0], index: 0 };
+      result.firstFailure ??= { error, filename: files[0].name };
     }
+
+    const { firstFailure, confirmedUploads } = result;
     if (closeFailure) {
       const error = closeFailure instanceof Error ? closeFailure.message : "Não foi possível encerrar o lote de upload.";
-      updateUpload({ phase: "error", current: confirmedUploads, total: uploadFiles.length, filename: firstFailure?.file.name ?? uploadFiles.at(-1)?.name });
-      setMessage(firstFailure ? `${firstFailure.error instanceof Error ? firstFailure.error.message : `Falha ao enviar ${firstFailure.file.name}.`} ${error}` : error);
+      updateUpload({ phase: "error", current: confirmedUploads, total: uploadTotal, filename: firstFailure?.filename ?? lastBatchFilename });
+      setMessage(firstFailure ? `${firstFailure.error instanceof Error ? firstFailure.error.message : `Falha ao enviar ${firstFailure.filename}.`} ${error}` : error);
       return;
     }
+    const skippedNote = skippedDuplicates ? `${skippedDuplicates} repetida(s) ignorada(s). ` : "";
     if (firstFailure) {
-      updateUpload({ phase: "error", current: confirmedUploads, total: uploadFiles.length, filename: firstFailure.file.name });
-      setMessage(firstFailure.error instanceof Error ? firstFailure.error.message : `Falha ao enviar ${firstFailure.file.name}.`);
+      updateUpload({ phase: "error", current: confirmedUploads, total: uploadTotal, filename: firstFailure.filename });
+      const error = firstFailure.error instanceof Error ? firstFailure.error.message : `Falha ao enviar ${firstFailure.filename}.`;
+      setMessage(skippedNote + error);
+    } else if (uploadTotal === 0) {
+      updateUpload({ phase: "success", current: 0, total: 0 });
+      setMessage(`${skippedDuplicates} foto(s) repetida(s) ignorada(s). Nenhuma foto nova para enviar.`);
+      formElement.reset();
+      return;
     } else {
-      updateUpload({ phase: "success", current: uploadFiles.length, total: uploadFiles.length });
-      const skippedNote = skippedDuplicates ? `${skippedDuplicates} repetida(s) ignorada(s). ` : "";
-      setMessage(`${skippedNote}${uploadFiles.length} foto(s) enviada(s). As prévias serão preparadas e disponibilizadas automaticamente.`);
+      updateUpload({ phase: "success", current: confirmedUploads, total: uploadTotal });
+      setMessage(`${skippedNote}${confirmedUploads} foto(s) enviada(s). As prévias serão preparadas e disponibilizadas automaticamente.`);
     }
     setRefresh((value) => value + 1);
     if (selectedFolderId.current === folderId) await inspectFolder(folderId);

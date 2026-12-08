@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from fastapi import HTTPException
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL.MpoImagePlugin import MpoImageFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,11 +25,30 @@ from app.auth import (
 )
 from app.product_brand import DEFAULT_WATERMARK_TEXT
 
+HIGHRES_SOURCE_MAX_PIXELS = 40_000_000
+
 VARIANTS = {
     "thumbnail": (480, False),
     "client_preview": (1600, True),
     "admin_preview": (2000, False),
 }
+
+
+def is_photo_source_jpeg(image: Image.Image) -> bool:
+    """Aceita JPEG simples e JPEG de câmera com somente miniaturas no índice MPF."""
+    if image.format == "JPEG":
+        return True
+    if not isinstance(image, MpoImageFile) or not image.mpinfo:
+        return False
+    types = [entry["Attribute"]["MPType"] for entry in image.mpinfo.get(0xB002, ())]
+    return (
+        len(types) > 1
+        and types[0] == "Baseline MP Primary Image"
+        and all(kind in {
+            "Large Thumbnail (VGA Equivalent)",
+            "Large Thumbnail (Full HD Equivalent)",
+        } for kind in types[1:])
+    )
 
 
 def source_root() -> Path:
