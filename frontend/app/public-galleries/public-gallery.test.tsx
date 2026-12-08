@@ -71,8 +71,8 @@ describe("Galeria pública da cliente", () => {
       if (path.endsWith("/comments")) return response({ comments: [] });
       if (path.endsWith("/reopening-requests")) return response({ request: null });
       if (path.endsWith("/photos")) return response({ photos: [
-        { id: "common", name: "Comum", folder_id: "folder-1", folder_name: "Fotos comuns", folder_position: 0, preview_url: "/common" },
-        { id: recipient, name: "Retrato", folder_id: `folder-${recipient}`, folder_name: `Fotos de ${recipient}`, folder_position: 1, preview_url: "/restricted" },
+        { id: "common", name: "Comum", folder_id: "folder-1", folder_name: "Fotos comuns", folder_position: 0, folder_created_at: "2026-11-01T10:00:00Z", preview_url: "/common" },
+        { id: recipient, name: "Retrato", folder_id: `folder-${recipient}`, folder_name: `Fotos de ${recipient}`, folder_position: 1, folder_created_at: "2026-12-01T10:00:00Z", preview_url: "/restricted" },
       ], cart: { quantity: 0, items: [] } });
       return response({ id: "public-1", name: "Galeria", favorites_enabled: false, comments_enabled: false, folder_display_mode: "individual", support_contact_email: "privacy@example.test" });
     });
@@ -82,6 +82,10 @@ describe("Galeria pública da cliente", () => {
     expect(screen.getByRole("heading", { name: "Privacidade das suas fotos" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Fale com o suporte" }).getAttribute("href")).toBe("mailto:privacy@example.test");
     const ana = screen.getByRole("button", { name: "Fotos de ana (1 fotos)" });
+    expect(ana.getAttribute("aria-pressed")).toBe("true");
+    expect(within(screen.getByRole("navigation", { name: "Pastas da galeria" })).getAllByRole("button")).toEqual([ana, common]);
+    expect(screen.getByRole("img", { name: "Prévia protegida de Retrato" })).toBeTruthy();
+    fireEvent.click(common);
     expect(common.getAttribute("aria-pressed")).toBe("true");
     const commonPreview = screen.getByRole("img", { name: "Prévia protegida de Comum" });
     expect(commonPreview.getAttribute("loading")).toBe("lazy");
