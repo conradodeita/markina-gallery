@@ -5,7 +5,7 @@ from io import BytesIO
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy import func, select
@@ -143,27 +143,99 @@ def test_assets_marca_namespace_own_legacy_e_cache_privado(client_db, configured
     assert "access_token=" in public["logo_url"]
 
 
+def anonymous_branding_request(host="sem-contexto.example.com", *, forwarded_host=None):
+    headers = [(b"host", host.encode())]
+    if forwarded_host:
+        headers.append((b"x-forwarded-host", forwarded_host.encode()))
+    return Request({"type": "http", "method": "GET", "path": "/branding", "headers": headers})
+
+
+def upload_login_photo(db, row, color):
+    content = BytesIO()
+    Image.new("RGB", (48, 32), color).save(content, format="PNG")
+    incoming = request(row["admin_request"].headers["cookie"].split("=", 1)[1])
+    incoming.scope["headers"].append((b"content-type", b"image/png"))
+    incoming._body = content.getvalue()
+    result = asyncio.run(main.upload_branding_asset("login-photo", incoming, db))
+    assert result["login_photo_url"] == "/branding/login-photo"
+    return content.getvalue()
+
+
 def test_foto_de_login_tem_escopo_de_marca_do_tenant(client_db, configured, links, tmp_path, monkeypatch):
     monkeypatch.setenv("BRANDING_ASSETS_ROOT", str(tmp_path))
     first, second = configured
-    content = BytesIO()
-    Image.new("RGB", (48, 32), (8, 35, 70)).save(content, format="PNG")
-    incoming = request(first["admin_request"].headers["cookie"].split("=", 1)[1])
-    incoming.scope["headers"].append((b"content-type", b"image/png"))
-    incoming._body = content.getvalue()
-    result = asyncio.run(main.upload_branding_asset("login-photo", incoming, client_db))
-    assert result["login_photo_url"] == "/branding/login-photo"
+    content = upload_login_photo(client_db, first, (8, 35, 70))
     assert main.admin_branding(second["admin_request"], client_db)["login_photo_url"] is None
-    assert main.public_branding(request(), Response(), None, client_db)["login_photo_url"] is None
+    anon = anonymous_branding_request()
+    assert main.public_branding(anon, Response(), None, client_db)["login_photo_url"] is None
     contextual = main.public_branding(request(), Response(), links[0][0], client_db)
     assert contextual["login_photo_url"].startswith("/branding/login-photo?access_token=")
     served = main.public_branding_asset("login-photo", request(), None, links[0][0], client_db)
-    assert served.path.read_bytes() == content.getvalue()
+    assert served.path.read_bytes() == content
     assert served.headers["cache-control"] == "private, no-store"
     for token in (None, "invalid", links[1][0]):
         with pytest.raises(HTTPException) as error:
-            main.public_branding_asset("login-photo", request(), None, token, client_db)
+            main.public_branding_asset("login-photo", anon, None, token, client_db)
         assert error.value.status_code == 404
+
+
+def test_entrada_direta_na_origem_publica_exibe_a_foto_mais_recente(client_db, configured, tmp_path, monkeypatch):
+    monkeypatch.setenv("BRANDING_ASSETS_ROOT", str(tmp_path))
+    monkeypatch.setenv("PUBLIC_APP_ORIGIN", "https://entrada.example.com")
+    first, second = configured
+    original = upload_login_photo(client_db, first, (8, 35, 70))
+    first["tenant"].canonical_host = None
+    second["tenant"].status = "suspended"
+    client_db.commit()
+
+    entry = anonymous_branding_request("entrada.example.com")
+    metadata = Response()
+    assert main.public_branding(entry, metadata, None, client_db) == technical_branding() | {
+        "login_photo_url": "/branding/login-photo",
+    }
+    assert metadata.headers["cache-control"] == "private, no-store"
+    assert main.public_branding_asset("login-photo", entry, None, None, client_db).path.read_bytes() == original
+
+    replacement = upload_login_photo(client_db, first, (70, 35, 8))
+    photo = main.public_branding_asset("login-photo", entry, None, None, client_db)
+    assert photo.path.read_bytes() == replacement != original
+    assert photo.headers["cache-control"] == "private, no-store"
+
+    second["tenant"].status = "active"
+    client_db.commit()
+    assert main.public_branding(entry, Response(), None, client_db) == technical_branding()
+    with pytest.raises(HTTPException) as error:
+        main.public_branding_asset("login-photo", entry, None, None, client_db)
+    assert error.value.status_code == 404
+
+
+def test_endereco_direto_expoe_somente_a_foto_ativa_sem_misturar_convites(client_db, configured, links, tmp_path, monkeypatch):
+    monkeypatch.setenv("BRANDING_ASSETS_ROOT", str(tmp_path))
+    first, second = configured
+    a = upload_login_photo(client_db, first, (11, 22, 33))
+    b = upload_login_photo(client_db, second, (33, 22, 11))
+    main.update_admin_branding(brand_input("A privada"), first["admin_request"], client_db)
+    a_entry = anonymous_branding_request(first["tenant"].canonical_host)
+    b_entry = anonymous_branding_request(second["tenant"].canonical_host)
+    assert main.public_branding(a_entry, Response(), None, client_db) == technical_branding() | {
+        "login_photo_url": "/branding/login-photo",
+    }
+    assert main.public_branding_asset("login-photo", a_entry, None, None, client_db).path.read_bytes() == a
+    assert main.public_branding_asset("login-photo", b_entry, None, None, client_db).path.read_bytes() == b
+    assert main.public_branding_asset("login-photo", a_entry, None, links[1][0], client_db).path.read_bytes() == b
+    assert main.public_branding(a_entry, Response(), "invalid", client_db) == technical_branding()
+    with pytest.raises(HTTPException) as error:
+        main.public_branding_asset("login-photo", a_entry, None, "invalid", client_db)
+    assert error.value.status_code == 404
+
+    forwarded = anonymous_branding_request(forwarded_host=first["tenant"].canonical_host)
+    assert main.public_branding(forwarded, Response(), None, client_db) == technical_branding()
+    first["tenant"].canonical_host_status = "reserved"
+    client_db.commit()
+    assert main.public_branding(a_entry, Response(), None, client_db) == technical_branding()
+    with pytest.raises(HTTPException) as error:
+        main.public_branding_asset("login-photo", a_entry, None, None, client_db)
+    assert error.value.status_code == 404
 
 
 def test_preset_mesmo_codigo_por_conta_e_operacoes_estrangeiras_neutras(client_db, configured):

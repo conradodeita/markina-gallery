@@ -179,7 +179,12 @@ from app.auth import (
     token_hash,
     validate_admin_password,
 )
-from app.branding_context import branding_settings, branding_tenant_id, technical_branding
+from app.branding_context import (
+    branding_settings,
+    branding_tenant_id,
+    login_photo_settings_for_host,
+    technical_branding,
+)
 from app.canonical_selection import (
     CanonicalSelectionUnavailable,
     select_canonical_photo,
@@ -537,6 +542,7 @@ async def prevent_capacity_snapshot_caching(request: Request, call_next):
 def validate_sensitive_runtime_configuration() -> None:
     validate_gallery_capability_runtime_configuration()
 
+LOGIN_PHOTO_URL = "/branding/login-photo"
 BRANDING_ASSETS = {
     "logo": {
         "formats": {
@@ -2872,7 +2878,7 @@ def _branding_payload(
         "login_intro": settings.login_intro,
         "login_helper": settings.login_helper,
         "logo_url": "/branding/logo" if settings.logo_key else None,
-        "login_photo_url": "/branding/login-photo" if settings.login_photo_key else None,
+        "login_photo_url": LOGIN_PHOTO_URL if settings.login_photo_key else None,
         "app_icon_url": "/branding/app-icon" if settings.app_icon_key else None,
         "favicon_url": "/branding/favicon" if settings.favicon_key else None,
     }
@@ -2904,7 +2910,11 @@ def public_branding(request: Request, response: Response,
     response.headers["Cache-Control"] = "private, no-store"
     tenant_id = branding_tenant_id(db, request, access_token)
     if tenant_id is None:
-        return technical_branding()
+        settings = login_photo_settings_for_host(db, request, access_token)
+        payload = technical_branding()
+        if settings and settings.login_photo_key:
+            payload["login_photo_url"] = LOGIN_PHOTO_URL
+        return payload
     settings = branding_settings(db, tenant_id=tenant_id)
     return _branding_payload(settings, access_token=access_token) if settings else technical_branding()
 
@@ -3015,8 +3025,12 @@ def public_branding_asset(
         raise HTTPException(status_code=404, detail="Ativo de marca não encontrado.")
     tenant_id = branding_tenant_id(db, request, access_token)
     if tenant_id is None:
-        raise HTTPException(status_code=404, detail="Ativo de marca indisponível.")
-    settings = branding_settings(db, tenant_id=tenant_id)
+        settings = login_photo_settings_for_host(db, request, access_token) if asset == "login-photo" else None
+        if settings is None:
+            raise HTTPException(status_code=404, detail="Ativo de marca indisponível.")
+        tenant_id = settings.tenant_id
+    else:
+        settings = branding_settings(db, tenant_id=tenant_id)
     key = (
         None
         if not settings
@@ -3030,7 +3044,10 @@ def public_branding_asset(
     if not key:
         raise HTTPException(status_code=404, detail="Ativo de marca não configurado.")
     try:
-        if key.startswith("tenants/") and not key.startswith(f"tenants/{tenant_id}/"):
+        prefix = f"tenants/{tenant_id}/"
+        if asset == "login-photo":
+            prefix += "branding/login-photo-"
+        if (asset == "login-photo" or key.startswith("tenants/")) and not key.startswith(prefix):
             raise ValueError("Ativo indisponível.")
         require_active_owner(db, tenant_id)
         path = branding_asset_path(key, tenant_id=tenant_id)

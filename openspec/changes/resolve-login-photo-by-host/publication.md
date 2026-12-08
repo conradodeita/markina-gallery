@@ -1,0 +1,32 @@
+# Publicação da foto de login por tenant
+
+## Autorização e escopo
+
+Em 08/12/2026, após a informação de que o PR #524 permanecia aberto e sem publicação, o proprietário solicitou prosseguir e finalizar o trabalho. Reforçou a verificação da main e do estado real do servidor para preservar as correções existentes. O escopo é integrar e publicar a correção de resolução da foto, reutilizando o perfil protegido `api-web` de `release-api-web-on-current-0135`.
+
+## Verificação da main
+
+Remoto consultado em 08/12/2026: `2a34215c61dcb8c91e9c6d9613cfceefe56dbec8`. A branch dedicada `codex/fix-login-photo-host-scope`, no checkout dedicado já existente, recebeu essa main por merge sem conflitos. O diff funcional relativo à main permanece limitado a `branding_context.py`, aos endpoints de marca em `main.py` e aos testes de marca. Frontend, Docker, upload de mídia, facial e ajuste de prévias permanecem iguais à main.
+
+## Verificação do servidor
+
+Inventário SSH somente leitura: host `clearbudget-vnic`, aplicação em `https://markina.pickyourpic.com.br`, proxy existente em `127.0.0.1:8080`. API e web saudáveis na revisão `0a1eb1d2c6337405e6f332b2c5a0d0bed9843910`, schema `20261207_0135`.
+
+Worker de prévias: contêiner `9a2bcc92e6f5`, imagem `sha256:0d32ad3b30eaeaa2a4e7dd4ab57fd538660d8462f856ed7c695125d39760bd2c`, saudável, zero reinícios, 500000000 NanoCPUs e 805306368 bytes. A saída da CLI confirma RawTherapee 5.13; a opção `-v` imprime ajuda e retorna 255, portanto esse exit code isolado não indica falha do worker.
+
+O indexador facial estava saudável com 24 reinícios acumulados antes desta publicação; isso constitui baseline preexistente, sem intervenção neste escopo. API e web estavam sem reinícios. O endpoint anônimo de marca retornava `login_photo_url: null` e o ativo sem contexto retornava 404, confirmando a falha vigente.
+
+## Plano de impacto
+
+Usar os workflows existentes `login-photo-0135-artifact.yml` e `login-photo-0135-publication.yml`, com `profile=api-web`. Somente API e web entram na substituição; há possibilidade de breve indisponibilidade HTTP durante a troca e o reload do proxy existente. Os contêineres anteriores ficam retidos para recuperação. O perfil exige schema 0135 antes/depois e não executa backup nem migration. Não alterar configurações, portas, volumes, dados comerciais, arquivos de marca, workers, infraestrutura vizinha nem a exceção pendente do lote anterior.
+
+O stage será vinculado ao hash do manifesto; o inventário protegido será apresentado antes do publish e seu fingerprint será usado como aprovação. Após a publicação, conferir o recibo `published_verified`, a imagem já salva no login anônimo, cache privado sem armazenamento, convites inválidos, schema e a identidade/configuração dos serviços fora da troca. A substituição de imagem será coberta com arquivos sintéticos no teste; a foto real do proprietário não será sobrescrita para validação.
+
+## Evidências
+
+- Revisão reconciliada com a main por `3d3fb923`: `tests/test_tenant_configuration.py` e `tests/test_tenant_hosts.py`, 32 passed em 170,14 s, PostgreSQL local sintético exclusivo. Inclui upload/substituição, isolamento entre tenants, origem ambígua, convite inválido, host reservado e ausência de cache.
+- Regressão `tests/test_photographer_credits.py -k upload_camera_jpeg_with_mpf`: três passed, 52 deselected, em 37,85 s. Protege foto principal MPO, recusa de conteúdo inválido e débito único/replay. Nenhum lote real foi iniciado ou recuperado.
+- Ruff direcionado, OpenSpec strict e `git diff --check` aprovados. Frontend, Docker, workflows e scripts do publicador permanecem iguais à main. Os testes Linux do publicador são ignorados no Windows por dependerem de `fcntl`; sua execução permanece coberta pelos gates Linux da CI.
+- Foto real preservada antes da troca: arquivo presente, SHA-256 `35557fb830997f3ea49c758646ca32f030991755ea45a1cc6ae5e1889a892307`.
+
+Recibos da CI e publicação serão acrescentados conforme concluídos.
