@@ -20,6 +20,17 @@ def check_product(revision, support):
     git("diff", "--quiet", PRODUCT, revision, "--", "backend", "frontend", "docker")
 
 
+def verify_product_ci(ci, revision, token):
+    """Verify standard push/main CI for the sealed product ancestor."""
+    runs = ci.paginate(
+        "actions/workflows/ci.yml/runs", "workflow_runs", token,
+        {"event": "push", "branch": "main", "head_sha": revision},
+    )
+    run = ci.select_run(runs, revision)
+    jobs = ci.paginate(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", token)
+    ci.verify_jobs(jobs)
+
+
 class PublicUploadApproval(LoginPhotoApproval):
     def validate(self):
         request = self.selection
@@ -27,7 +38,7 @@ class PublicUploadApproval(LoginPhotoApproval):
         support = request["support_sha"]
         revision, build = request["manifest"]["revision"], request["manifest"]["build_run_id"]
         transport.retry_api_read(lambda: self._ci.verify_remote(support, request["token"]))
-        transport.retry_api_read(lambda: self._ci.verify_remote(revision, request["token"]))
+        transport.retry_api_read(lambda: verify_product_ci(self._ci, revision, request["token"]))
         check_product(revision, support)
         operation, release, approval = (request[p] for p in ("operation", "release", "approval"))
         run = self.get(f"/actions/runs/{request['run_id']}")
