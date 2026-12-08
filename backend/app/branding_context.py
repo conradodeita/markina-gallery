@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.acervo_context import client_tenant_id, owned_record, require_active_owner
 from app.auth import BrandingSettings, DerivedGallery, ParentGallery, Role, Tenant, current_session
 from app.gallery_access import resolve_gallery_capability
+from app.tenant_hosts import tenant_for_host
 
 
 def branding_tenant_id(db: Session, request: Request, access_token: str | None) -> UUID | None:
@@ -52,6 +53,23 @@ def branding_settings(db: Session, *, tenant_id: UUID, create: bool = False) -> 
         db.add(settings)
         db.flush()
     return settings
+
+
+def login_photo_settings_for_host(
+    db: Session, request: Request, access_token: str | None,
+) -> BrandingSettings | None:
+    """Resolve only the public login art when no session or invitation selected a brand."""
+    if access_token is not None:
+        return None
+    tenant = tenant_for_host(db, request.headers.get("host"))
+    if tenant is None:
+        return None
+    try:
+        return branding_settings(db, tenant_id=tenant.id)
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        return None
 
 
 def technical_branding() -> dict:
