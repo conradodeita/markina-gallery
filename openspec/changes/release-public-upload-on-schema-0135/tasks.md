@@ -9,3 +9,5 @@
 O gerador local produziu duas vezes o mesmo manifesto e apenas os três módulos previstos. Passaram o teste focado do pacote, Ruff e os dois ensaios pré-existentes de MPO sobre as fontes reconstruídas. A validação em imagem ARM64 e a autorização do corte seguem como parte da etapa 1.2.
 
 O executor, com revisão protegida, inventário, journal e recuperação, foi preparado. Dez testes em contêiner ARM64 com emulação passaram para ordem, recusa do corte, recuperação após admissão MPO e integridade do candidato. O pacote foi verificado separadamente. A etapa 1.2 aguarda o CI e a verificação do candidato e inventário reais no host.
+
+A execução de stage 47983911740 foi recusada no bootstrap antes da leitura do pacote. A prova somente leitura no host identificou a ausência de global_postgresql_publication_caller na allowlist. A importação completa passou no Python 3.10 do Oracle com a entrada adicionada, sem iniciar o executor.
