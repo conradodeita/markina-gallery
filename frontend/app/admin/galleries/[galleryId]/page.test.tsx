@@ -123,8 +123,10 @@ describe("carteira durante upload em galeria privada", () => {
     };
     uploadGate.release?.();
 
-    expect(await screen.findByText("1 crédito consumido, confirmado pelo servidor.")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("Disponíveis").parentElement?.textContent).toContain("3"));
+    expect(await screen.findByText("Upload concluído; processamento em segundo plano iniciado.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Disponíveis").parentElement?.textContent).toBe("Disponíveis3"));
+    expect(screen.getByText("Reservados").parentElement?.textContent).toBe("Reservados0");
+    expect(screen.queryByRole("list", { name: "Estado de créditos por arquivo" })).toBeNull();
   });
 });
 

@@ -59,14 +59,24 @@ describe("estado de créditos por foto", () => {
     expect(screen.getByRole("button", { name: "Verificar estado dos créditos" })).toBeTruthy();
   });
 
-  it("preserva saldo finito e operações por arquivo", () => {
+  it("mostra o saldo finito e detalha somente operações que precisam de atenção", () => {
     render(<CreditUploadFeedback visible walletState="ready"
       wallet={{ mode: "finite", available_credits: 7, reserved_credits: 1, pending_operations: 1 }}
-      items={[{ photoId: "reserved", filename: "reserved.jpg", status: "reserved" }]}
+      items={[
+        ...Array.from({ length: 100 }, (_, index) => ({
+          photoId: `confirmed-${index}`, filename: `confirmed-${index}.jpg`, status: "consumed" as const,
+        })),
+        { photoId: "reserved", filename: "reserved.jpg", status: "reserved" },
+        { photoId: "released", filename: "released.jpg", status: "released" },
+      ]}
       onVerifyPending={() => {}} />);
     expect(screen.getByText("7")).toBeTruthy();
     expect(screen.getByText("reserved.jpg")).toBeTruthy();
     expect(screen.getByText("1 crédito reservado enquanto o arquivo é recebido.")).toBeTruthy();
+    expect(screen.getByText("released.jpg")).toBeTruthy();
+    expect(screen.getByText("Reserva liberada; o crédito voltou ao saldo disponível.")).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText(/crédito consumido, confirmado/)).toBeNull();
   });
 
   it("ignora a resposta da consulta anterior quando uma nova tentativa já começou", async () => {
