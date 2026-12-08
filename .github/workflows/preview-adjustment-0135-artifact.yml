@@ -1,0 +1,91 @@
+name: Candidato ARM64 do ajuste de prévias 0135
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/preview-adjustment-0135-artifact.yml
+
+permissions: {}
+
+jobs:
+  bundle:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' &&
+      (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      PRODUCT_SHA: 3e80c336130817ea66b6d39236636ecde12c184b
+      ROLE: preview-adjustment-worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3e80c336130817ea66b6d39236636ecde12c184b
+          persist-credentials: false
+      - name: Construir e validar o worker dedicado
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          tag="pyp-preview-adjustment-stage:$PRODUCT_SHA"
+          docker buildx build --platform linux/arm64 --load \
+            --label "org.opencontainers.image.revision=$PRODUCT_SHA" \
+            --label "com.markina-gallery.build-target=$ROLE" \
+            --tag "$tag" --file backend/Dockerfile.preview-adjustment backend
+          docker run --rm --network none --read-only --cpus 0.5 --memory 768m --pids-limit 64 \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m --tmpfs /out:rw,noexec,nosuid,size=32m \
+            -e PYTHONPATH=/app -v "$GITHUB_WORKSPACE/scripts/preview_adjustment_smoke.py:/tmp/preview_adjustment_smoke.py:ro" \
+            "$tag" python /tmp/preview_adjustment_smoke.py
+      - name: Vincular o artefato à imagem e à revisão
+        run: |
+          set -Eeuo pipefail
+          bundle="$RUNNER_TEMP/preview-adjustment-bundle"
+          mkdir "$bundle"
+          tag="pyp-preview-adjustment-stage:$PRODUCT_SHA"
+          docker image inspect "$tag" > "$RUNNER_TEMP/preview-adjustment-image.json"
+          docker save "$tag" | gzip -1 > "$bundle/$ROLE.tar.gz"
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          from scripts.web_only_release_contract import MAX_ARCHIVE, digest, validate_role_archive, validate_role_image
+
+          runner = Path(os.environ["RUNNER_TEMP"])
+          bundle = runner / "preview-adjustment-bundle"
+          role = os.environ["ROLE"]
+          revision = os.environ["PRODUCT_SHA"]
+          image, = json.loads((runner / "preview-adjustment-image.json").read_text())
+          archive = bundle / f"{role}.tar.gz"
+          size = archive.stat().st_size
+          assert 0 < size <= MAX_ARCHIVE
+          with archive.open("rb") as stream:
+              checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+          manifest = {
+              "profile": "preview-adjustment-0135-v1",
+              "product_sha": revision,
+              "support_sha": os.environ["GITHUB_SHA"],
+              "build_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "tag": f"pyp-preview-adjustment-stage:{revision}",
+              "image_id": image["Id"],
+              "archive_sha256": checksum,
+              "archive_size": size,
+          }
+          assert image["RepoTags"] == [manifest["tag"]]
+          validate_role_image(image, manifest, role)
+          validate_role_archive(archive, manifest, role)
+          (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("Manifesto SHA-256", digest(manifest), file=summary)
+              print("Imagem", manifest["image_id"], file=summary)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-adjustment-0135-${{ env.PRODUCT_SHA }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/preview-adjustment-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
