@@ -21,9 +21,9 @@
 
 ## 5. Reconciliação da CI da integração
 
-- [ ] 5.1 Corrigir os seis cenários de CI que misturam o ORM atual de Tenant com schemas históricos: manter os ensaios de migration em suas revisões explícitas usando inserção histórica quando aplicável, atualizar apenas fixtures de runtime e demonstrações locais para o schema corrente, reforçar o contrato de colunas de Tenant, reproduzir e validar todos os casos afetados em PostgreSQL sintético, registrar evidências, enviar correção restrita ao PR #541 e confirmar a nova CI do SHA. Não alterar motor, workers ou migrations históricas.
+- [x] 5.1 Corrigir os seis cenários de CI que misturam o ORM atual de Tenant com schemas históricos: manter os ensaios de migration em suas revisões explícitas usando inserção histórica quando aplicável, atualizar apenas fixtures de runtime e demonstrações locais para o schema corrente, reforçar o contrato de colunas de Tenant, reproduzir e validar todos os casos afetados em PostgreSQL sintético, registrar evidências, enviar correção restrita ao PR #541 e confirmar a nova CI do SHA. Não alterar motor, workers ou migrations históricas.
 
-Validação local da correção concluída: 20 testes PostgreSQL e cinco testes de guardas dos runners aprovados; evidências em `validation.md`. A confirmação da nova CI permanece pendente, sem polling contínuo.
+Validação local da correção concluída: 20 testes PostgreSQL e cinco testes de guardas dos runners aprovados. CI `48381225372` aprovada para `ee9f2760aedefcd2abda993ae838b009230856aa`, incluindo os quatro shards de backend e os demais gates aplicáveis; evidências em `validation.md`. Implementação e reconciliação: 8/8 tarefas concluídas. Merge e publicação permanecem separados da aprovação local/CI.
 
 ## Workflow follow-up
 
