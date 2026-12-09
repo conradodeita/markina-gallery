@@ -18,15 +18,25 @@ def original(role):
                        "Cmd": ["python", "-m", "synthetic"], "Env": ["SYNTHETIC_TEST=only"],
                        "User": "", "WorkingDir": "/app"},
             "HostConfig": {"RestartPolicy": {"Name": "unless-stopped", "MaximumRetryCount": 0},
-                           "Memory": 536870912, "NanoCpus": 750000000, "PortBindings": {}},
+                           "Memory": 536870912, "NanoCpus": 750000000, "PortBindings": {}, "OomKillDisable": None},
             "Mounts": [{"Type": "volume", "Name": "synthetic-references", "Destination": "/refs", "RW": True}],
             "NetworkSettings": {"Networks": {"synthetic": {"NetworkID": "a" * 64,
                                    "Aliases": [role, cid[:12]], "IPAMConfig": None}}},
-            "State": {"Running": True, "ExitCode": 0, "Health": {"Status": "healthy"}, "StartedAt": "start"},
+            "State": {"Status": "running", "Running": True, "ExitCode": 0,
+                      "Health": {"Status": "healthy"}, "StartedAt": "start"},
             "RestartCount": 0}
 
 
 class ContractTests(unittest.TestCase):
+    def test_configuration_equates_only_the_observed_oom_default(self):
+        old = original("face-search-worker")
+        new = copy.deepcopy(old)
+        new["HostConfig"]["OomKillDisable"] = False
+        self.assertEqual(runtime.configuration(old), runtime.configuration(new))
+        self.assertNotEqual(runtime.configuration(old, legacy=True), runtime.configuration(new, legacy=True))
+        new["HostConfig"]["OomKillDisable"] = True
+        self.assertNotEqual(runtime.configuration(old), runtime.configuration(new))
+
     def test_build_reference_is_local_and_pinned_and_rejects_occupied_tag(self):
         role = "api"
         base = contract.ORIGINALS[role][1]
@@ -184,12 +194,12 @@ class CutoverTests(unittest.TestCase):
                                for role, (cid, image) in contract.ORIGINALS.items()},
                      "schema": "20261207_0135", "peers_digest": "peers", "peers_count": 84}
         self.host = object.__new__(runtime.Host)
-        self.host.collect = lambda _manifest: self.plan
+        self.host.collect = lambda _manifest, _staged=(): self.plan
         self.host.check = lambda: None
         self.host.schema = lambda: None
         self.host.sql = lambda _query: "0"
         self.host.drained = lambda: self.effects.append("drained")
-        self.host.finish = lambda: self.effects.append("http_schema_verified")
+        self.host.finish = lambda **options: self.effects.append(("http_schema_verified", options))
         self.host.healthy = lambda _cid: None
 
     def inspect(self, cid):
@@ -204,21 +214,25 @@ class CutoverTests(unittest.TestCase):
             row["HostConfig"]["RestartPolicy"]["Name"] = arguments[0].split("=", 1)[1]
         elif command == "kill":
             row["State"]["Running"] = False
+            row["State"]["Status"] = "exited"
         elif command == "rename":
             self.items[arguments[0]]["Name"] = "/" + arguments[1]
         elif command == "start":
             row["State"]["Running"] = True
+            row["State"]["Status"] = "running"
         return b""
 
     def create(self, name, body):
-        cid = str(len(self.items) + 1) * 64
-        role = name.removeprefix("markina-gallery-").removesuffix("-1")
+        cid = f"{len(self.items) + 1:064x}"
+        role = next(role for role in contract.ORIGINALS if body["Image"] == self.manifest[role]["image"])
         row = original(role)
         row.update(Id=cid, Name="/" + name, Image=body["Image"])
         row["Config"] = {key: value for key, value in body.items() if key not in {"HostConfig", "NetworkingConfig"}}
-        row["HostConfig"] = body["HostConfig"]
+        row["HostConfig"] = body["HostConfig"] | {"OomKillDisable": False}
         row["State"]["Running"] = False
+        row["State"]["Status"] = "created"
         self.items[cid] = row
+        self.effects.append(("create", cid))
         return cid
 
     def test_only_reviewed_targets_stop_and_api_returns_last(self):
@@ -233,6 +247,9 @@ class CutoverTests(unittest.TestCase):
         killed = [
             item[1] for item in self.effects if isinstance(item, tuple) and item[0] == "kill"]
         self.assertEqual(killed, [contract.ORIGINALS[role][0] for role in runtime.STOP_ORDER])
+        first_kill = self.effects.index(("kill", killed[0]))
+        self.assertEqual({cid for action, cid in self.effects[:first_kill] if action == "create"},
+                         set(receipt["candidates"].values()))
         starts = [item[1] for item in self.effects if isinstance(item, tuple) and item[0] == "start"]
         self.assertEqual(starts[-1], receipt["candidates"]["api"])
         self.assertEqual(journal.rows[-1]["event"], "published_verified")
@@ -242,6 +259,71 @@ class CutoverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inventory_changed"):
             self.host.publish(self.manifest, "0" * 64, Journal())
         self.assertEqual(self.effects, [])
+
+    def test_work_arriving_during_preflight_blocks_all_stops(self):
+        journal = Journal()
+        journal.fingerprint = contract.digest(self.plan)
+
+        def collect(_manifest, staged=()):
+            if staged:
+                raise ValueError("facial_work_in_progress")
+            return self.plan
+
+        self.host.collect = collect
+        with patch.object(runtime, "inspect", self.inspect), patch.object(runtime, "docker", self.docker), \
+                patch.object(runtime, "active_items", lambda: copy.deepcopy(self.items)), \
+                patch.object(runtime, "peer_digest", lambda *_args: "peers"), \
+                patch.object(runtime, "create_container", self.create), \
+                self.assertRaisesRegex(ValueError, "facial_work_in_progress"):
+            self.host.publish(self.manifest, journal.fingerprint, journal)
+        self.assertEqual([action for action, _ in self.effects], ["create"] * 4)
+
+    def test_real_candidate_drift_preserves_live_originals_and_allows_recovery(self):
+        journal = Journal()
+        journal.fingerprint = contract.digest(self.plan)
+
+        def create_with_drift(name, body):
+            cid = self.create(name, body)
+            if "staged-api" in name:
+                self.items[cid]["HostConfig"]["OomKillDisable"] = True
+            return cid
+
+        with patch.object(runtime, "inspect", self.inspect), patch.object(runtime, "docker", self.docker), \
+                patch.object(runtime, "active_items", lambda: copy.deepcopy(self.items)), \
+                patch.object(runtime, "peer_digest", lambda *_args: "peers"), \
+                patch.object(runtime, "create_container", create_with_drift):
+            with self.assertRaisesRegex(ValueError, "candidate_configuration_changed"):
+                self.host.publish(self.manifest, journal.fingerprint, journal)
+            self.assertEqual([action for action, _ in self.effects], ["create"] * 4)
+            proof = self.host.recovery_inventory(journal)
+            receipt = self.host.recover(journal, contract.digest(proof))
+        self.assertEqual(receipt["status"], "restoration_verified")
+        self.assertEqual([action for action, _ in self.effects[4:]], ["rename"] * 4 + ["http_schema_verified"])
+        self.assertTrue(all(self.items[cid]["State"]["Running"] for cid, _base in contract.ORIGINALS.values()))
+
+    def test_protected_verification_of_already_restored_legacy_journal_has_no_docker_effects(self):
+        role = "face-search-worker"
+        api = self.items[contract.ORIGINALS["api"][0]]
+        api["HostConfig"]["OomKillDisable"] = False
+        self.plan["roles"]["api"]["configuration"] = runtime.configuration(api, legacy=True)
+        journal = Journal()
+        journal.fingerprint = contract.digest(self.plan)
+        journal.begin(self.plan)
+        name = "markina-gallery-" + role + "-1"
+        journal.record(role + "_create_intent", name)
+        old = self.items[contract.ORIGINALS[role][0]]
+        cid = self.create(name, runtime.clone_body(old, self.manifest[role]["image"], journal.fingerprint))
+        journal.record(role + "_candidate", cid)
+        self.items[cid]["Name"] = "/" + runtime.release_name(role, journal.fingerprint, "abandoned")
+        self.effects.clear()
+        with patch.object(runtime, "inspect", self.inspect), patch.object(runtime, "docker", self.docker), \
+                patch.object(runtime, "active_items", lambda: copy.deepcopy(self.items)), \
+                patch.object(runtime, "peer_digest", lambda *_args: "current-peers"):
+            proof = self.host.recovery_inventory(journal)
+            self.assertTrue(proof["already_restored"])
+            receipt = self.host.recover(journal, contract.digest(proof))
+        self.assertEqual(receipt["status"], "restoration_verified")
+        self.assertEqual(self.effects, [("http_schema_verified", {"reload_proxy": False})])
 
     def test_stop_timeout_never_uses_sigkill_and_restores_restart_policy(self):
         cid = contract.ORIGINALS["api"][0]
