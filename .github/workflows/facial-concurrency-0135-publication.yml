@@ -1,0 +1,94 @@
+name: Publicação protegida da concorrência facial 0135
+run-name: Facial concurrency 0135 ${{ inputs.operation }} ${{ inputs.release }} ${{ inputs.approval }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [prepare, inventory, publish, recovery-inventory, recover]
+      release:
+        type: string
+        required: true
+        default: none
+        description: Fingerprint do inventário de publicação ou none
+      approval:
+        type: string
+        required: true
+        default: none
+        description: Fingerprint da aprovação ou none na preparação e inventário
+
+permissions: {}
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Vincular à CI da revisão integrada
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+          git merge-base --is-ancestor 6c38d9180dd61b6252b735d2108eabac1f75132c "$GITHUB_SHA"
+          git diff --quiet 6c38d9180dd61b6252b735d2108eabac1f75132c "$GITHUB_SHA" -- backend frontend docker
+
+  execute:
+    needs: verify
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Executar somente a operação e fingerprint aprovados
+        env:
+          OPERATION: ${{ inputs.operation }}
+          RELEASE: ${{ inputs.release }}
+          APPROVAL: ${{ inputs.approval }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" && -n "$GITHUB_TOKEN" ]]
+          umask 077
+          tmp="$(mktemp -d)"
+          trap 'rm -f -- "$tmp/request" "$tmp/key" "$tmp/hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$tmp/hosts"
+          python - <<'PY' > "$tmp/request"
+          import json,os
+          e=os.environ
+          print(json.dumps(dict(support_sha=e['GITHUB_SHA'],run_id=int(e['GITHUB_RUN_ID']),
+                                token=e['GITHUB_TOKEN'],operation=e['OPERATION'],
+                                release=e['RELEASE'],approval=e['APPROVAL'])))
+          PY
+          blob="$(git rev-parse "$GITHUB_SHA:scripts/facial_concurrency_0135_bootstrap.py")"
+          [[ "$blob" =~ ^[a-f0-9]{40}$ ]]
+          remote="cd /opt/markina-gallery && test \"\$(hostname -s)\" = clearbudget-vnic && git -c maintenance.auto=false fetch --no-tags --no-write-fetch-head --refmap= origin refs/heads/main && test \"\$(git rev-parse '$GITHUB_SHA:scripts/facial_concurrency_0135_bootstrap.py')\" = '$blob' && sudo -n /usr/bin/python3.10 -I -B -c \"\$(git cat-file blob '$blob')\" '$GITHUB_SHA'"
+          ssh -i "$tmp/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" "$remote" < "$tmp/request" | tee -a "$GITHUB_STEP_SUMMARY"

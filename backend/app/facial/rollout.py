@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -287,6 +287,24 @@ def rollout_is_active(
         and rollout.stage in ACTIVE_STAGES
         and _versions_match(rollout, settings)
     )
+
+
+def active_rollout_predicate(settings: FacialSettings, *, tenant_id: UUID, gallery_id: UUID):
+    """Mesmo contrato de rollout, como predicado para o guarda de comparação."""
+    scoped = select(FacialRollout.id).where(
+        FacialRollout.tenant_id == tenant_id,
+        FacialRollout.parent_gallery_id == gallery_id,
+    )
+    active = scoped.where(
+        FacialRollout.environment == _validate_environment(settings.environment),
+        FacialRollout.status == "active",
+        FacialRollout.stage.in_(ACTIVE_STAGES),
+        *(getattr(FacialRollout, name) == value
+          for name, value in draft_from_settings(settings).__dict__.items()),
+    ).exists()
+    return and_(settings.enabled, or_(active, and_(
+        not settings.require_explicit_rollout, ~scoped.exists(),
+    )))
 
 
 def rollout_status_payload(

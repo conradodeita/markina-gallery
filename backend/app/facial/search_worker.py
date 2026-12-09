@@ -24,6 +24,7 @@ from app.auth import (
     ParentGallery,
     ParentGalleryRegistration,
     PhotoAsset,
+    Tenant,
     expired,
     now,
 )
@@ -31,11 +32,15 @@ from app.facial.closure_gate import biometric_cleanup_started
 from app.facial.config import FacialSettings
 from app.facial.crypto import FacialCipher, FacialEnvelope
 from app.facial.engine import search_gallery_index
-from app.facial.jobs import ClaimedFacialJob, FacialJobError, FacialJobRepository
+from app.facial.jobs import ClaimedFacialJob, FacialJobError, FacialJobRepository, FacialLeaseLost
 from app.facial.notifications import enqueue_search_notification
 from app.facial.provider import analyze_query
 from app.facial.reference_store import FacialReferenceError, FacialReferenceStore
-from app.facial.rollout import rollout_is_active
+from app.facial.rollout import (
+    active_rollout_predicate,
+    calibration_allows_processing,
+    rollout_is_active,
+)
 from app.public_gallery_access import (
     authorized_canonical_photos,
 )
@@ -64,7 +69,7 @@ def process_claimed_search_job(
     reference_store: FacialReferenceStore | None = None,
     retry_delay_seconds: int = 5,
     max_attempts: int = 3,
-) -> FacialJob:
+) -> FacialJob | None:
     """Executa ou retoma a consulta sem depender da presença da cliente na UI."""
 
     job = repository._leased(db, claim)
@@ -207,11 +212,8 @@ def process_claimed_search_job(
 
         def authorize_comparison(photo_id):
             publish_progress(compared_photos)
-            repository._leased(db, claim)
-            if not _request_is_authorized(db, request, settings):
-                raise FacialJobError("Consulta facial indisponível.")
-            return _comparison_photo_is_current(
-                db, request, photo_id, fingerprints.get(photo_id),
+            return _authorize_comparison(
+                db, claim, request, settings, photo_id, fingerprints.get(photo_id),
             )
 
         ambiguous_threshold = settings.ambiguous_threshold_milli
@@ -270,6 +272,20 @@ def process_claimed_search_job(
         candidate_expiry = now() + timedelta(
             seconds=settings.candidate_retention_seconds
         )
+        # A fila trava o tenant antes dos inserts de candidatas (que obtêm
+        # KEY SHARE por FK). Dois consumidores não devem tentar promover
+        # simultaneamente esses locks compartilhados para FOR UPDATE.
+        if matches and not biometric_cleanup_started(db, request.tenant_id):
+            repository.enqueue(
+                db,
+                kind="cleanup",
+                tenant_id=request.tenant_id,
+                idempotency_key=f"facial-search-candidate-cleanup:{request.id}",
+                parent_gallery_id=request.parent_gallery_id,
+                search_request_id=request.id,
+                priority=20,
+                available_at=candidate_expiry,
+            )
         db.add_all(
             FacialSearchCandidate(
                 tenant_id=claim.tenant_id,
@@ -284,17 +300,6 @@ def process_claimed_search_job(
             )
             for rank, match in enumerate(matches, start=1)
         )
-        if matches and not biometric_cleanup_started(db, request.tenant_id):
-            repository.enqueue(
-                db,
-                kind="cleanup",
-                tenant_id=request.tenant_id,
-                idempotency_key=f"facial-search-candidate-cleanup:{request.id}",
-                parent_gallery_id=request.parent_gallery_id,
-                search_request_id=request.id,
-                priority=20,
-                available_at=candidate_expiry,
-            )
         _finish_request(
             db,
             request,
@@ -317,14 +322,15 @@ def process_claimed_search_job(
     # A fronteira do worker transforma qualquer falha inesperada em categoria
     # sanitizada; detalhes nunca são persistidos nem devolvidos à cliente.
     except Exception as error:  # noqa: BLE001
-        db.rollback()
-        failed_job = repository.fail(
+        failed_job = repository.recover_failure(
             db,
             claim,
             error,
             max_attempts=max_attempts,
             retry_delay_seconds=retry_delay_seconds,
         )
+        if failed_job is None:
+            return None
         request = owned_record(db, FacialSearchRequest, job.search_request_id, tenant_id=claim.tenant_id)
         if request is not None:
             if failed_job.status == "failed":
@@ -364,6 +370,13 @@ def _request_is_authorized(
                 terms_version=settings.minor_policy_version)
         except FacialLegalRepresentationError:
             return False
+    return db.scalar(_request_policy_query(request, settings)) is not None and rollout_is_active(
+        db, settings=settings, parent_gallery_id=request.parent_gallery_id,
+        tenant_id=request.tenant_id,
+    )
+
+
+def _request_policy_query(request: FacialSearchRequest, settings: FacialSettings):
     registration = select(ParentGalleryRegistration.id).join(
         Client, Client.id == ParentGalleryRegistration.client_id,
     ).where(
@@ -379,7 +392,7 @@ def _request_is_authorized(
         GalleryClientState.client_id == request.client_id,
         GalleryClientState.status != "active",
     ).exists()
-    policy_id = db.scalar(
+    return (
         select(GalleryFacialPolicy.id)
         .join(ParentGallery, ParentGallery.id == GalleryFacialPolicy.parent_gallery_id)
         .where(
@@ -401,12 +414,7 @@ def _request_is_authorized(
             ~blocked,
         )
     )
-    return policy_id is not None and rollout_is_active(
-        db,
-        settings=settings,
-        parent_gallery_id=request.parent_gallery_id,
-        tenant_id=request.tenant_id,
-    )
+
 
 
 def _refresh_snapshot(db: Session, request: FacialSearchRequest) -> bool:
@@ -480,6 +488,10 @@ def _comparison_photo_is_current(
 
     if fingerprint is None:
         return False
+    return db.scalar(_comparison_photo_query(request, photo_id, fingerprint)) is not None
+
+
+def _comparison_photo_query(request: FacialSearchRequest, photo_id: UUID, fingerprint: str):
     latest_index = (
         select(FacialJob.preview_fingerprint, FacialJob.status)
         .where(
@@ -503,7 +515,7 @@ def _comparison_photo_is_current(
         MediaDerivative.variant == "client_preview",
         MediaDerivative.status == "ready",
     ).exists()
-    return db.scalar(select(FacialSearchSnapshotItem.id).join(
+    return select(FacialSearchSnapshotItem.id).join(
         latest_index,
         latest_index.c.preview_fingerprint == FacialSearchSnapshotItem.preview_fingerprint,
     ).where(
@@ -518,7 +530,62 @@ def _comparison_photo_is_current(
         latest_index.c.status == "completed",
         eligible,
         preview_ready,
-    )) is not None
+    )
+
+
+def _authorize_comparison(
+    db: Session, claim: ClaimedFacialJob, request: FacialSearchRequest,
+    settings: FacialSettings, photo_id: UUID, fingerprint: str | None,
+) -> bool:
+    """Guarda fresco por rosto; nenhuma autorização é memorizada entre leituras."""
+    from app.facial.config import CLIENT_REFERENCE_CONSENT_VERSION
+    from app.tenancy import bind_domain_owner
+
+    # Casos legados com representação preservam seu validador especializado.
+    if request.subject_declaration == "minor" and request.authorization_method == "legacy":
+        FacialJobRepository._leased(db, claim)
+        if not _request_is_authorized(db, request, settings):
+            raise FacialJobError("Consulta facial indisponível.")
+        return _comparison_photo_is_current(db, request, photo_id, fingerprint)
+    if (settings.require_production_calibration and settings.environment in {"prod", "production"}
+            and not calibration_allows_processing(db, settings, tenant_id=claim.tenant_id)):
+        raise FacialJobError("Consulta facial indisponível.")
+    consent_valid = request.authorization_method == "direct_region" or request.consent_version in {
+        settings.consent_version, CLIENT_REFERENCE_CONSENT_VERSION,
+    }
+    policy = _request_policy_query(request, settings).exists()
+    photo = _comparison_photo_query(request, photo_id, fingerprint).exists()
+    row = db.execute(select(
+        FacialJob.status, FacialJob.lease_token, FacialJob.lease_expires_at,
+        Tenant.status, Tenant.lifecycle,
+        FacialSearchRequest.status,
+        policy, active_rollout_predicate(settings, tenant_id=claim.tenant_id,
+                                        gallery_id=request.parent_gallery_id), photo,
+    ).join(Tenant, Tenant.id == FacialJob.tenant_id)
+        .join(ParentGallery, (ParentGallery.id == FacialJob.parent_gallery_id)
+              & (ParentGallery.tenant_id == FacialJob.tenant_id))
+        .join(FacialSearchRequest, (FacialSearchRequest.id == FacialJob.search_request_id)
+              & (FacialSearchRequest.tenant_id == FacialJob.tenant_id)
+              & (FacialSearchRequest.parent_gallery_id == FacialJob.parent_gallery_id))
+        .where(FacialJob.id == claim.id, FacialJob.tenant_id == claim.tenant_id,
+               FacialJob.search_request_id == request.id,
+               FacialJob.kind == "search",
+               FacialSearchRequest.client_id == request.client_id,
+               FacialSearchRequest.parent_gallery_id == request.parent_gallery_id)
+        .with_for_update(of=FacialJob)).first()
+    if row is None:
+        # Mantém a classificação estrita de owner/origem/lease na fronteira rara.
+        FacialJobRepository._leased(db, claim)
+        raise FacialJobError("Origem facial indisponível.")
+    state, token, expiry, owner_state, lifecycle, request_state, policy_ok, rollout_ok, photo_ok = row
+    if owner_state != "active" or lifecycle == "closed":
+        require_active_owner(db, claim.tenant_id)
+    bind_domain_owner(db, claim.tenant_id)
+    if state != "processing" or token != claim.lease_token or expiry is None or expired(expiry):
+        raise FacialLeaseLost("Lease facial inválido ou expirado.")
+    if request_state in {"cancelled", "expired"} or not consent_valid or not policy_ok or not rollout_ok:
+        raise FacialJobError("Consulta facial indisponível.")
+    return fingerprint is not None and bool(photo_ok)
 
 
 def _snapshot_items(

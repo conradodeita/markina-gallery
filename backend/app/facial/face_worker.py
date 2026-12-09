@@ -57,7 +57,7 @@ def record_provider_failure(repository: FacialJobRepository, claim: ClaimedFacia
                             error: Exception) -> None:
     try:
         with domain_session(SessionLocal) as db:
-            repository.fail(db, claim, error, max_attempts=3, retry_delay_seconds=5)
+            repository.recover_failure(db, claim, error, max_attempts=3, retry_delay_seconds=5)
     except (TenantContextError, HTTPException):
         # Exceção estreita: só devolver o lease demonstrado, mesmo com owner suspenso.
         with SessionLocal() as db:
@@ -121,7 +121,7 @@ def main(worker_class: str | None = None) -> None:
             elif claim.kind == "search":
                 if not isinstance(provider, OpenCvSFaceProvider):
                     raise FacialJobError("Provider facial não está disponível.")
-                process_claimed_search_job(
+                outcome = process_claimed_search_job(
                     db,
                     claim,
                     repository=repository,
@@ -129,6 +129,8 @@ def main(worker_class: str | None = None) -> None:
                     cipher=cipher,
                     settings=settings,
                 )
+                if outcome is None:
+                    return False
             elif claim.kind == "cleanup":
                 process_claimed_cleanup_job(
                     db,
@@ -151,8 +153,7 @@ def main(worker_class: str | None = None) -> None:
             repository.release_denied(db, claim)
             return
         except Exception as error:  # noqa: BLE001 - fronteira do processo sanitiza a falha
-            db.rollback()
-            repository.fail(
+            repository.recover_failure(
                 db,
                 claim,
                 error,
