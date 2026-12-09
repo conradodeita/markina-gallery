@@ -93,12 +93,16 @@ def source_proof(before, after, patched):
     return digest({key: after[key] for key in ("modules", "metadata", "packages", "models")})
 
 
-def configuration(item):
+def configuration(item, *, legacy=False):
     config = copy.deepcopy(item["Config"])
     config.pop("Image", None)
     config.get("Labels", {}).pop(MARKER, None)
     config.get("Labels", {}).pop("io.pickyourpic.product-sha", None)
-    return digest({"config": config, "host": item["HostConfig"], "mounts": item["Mounts"]})
+    host = item["HostConfig"].copy()
+    if not legacy and host.get("OomKillDisable") is False:
+        # Docker may materialize the unset default as false on container creation.
+        host["OomKillDisable"] = None
+    return digest({"config": config, "host": host, "mounts": item["Mounts"]})
 
 
 def state_fingerprint(item):
@@ -127,9 +131,18 @@ def clone_body(original, candidate, fingerprint):
     return body
 
 
-def retained(role, release, *, abandoned=False):
-    require(role in ORIGINALS and re.fullmatch(r"[a-f0-9]{64}", release), "retained_identity_invalid")
-    return "pyp-facial-0135-" + ("abandoned-" if abandoned else "retained-") + role + "-" + release[:12]
+def release_name(role, release, phase):
+    require(role in ORIGINALS and re.fullmatch(r"[a-f0-9]{64}", release)
+            and phase in {"retained", "staged", "abandoned"}, "release_name_invalid")
+    return f"pyp-facial-0135-{phase}-{role}-{release[:12]}"
+
+
+def verify_candidate(item, source, fingerprint, name):
+    require(item["Name"] == "/" + name and item["Image"] == source["candidate"]
+            and item["Config"].get("Labels", {}).get(MARKER) == fingerprint
+            and item["State"]["Status"] == "created" and not item["State"]["Running"],
+            "candidate_identity_changed")
+    require(configuration(item) == source["configuration"], "candidate_configuration_changed")
 
 
 def active_items():
@@ -209,7 +222,7 @@ class Host:
         self.schema()
         return result
 
-    def collect(self, manifest):
+    def collect(self, manifest, staged=()):
         self.schema()
         self.drained()
         items = active_items()
@@ -225,7 +238,7 @@ class Host:
                            "configuration": configuration(current), "started": current["State"]["StartedAt"],
                            "restart_policy": current["HostConfig"]["RestartPolicy"],
                            "restarts": current["RestartCount"]}
-        excluded = [cid for cid, _ in ORIGINALS.values()]
+        excluded = [cid for cid, _ in ORIGINALS.values()] + list(staged)
         return {"product": PRODUCT, "support": self.sha, "schema": "20261207_0135", "roles": roles,
                 "manifest_digest": digest(manifest), "peers_digest": peer_digest(items, excluded),
                 "peers_count": len(items) - len(excluded)}
@@ -269,12 +282,13 @@ class Host:
             time.sleep(1)
         require(False, "candidate_health_timeout")
 
-    def finish(self):
+    def finish(self, *, reload_proxy=True):
         from scripts.login_photo_release_execute import verify_http
         from scripts.owner_wallet_release_docker import reload_existing_proxy
 
-        proxy = inspect("markina-gallery-nginx-1")
-        reload_existing_proxy(proxy["Id"])
+        if reload_proxy:
+            proxy = inspect("markina-gallery-nginx-1")
+            reload_existing_proxy(proxy["Id"])
         verify_http()
         self.schema()
 
@@ -284,7 +298,8 @@ class Host:
         items = active_items()
         # Reserve all names before producing any service effect.
         names = {row["Name"].lstrip("/") for row in items.values()}
-        require(not any(retained(role, fingerprint) in names for role in ORIGINALS), "retained_name_occupied")
+        require(not any(release_name(role, fingerprint, phase) in names for role in ORIGINALS
+                        for phase in ("retained", "staged", "abandoned")), "release_name_occupied")
         bodies = {role: clone_body(items[cid], manifest[role]["image"], fingerprint)
                   for role, (cid, _base) in ORIGINALS.items()}
         excluded = [cid for cid, _base in ORIGINALS.values()]
@@ -292,28 +307,39 @@ class Host:
             configuration(items[cid]) == plan["roles"][role]["configuration"]
             for role, (cid, _base) in ORIGINALS.items()), "pre_stop_inventory_changed")
         journal.begin(plan)
-        for role in STOP_ORDER:
-            self.stop(ORIGINALS[role][0], journal, role)
-        self.drained()
-        require(peer_digest(active_items(), excluded) == plan["peers_digest"], "peers_changed_before_create")
         candidates = {}
         for role in START_ORDER:
             self.check()
-            cid = ORIGINALS[role][0]
-            docker("rename", cid, retained(role, fingerprint))
-            journal.record(role + "_retained", cid)
-            journal.record(role + "_create_intent", "markina-gallery-" + role + "-1")
-            candidate = create_container("markina-gallery-" + role + "-1", bodies[role])
+            name = release_name(role, fingerprint, "staged")
+            journal.record(role + "_create_intent", name)
+            candidate = create_container(name, bodies[role])
             journal.record(role + "_candidate", candidate)
+            verify_candidate(inspect(candidate), plan["roles"][role], fingerprint, name)
             candidates[role] = candidate
-            require(configuration(inspect(candidate)) == plan["roles"][role]["configuration"],
-                    "candidate_configuration_changed")
+        require(digest(self.collect(manifest, candidates.values())) == fingerprint, "pre_stop_inventory_changed")
+        for role in STOP_ORDER:
+            self.stop(ORIGINALS[role][0], journal, role)
+        self.drained()
+        excluded.extend(candidates.values())
+        require(peer_digest(active_items(), excluded) == plan["peers_digest"], "peers_changed_before_activation")
+        for role in START_ORDER:
+            self.check()
+            cid = ORIGINALS[role][0]
+            candidate = candidates[role]
+            name = "markina-gallery-" + role + "-1"
+            verify_candidate(inspect(candidate), plan["roles"][role], fingerprint,
+                             release_name(role, fingerprint, "staged"))
+            docker("rename", cid, release_name(role, fingerprint, "retained"))
+            journal.record(role + "_retained", cid)
+            journal.record(role + "_activate_intent", candidate)
+            docker("rename", candidate, name)
+            verify_candidate(inspect(candidate), plan["roles"][role], fingerprint, name)
             docker("start", candidate)
             self.healthy(candidate)
-            require(peer_digest(active_items(), excluded + list(candidates.values())) == plan["peers_digest"],
+            require(peer_digest(active_items(), excluded) == plan["peers_digest"],
                     "peers_changed_during_cutover")
         self.finish()
-        require(peer_digest(active_items(), excluded + list(candidates.values())) == plan["peers_digest"],
+        require(peer_digest(active_items(), excluded) == plan["peers_digest"],
                 "final_peers_changed")
         receipt = {"status": "published_verified", "product": PRODUCT, "release": fingerprint,
                    "schema": plan["schema"], "candidates": candidates, "peers_count": plan["peers_count"]}
@@ -324,59 +350,90 @@ class Host:
         self.schema()
         rows = journal.read()
         plan = rows[0]["detail"]
-        require(plan["product"] == PRODUCT and set(plan["roles"]) == set(ORIGINALS), "recovery_plan_invalid")
+        require(plan["product"] == PRODUCT and set(plan["roles"]) == set(ORIGINALS)
+                and digest(plan) == journal.fingerprint, "recovery_plan_invalid")
         items = active_items()
         observations = {}
         excluded = [cid for cid, _ in ORIGINALS.values()]
         for role, (cid, base) in ORIGINALS.items():
             original = items[cid]
             source = plan["roles"][role]
+            name = "markina-gallery-" + role + "-1"
+            staged = release_name(role, journal.fingerprint, "staged")
+            abandoned = release_name(role, journal.fingerprint, "abandoned")
             require(source["original"] == cid and source["base"] == base
                     and original["Image"] == base
-                    and original["Name"] in {"/markina-gallery-" + role + "-1",
-                                              "/" + retained(role, journal.fingerprint)}, "recovery_original_drift")
+                    and original["Name"] in {"/" + name, "/" + release_name(role, journal.fingerprint, "retained")},
+                    "recovery_original_drift")
             normalized = copy.deepcopy(original)
             actual_policy = original["HostConfig"]["RestartPolicy"]
             require(actual_policy in (source["restart_policy"], {"Name": "no", "MaximumRetryCount": 0}),
                     "recovery_restart_drift")
             normalized["HostConfig"]["RestartPolicy"] = source["restart_policy"]
-            require(configuration(normalized) == source["configuration"], "recovery_configuration_drift")
+            expected_config = configuration(normalized)
+            require(source["configuration"] in {expected_config, configuration(normalized, legacy=True)},
+                    "recovery_configuration_drift")
             found = [row for row in items.values() if row["Id"] != cid and
                      row["Config"].get("Labels", {}).get(MARKER) == journal.fingerprint and
-                     row["Name"] in {"/markina-gallery-" + role + "-1",
-                                      "/" + retained(role, journal.fingerprint, abandoned=True)}]
+                     row["Name"] in {"/" + name, "/" + staged, "/" + abandoned}]
             require(len(found) <= 1, "recovery_candidate_ambiguous")
             recorded = [row["detail"] for row in rows if row["event"] == role + "_candidate"]
             require(len(recorded) <= 1, "recovery_journal_ambiguous")
             candidate = found[0] if found else None
             require(not recorded or (candidate and candidate["Id"] == recorded[0]), "recovery_candidate_missing")
             if candidate:
-                require(candidate["Image"] == source["candidate"]
-                        and configuration(candidate) == source["configuration"], "recovery_candidate_drift")
+                creation_intent = any(row["event"] == role + "_create_intent"
+                                      and row["detail"] in {name, staged} for row in rows)
+                never_started = candidate["State"]["Status"] == "created" and not candidate["State"]["Running"]
+                require(creation_intent and candidate["Image"] == source["candidate"]
+                        and (configuration(candidate) == expected_config or never_started)
+                        and (candidate["Name"] == "/" + name or not candidate["State"]["Running"]),
+                        "recovery_candidate_drift")
                 excluded.append(candidate["Id"])
+            ready = (original["Name"] == "/" + name and original["State"]["Running"]
+                     and original["State"].get("Health", {}).get("Status") == "healthy"
+                     and actual_policy == source["restart_policy"])
             observations[role] = {"original": cid, "original_name": original["Name"],
                                   "original_running": original["State"]["Running"],
+                                  "original_ready": ready,
+                                  "restored": ready and (not candidate or candidate["Name"] == "/" + abandoned),
                                   "original_state": state_fingerprint(original),
                                   "restart_policy": actual_policy,
                                   "candidate": candidate["Id"] if candidate else None,
                                   "candidate_name": candidate["Name"] if candidate else None,
+                                  "candidate_configuration": configuration(candidate) if candidate else None,
                                   "candidate_state": state_fingerprint(candidate) if candidate else None,
                                   "candidate_running": candidate["State"]["Running"] if candidate else None}
-        require(peer_digest(items, excluded) == plan["peers_digest"], "recovery_peers_changed")
+        already_restored = all(row["restored"] for row in observations.values())
+        current_peers = peer_digest(items, excluded)
+        originals_healthy = all(row["original_ready"] and not row["candidate_running"]
+                                for row in observations.values())
+        require(originals_healthy or current_peers == plan["peers_digest"], "recovery_peers_changed")
         return {"release": journal.fingerprint, "schema": plan["schema"], "roles": observations,
-                "peers_digest": plan["peers_digest"]}
+                "peers_digest": current_peers, "already_restored": already_restored}
 
     def recover(self, journal, fingerprint):
         proof = self.recovery_inventory(journal)
         require(digest(proof) == fingerprint, "recovery_inventory_changed")
+        self.check()
         plan = journal.read()[0]["detail"]
         for role in STOP_ORDER:
             row = proof["roles"][role]
             if row["candidate"] and row["candidate_running"]:
                 self.stop(row["candidate"], journal, role)
-            if row["candidate"] and row["candidate_name"] == "/markina-gallery-" + role + "-1":
-                docker("rename", row["candidate"], retained(role, journal.fingerprint, abandoned=True))
+            abandoned = release_name(role, journal.fingerprint, "abandoned")
+            if row["candidate"] and row["candidate_name"] != "/" + abandoned:
+                self.check()
+                docker("rename", row["candidate"], abandoned)
                 journal.record(role + "_candidate_abandoned", row["candidate"])
+        after_retention = self.recovery_inventory(journal)
+        require(after_retention["peers_digest"] == proof["peers_digest"], "recovery_peers_changed")
+        if after_retention["already_restored"]:
+            self.finish(reload_proxy=False)
+            require(self.recovery_inventory(journal) == after_retention, "restored_inventory_changed")
+            receipt = {"status": "restoration_verified", "release": journal.fingerprint, "schema": proof["schema"]}
+            journal.record("restoration_verified", receipt)
+            return receipt
         require(self.sql("SELECT count(*) FROM facial_job WHERE status='processing'") == "0",
                 "recovery_processing_remains")
         for role in START_ORDER:
@@ -393,7 +450,9 @@ class Host:
                 require(time.monotonic() < deadline and inspect(cid)["State"]["Running"], "recovery_unhealthy")
                 time.sleep(1)
         self.finish()
-        self.recovery_inventory(journal)
+        final = self.recovery_inventory(journal)
+        require(final["already_restored"] and final["peers_digest"] == proof["peers_digest"],
+                "recovery_final_state_changed")
         receipt = {"status": "recovered_verified", "release": journal.fingerprint, "schema": plan["schema"]}
         journal.record("recovered_verified", receipt)
         return receipt

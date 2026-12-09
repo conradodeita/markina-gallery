@@ -111,7 +111,8 @@ def main(support_sha):
             elif operation == "publish":
                 for previous in STATE.glob("*.jsonl"):
                     require(ReleaseJournal(STATE, previous.stem).read()[-1]["event"] in
-                            {"published_verified", "recovered_verified"}, "previous_attempt_unresolved")
+                            {"published_verified", "recovered_verified", "restoration_verified"},
+                            "previous_attempt_unresolved")
                 receipt = host.publish(read_manifest(), request["release"], ReleaseJournal(STATE, request["release"]))
             else:
                 journal = ReleaseJournal(STATE, request["release"])
