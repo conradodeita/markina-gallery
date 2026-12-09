@@ -1,5 +1,20 @@
 # Preparação de publicação facial no schema 0135
 
+## Publicação verificada em 09/12/2026
+
+A [CI da main](https://github.com/conradodeita/markina-gallery/actions/runs/48319260094) aprovou a revisão de suporte `394828f75cbb5a0e1a627ea58072a204546ee3d8`. O [inventário da restauração](https://github.com/conradodeita/markina-gallery/actions/runs/48327341421) comprovou que os originais já estavam saudáveis. A [confirmação protegida](https://github.com/conradodeita/markina-gallery/actions/runs/48329709959) registrou `restoration_verified` para a tentativa anterior, sem repetir a restauração.
+
+O proprietário aprovou o [inventário de publicação](https://github.com/conradodeita/markina-gallery/actions/runs/48330245259) e a execução no ambiente `production`. A [publicação protegida](https://github.com/conradodeita/markina-gallery/actions/runs/48330555199) terminou às 12h03 BRT com `published_verified`, produto `6c38d9180dd61b6252b735d2108eabac1f75132c`, schema `20261207_0135` e fingerprint `02ebd600fc83761d6596f145a523eeb8bc122afa48106cbfedad332d46dc98c9`. O recibo comprovou a preservação de 85 contêineres fora da troca, incluindo o candidato abandonado da primeira tentativa. Os quatro originais permanecem retidos e parados.
+
+| Serviço | Candidato confirmado | Imagem preparada confirmada |
+| --- | --- | --- |
+| API | `a032fdc1b503` | `c09054ad7618` |
+| face-search-worker | `736664a518ce` | `75c7fb1fc098` |
+| face-maintenance-worker | `88493681996e` | `f9e4370a3e2e` |
+| face-index-worker | `dcaf8538e66d` | `601775631297` |
+
+A conferência somente leitura confirmou os quatro candidatos saudáveis, com zero reinícios e limites originais. O worker de ajuste manteve contêiner `9a2bcc92e6f5`, imagem `0d32ad3b30ea`, zero reinícios, 0,5 CPU e 768 MiB. A ajuda do binário confirmou RawTherapee 5.13. A web permaneceu no contêiner `97c3377098a6`. A página inicial, `/api/health` e `/api/branding/login-photo` retornaram HTTP 200. A foto de login manteve SHA-256 `35557fb830997f3ea49c758646ca32f030991755ea45a1cc6ae5e1889a892307` e cache `private, no-store`. O banco confirmou schema `20261207_0135` e a consulta agregada não encontrou buscas faciais criadas nos 15 minutos anteriores à conferência. A aceitação operacional cobre o runtime publicado. Ainda não houve amostra de busca real para medir latência ou taxa de conclusão em produção, nem teste de upload real nesta janela.
+
 ## Incidente da publicação 48308619265 e recuperação
 
 **Atualização: recuperação direta autorizada pelo proprietário e concluída em 09/12/2026 às 10:11:29 BRT (13:11:29 UTC).** O plano foi novamente validado antes de executar. Candidato search permaneceu parado e foi renomeado como abandoned; os três consumidores originais foram iniciados, seguidos da API, todos saudáveis. Nginx existente passou nginx -t e recebeu reload. Conferência posterior: mesmos IDs/imagens originais; HTTP 200 em /, /api/health e /api/branding/login-photo; schema 20261207_0135. RawTherapee manteve ID 9a2bcc92e6f5, imagem 0d32ad3b30ea, saudável, restart 0, 0,5 CPU/768 MiB. Nenhum dado, fila ou configuração foi alterado pela recuperação. O journal protegido da publicação falha permanece preservado; não simular conclusão do recuperador protegido, que não foi executado. A correção facial segue não publicada e exige correção/validação do publicador antes de nova tentativa. Os parágrafos seguintes preservam a sequência do diagnóstico anterior à recuperação.
