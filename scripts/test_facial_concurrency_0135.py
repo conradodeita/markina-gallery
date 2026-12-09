@@ -27,6 +27,20 @@ def original(role):
 
 
 class ContractTests(unittest.TestCase):
+    def test_build_reference_is_local_and_pinned_and_rejects_occupied_tag(self):
+        role = "api"
+        base = contract.ORIGINALS[role][1]
+        with patch.object(runtime, "inspect", return_value={"Id": base}), \
+                patch.object(runtime, "docker", return_value=b"") as run:
+            tag = runtime.local_build_base(role, base)
+            self.assertTrue(tag.startswith("pyp-facial-0135-base-api:"))
+            run.assert_any_call("image", "tag", base, tag)
+        with patch.object(runtime, "inspect", return_value={"Id": base}), \
+                patch.object(runtime, "docker", return_value=b"sha256:foreign") as run, \
+                self.assertRaisesRegex(ValueError, "tag_occupied"):
+            runtime.local_build_base(role, base)
+        self.assertEqual(run.call_count, 1)
+
     def test_exact_reviewed_patch_applies_without_other_source_changes(self):
         sources = {path: contract.git("show", contract.BASE + ":backend/" + path) for path in contract.MODULES}
         updated = contract.patched_sources("api", sources)

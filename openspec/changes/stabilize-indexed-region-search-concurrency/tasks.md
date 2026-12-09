@@ -21,6 +21,8 @@
 
 ## 4. Integração e preparação da janela autorizada
 
+- [x] Corrigir a referência de imagem-base do prepare após falha 48287679240: reproduzido FROM image-id como lookup remoto; tag local pinada/validada e plataforma ARM64 explícita passaram em build Docker local com Config/camadas preservados. Contrato de tag ocupada, unittest, Ruff e OpenSpec aprovados; nova CI e execução protegida pendentes.
+
 - [ ] 4.1 Rever o diff, registrar a autorização/estado atual, integrar por PR com CI verde preservando a main e as correções publicadas.
 - [x] 4.2 Preparar e validar localmente o caminho protegido de publicação no schema 0135 para os serviços afetados, com modelos/dependências preservados, inventário, drenagem, rollback e RawTherapee fora da troca. Dez testes Windows e sete operacionais Linux/Python 3.10 aprovados (cobertura combinada dos 12 contratos), prova de clonagem no Docker local, lint/compilação e política de CI aprovados. CI remota e preparo dos candidatos ARM continuam gates de 4.1/4.3; ver `publication.md`. Publicadores históricos incompatíveis preservados.
 - [ ] 4.3 Publicar após gates e aprovações operacionais, verificar runtime dos serviços, preservação de vizinhos/RawTherapee e saúde HTTP/schema, registrando recibos e limitações.
