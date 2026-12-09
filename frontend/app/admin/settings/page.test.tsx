@@ -42,6 +42,8 @@ function stubBrandingFetch(fetcher: (path: string, init?: RequestInit) => Promis
         terms: { available: false, accepted: false, version: null, sha256: null },
         request: null, blockers: [],
       }), { status: 200 }))
+      : path === "/api/admin/settings/facial-photo-options"
+      ? Promise.resolve(new Response(JSON.stringify({ facial_library_enabled: true, facial_camera_enabled: true })))
       : path === "/api/admin/facial-engine-experiment"
       ? Promise.resolve(new Response(null, { status: 403 }))
       : fetcher(path, init));
@@ -53,10 +55,12 @@ describe("configurações administrativas de marca", () => {
     render(<AdminSettingsPage />);
     await screen.findByRole("heading", { name: "Configurações" });
     const groups = Array.from(document.querySelectorAll<HTMLDetailsElement>("[data-settings-page] > details"));
-    expect(groups).toHaveLength(7);
+    expect(groups).toHaveLength(8);
     expect(groups[0].open).toBe(true);
     expect(groups.slice(1).every((group) => !group.open)).toBe(true);
     const nav = screen.getByRole("navigation", { name: "Seções de configurações" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Funcionalidades" }));
+    expect((document.getElementById("settings-features") as HTMLDetailsElement).open).toBe(true);
     fireEvent.click(within(nav).getByRole("link", { name: "Marca e aparência" }));
     const brand = document.getElementById("settings-brand") as HTMLDetailsElement;
     expect(brand.open).toBe(true);

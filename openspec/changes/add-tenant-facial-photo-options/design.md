@@ -20,6 +20,8 @@ A seção administrativa usa links por âncora e grupos expansíveis. O painel f
 
 ## Risks / Trade-offs
 
+Revisão local: uma recusa por preferência SHALL atualizar a disponibilidade pelo mesmo ciclo de atualização existente do painel, preservando a verificação do contexto opaco de sessão. Uma preferência alterada na mesma sessão não limpa resultado; troca de identidade ou perda de autorização mantém a invalidação de privacidade existente. Não alterar o motor ou os workers para aplicar essas preferências.
+
 - A API aplica a preferência ao canal informado e o cliente oficial respeita o canal correspondente. Uma aplicação web não pode comprovar se o arquivo veio de câmera física, biblioteca, câmera virtual ou cliente modificado.
 - Alterar a preferência afeta novas admissões. Cancelar automaticamente buscas já aceitas exigiria uma mudança distinta na retenção e no fluxo de consentimento.
 - A nova revisão aditiva exige compatibilidade do schema durante a troca. Contratos históricos fixados em 0135 ficam preservados.

@@ -350,6 +350,8 @@ class Tenant(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     status: Mapped[str] = mapped_column(String(16), default="active")
     lifecycle: Mapped[str] = mapped_column(String(16), default="open", server_default="open")
+    facial_library_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    facial_camera_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     photographer_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     canonical_host: Mapped[str | None] = mapped_column(String(253), nullable=True)
     canonical_host_status: Mapped[str | None] = mapped_column(String(12), nullable=True)
