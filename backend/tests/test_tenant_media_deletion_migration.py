@@ -17,6 +17,7 @@ from app.auth import (
     TenantClosureMediaDeletionItem,
     now,
 )
+from tests.tenant_fixtures import insert_legacy_model
 from tests.test_photographer_onboarding_migration import _config, _demo_helpers
 from tests.test_tenant_credit_purchase_postgres import postgres_schema as _postgres_schema
 
@@ -170,10 +171,8 @@ def test_deletion_schema_isolates_tenants_and_protects_checkpoints_and_audit(
         owner_id = db.scalar(text("SELECT admin_user_id FROM platform_owner"))
         tenant_a = db.scalar(text("SELECT tenant_id FROM tenant_admin WHERE admin_user_id=:owner"),
                              {"owner": owner_id})
-        tenant_b = Tenant()
-        db.add(tenant_b)
-        db.flush()
-        tenant_b_id = tenant_b.id
+        # A prova continua em 0122; não inserir campos de versões posteriores.
+        tenant_b_id = insert_legacy_model(db.connection(), Tenant)
         gallery = ParentGallery(tenant_id=tenant_b_id, name="Synthetic archive")
         db.add(gallery)
         db.flush()

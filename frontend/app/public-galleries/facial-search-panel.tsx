@@ -42,6 +42,10 @@ export function FacialSearchPanel({
   const [unconfirmedRequest, setUnconfirmedRequest] = useState<string | null>(null);
   const subjectDeclaration = "conditional" as const;
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const selectedSource = useRef<"library" | "camera" | null>(null);
+  const libraryEnabled = availability?.facial_library_enabled !== false;
+  const cameraEnabled = availability?.facial_camera_enabled !== false;
+  const photoUploadEnabled = libraryEnabled || cameraEnabled;
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
@@ -62,6 +66,7 @@ export function FacialSearchPanel({
   const initialResult = useRef(result);
   const storageKey = useRef<string | null>(null);
   const contextVersion = useRef(0);
+  const refreshAvailability = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     if (result && result !== initialResult.current) restoreAllowed.current = false;
@@ -81,11 +86,24 @@ export function FacialSearchPanel({
     setConsented(true);
     setUnconfirmedRequest(null);
     setSelectedFile(null);
+    selectedSource.current = null;
     if (libraryInput.current) libraryInput.current.value = "";
+  }
+
+  function applyAvailability(value: FacialSearchAvailability) {
+    setAvailability(value);
+    if (value.facial_camera_enabled === false) stopCamera();
+    if ((selectedSource.current === "library" && value.facial_library_enabled === false)
+      || (selectedSource.current === "camera" && value.facial_camera_enabled === false)) {
+      selectedSource.current = null;
+      setSelectedFile(null);
+      if (libraryInput.current) libraryInput.current.value = "";
+    }
   }
 
   function chooseReference(file: File | undefined, source: "library" | "camera") {
     if (!file) return;
+    if ((source === "library" && !libraryEnabled) || (source === "camera" && !cameraEnabled)) return;
     const sourceInput = source === "library" ? libraryInput.current : null;
     if (file.type !== "image/jpeg") {
       setSelectedFile(null);
@@ -101,15 +119,17 @@ export function FacialSearchPanel({
     }
     setUnconfirmedRequest(null);
     setSelectedFile(file);
+    selectedSource.current = source;
     setError("");
     const otherInput = source === "library" ? null : libraryInput.current;
     if (otherInput) otherInput.value = "";
   }
 
   async function startGuidedCamera(facing: "environment" | "user" = "environment") {
+    if (!cameraEnabled) return;
     setError("");
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError("Este navegador não permite abrir a câmera aqui. Escolha uma foto do dispositivo.");
+      setError(libraryEnabled ? "Este navegador não permite abrir a câmera aqui. Escolha uma foto do dispositivo." : "Este navegador não permite abrir a câmera aqui. Tente em outro navegador ou continue procurando pelas fotos.");
       return;
     }
     setCameraStarting(true);
@@ -129,7 +149,7 @@ export function FacialSearchPanel({
     } catch {
       if (attempt === cameraAttempt.current) {
         stopCamera();
-        setError("Não foi possível abrir a câmera. Permita o acesso ou escolha uma foto do dispositivo.");
+        setError(libraryEnabled ? "Não foi possível abrir a câmera. Permita o acesso ou escolha uma foto do dispositivo." : "Não foi possível abrir a câmera. Permita o acesso ou continue procurando pelas fotos.");
       }
     } finally {
       if (attempt === cameraAttempt.current) setCameraStarting(false);
@@ -148,14 +168,14 @@ export function FacialSearchPanel({
     canvas.height = video.videoHeight;
     const context = canvas.getContext("2d");
     if (!context) {
-      setError("Não foi possível preparar a captura. Tente novamente ou escolha uma foto.");
+      setError(libraryEnabled ? "Não foi possível preparar a captura. Tente novamente ou escolha uma foto." : "Não foi possível preparar a captura. Tente novamente.");
       return;
     }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
     if (attempt !== cameraAttempt.current) return;
     if (!blob) {
-      setError("Não foi possível preparar a captura. Tente novamente ou escolha uma foto.");
+      setError(libraryEnabled ? "Não foi possível preparar a captura. Tente novamente ou escolha uma foto." : "Não foi possível preparar a captura. Tente novamente.");
       return;
     }
     chooseReference(
@@ -198,7 +218,7 @@ export function FacialSearchPanel({
         const changed = loaded && (!key || storageKey.current !== key);
         clearFacialSearchStorage(key ? value.storage_context : undefined);
         storageKey.current = key;
-        setAvailability(value);
+        applyAvailability(value);
         if (changed) {
           version = ++contextVersion.current;
           closeDialog();
@@ -222,11 +242,13 @@ export function FacialSearchPanel({
         if (active && attempt === refreshAttempt && version === contextVersion.current) invalidate();
       }
     };
+    refreshAvailability.current = refresh;
     void refresh();
     window.addEventListener("focus", refresh);
     window.addEventListener(PUSH_LOGOUT_EVENT, invalidate);
     return () => {
       active = false;
+      if (refreshAvailability.current === refresh) refreshAvailability.current = null;
       contextVersion.current += 1;
       window.removeEventListener("focus", refresh);
       window.removeEventListener(PUSH_LOGOUT_EVENT, invalidate);
@@ -294,13 +316,14 @@ export function FacialSearchPanel({
       setError("Escolha uma foto JPEG nítida com apenas um rosto.");
       return;
     }
-    if (!consented || !availability?.consent_version || busy || unconfirmedRequest) return;
+    if (!consented || !availability?.consent_version || busy || unconfirmedRequest || !selectedSource.current) return;
     setBusy(true);
     setError("");
     const version = contextVersion.current;
     try {
       const created = await facialSearchApi.create(
         galleryId, file, availability.consent_version, subjectDeclaration,
+        undefined, selectedSource.current,
       );
       if (version !== contextVersion.current) return;
       rememberFacialSearch(storageKey.current, created.id);
@@ -311,6 +334,15 @@ export function FacialSearchPanel({
       if (cause instanceof FacialUploadUnconfirmedError) {
         setUnconfirmedRequest(cause.requestId);
         rememberFacialSearch(storageKey.current, cause.requestId);
+      }
+      if (cause instanceof FacialApiError && cause.code?.startsWith("photo_source_")) {
+        selectedSource.current = null;
+        setSelectedFile(null);
+        stopCamera();
+        try {
+          await refreshAvailability.current?.();
+        } catch { /* A recusa preserva o resultado existente mesmo sem atualização. */ }
+        if (version !== contextVersion.current) return;
       }
       if (cause instanceof FacialApiError && [401, 403].includes(cause.status)) {
         contextVersion.current += 1;
@@ -394,8 +426,8 @@ export function FacialSearchPanel({
   const candidateRetentionHours = Math.ceil((availability.candidate_retention_seconds ?? 86400) / 3600);
   return (
     <section className="facial-search-panel" aria-labelledby="facial-search-title">
-      <div><p className="eyebrow">Encontre mais rápido</p><h2 id="facial-search-title">Procurar por reconhecimento facial</h2><p>Use uma foto nítida como filtro desta galeria. O resultado mostra possibilidades; você decide o que selecionar.</p></div>
-      {!result ? <MarkinaButton type="button" onClick={() => { setDialogOpen(true); setError(""); }}>Enviar foto para procurar</MarkinaButton> : (
+      <div><p className="eyebrow">Encontre mais rápido</p><h2 id="facial-search-title">Procurar por reconhecimento facial</h2><p>{photoUploadEnabled ? "Use uma foto nítida como filtro desta galeria. O resultado mostra possibilidades; você decide o que selecionar." : "Encontre a primeira foto, em seguida clique no rosto para encontrar as demais fotos"}</p></div>
+      {!result ? (photoUploadEnabled ? <MarkinaButton type="button" onClick={() => { setDialogOpen(true); setError(""); }}>Enviar foto para procurar</MarkinaButton> : null) : (
         <div className="facial-search-status" aria-live="polite">
           <div><StatusBadge tone={result.status === "ready" ? "success" : result.status === "failed" ? "danger" : "neutral"}>{stateLabels[result.status] ?? result.status}</StatusBadge><span>{result.reference_deleted ? "Sem imagem temporária nesta busca" : "Foto protegida temporariamente"}</span></div>
           {!terminalStates.has(result.status) ? <><progress value={progressValue} max={100} aria-label="Progresso da busca facial" /><small>{progressValue}% concluído · {progressDone} de {progressTotal} fotos nesta etapa. Tempo restante ainda não disponível. Você pode fechar esta tela; avisaremos quando terminar.</small></> : null}
@@ -404,7 +436,7 @@ export function FacialSearchPanel({
           {result.status === "low_quality" ? <p>Envie outra foto com mais nitidez e melhor iluminação.</p> : null}
           {result.status === "no_candidates" ? <p>Não encontramos sugestões confiáveis com esta foto. Isso não confirma que a pessoa não esteja nesta galeria. Tente outra foto mais nítida ou continue pela seleção manual.</p> : null}
           {result.status === "index_incomplete" || result.status === "failed" ? <p>A seleção manual permanece disponível. Você também pode tentar uma nova busca.</p> : null}
-          <div className="gallery-access-actions">{pollFailedRequestId === result.id ? <MarkinaButton type="button" variant="secondary" disabled={busy} onClick={() => { manualPollRequest.current = result.id; setPollFailedRequestId(null); setError(""); setManualPollAttempt((attempt) => attempt + 1); }}>Atualizar busca</MarkinaButton> : null}<MarkinaButton type="button" variant="secondary" disabled={busy} onClick={() => { void cancel(); }}>{terminalStates.has(result.status) ? "Excluir busca" : "Cancelar busca"}</MarkinaButton>{terminalStates.has(result.status) ? <MarkinaButton type="button" disabled={busy} onClick={() => { void cancel().then((removed) => { if (removed) setDialogOpen(true); }); }}>Nova busca</MarkinaButton> : null}</div>
+          <div className="gallery-access-actions">{pollFailedRequestId === result.id ? <MarkinaButton type="button" variant="secondary" disabled={busy} onClick={() => { manualPollRequest.current = result.id; setPollFailedRequestId(null); setError(""); setManualPollAttempt((attempt) => attempt + 1); }}>Atualizar busca</MarkinaButton> : null}<MarkinaButton type="button" variant="secondary" disabled={busy} onClick={() => { void cancel(); }}>{terminalStates.has(result.status) ? "Excluir busca" : "Cancelar busca"}</MarkinaButton>{terminalStates.has(result.status) && photoUploadEnabled ? <MarkinaButton type="button" disabled={busy} onClick={() => { void cancel().then((removed) => { if (removed) setDialogOpen(true); }); }}>Nova busca</MarkinaButton> : null}</div>
         </div>
       )}
       {error && !showDialog ? <p className="form-message form-message--error" role="alert">{error}</p> : null}
@@ -471,17 +503,17 @@ export function FacialSearchPanel({
                       <small>Use apenas uma foto do rosto. Não fotografe nem envie documento de identidade.</small>
                     </div>
                   </div>
-                  <input
+                  {libraryEnabled ? <input
                     ref={libraryInput}
                     type="file"
                     accept="image/jpeg"
                     aria-label="Escolher foto JPEG da galeria do celular"
                     hidden
                     onChange={(event) => chooseReference(event.currentTarget.files?.[0], "library")}
-                  />
+                  /> : null}
                   <div className="facial-reference-actions">
-                    <MarkinaButton type="button" disabled={busy || cameraStarting} onClick={() => { stopCamera(); libraryInput.current?.click(); }}>Escolher foto do celular</MarkinaButton>
-                    <MarkinaButton type="button" variant="secondary" disabled={busy || cameraStarting} onClick={() => { setSelectedFile(null); void startGuidedCamera(); }}>{cameraStarting ? "Abrindo câmera…" : "Usar câmera"}</MarkinaButton>
+                    {libraryEnabled ? <MarkinaButton type="button" disabled={busy || cameraStarting} onClick={() => { stopCamera(); libraryInput.current?.click(); }}>Escolher foto do celular</MarkinaButton> : null}
+                    {cameraEnabled ? <MarkinaButton type="button" variant="secondary" disabled={busy || cameraStarting} onClick={() => { setSelectedFile(null); void startGuidedCamera(); }}>{cameraStarting ? "Abrindo câmera…" : "Usar câmera"}</MarkinaButton> : null}
                   </div>
                   {selectedFile ? <p className="facial-reference-selected" role="status">Foto selecionada e pronta para envio.</p> : null}
                   {error ? <p className="form-message form-message--error" role="alert">{error}</p> : null}

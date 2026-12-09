@@ -477,7 +477,8 @@ jobs:
 
           config = _config()
           scripts = ScriptDirectory.from_config(config)
-          assert scripts.get_heads() == ["20261207_0135"]
+          assert scripts.get_heads() == ["20261209_0136"]
+          assert scripts.get_revision("20261209_0136").down_revision == "20261207_0135"
           assert scripts.get_revision("20261207_0135").down_revision == "20261204_0134"
           config.output_buffer = StringIO()
           command.upgrade(config, "20261204_0134:20261207_0135", sql=True)

@@ -11,6 +11,7 @@ import PixPanel from "./pix-panel";
 import PaymentProvidersPanel from "./payment-providers-panel";
 import WhatsAppPanel from "./whatsapp-panel";
 import SecurityPanel from "./security-panel";
+import { FeaturesPanel } from "./features-panel";
 import { OnboardingPanel } from "./onboarding-panel";
 import { TenantAddressPanel } from "./tenant-address-panel";
 import { PhotographerClosurePanel } from "./tenant-closure-panel";
@@ -318,6 +319,7 @@ export default function AdminSettingsPage() {
         <a href="#settings-whatsapp">WhatsApp</a>
         <a href="#settings-payments">Recebimentos</a>
         <a href="#settings-brand">Marca e aparência</a>
+        <a href="#settings-features">Funcionalidades</a>
         <a href="#settings-closure">Encerrar conta</a>
         <a href="#settings-terms">Termos de uso</a>
       </nav>
@@ -446,6 +448,10 @@ export default function AdminSettingsPage() {
           </form>
         </section>
         {message ? <p className="form-message" role="status">{message}</p> : null}
+      </SettingsGroup>
+
+      <SettingsGroup id="settings-features" icon="settings" title="Funcionalidades" description="Defina as opções disponíveis para os clientes nas suas galerias.">
+        <FeaturesPanel />
       </SettingsGroup>
 
       <SettingsGroup id="settings-closure" icon="folder_open" title="Encerramento da conta" description="Consulte prazos, pendências e consequências antes de solicitar o encerramento.">

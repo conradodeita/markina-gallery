@@ -44,7 +44,7 @@ def test_private_notification_key_fits_postgres_preserves_retries_and_legacy_key
     migrate(private_batch_migration_database, "upgrade", "20261031_0093")
     _demo_helpers().create_synthetic_owner(private_batch_migration_database)
     # O comportamento atual usa todas as colunas/tabelas, não um ORM sobre 0095.
-    migrate(private_batch_migration_database, "upgrade", "20261110_0124")
+    migrate(private_batch_migration_database, "upgrade", "head", current_schema=True)
     engine = create_engine(private_batch_migration_database)
     try:
         with Session(engine) as db:

@@ -475,6 +475,12 @@ from app.tenancy import (
     domain_session,
     require_admin_tenant,
 )
+from app.tenant_facial_photo_options import (
+    FacialPhotoOptionsInput,
+    photo_options,
+    read_photo_options,
+    require_photo_source,
+)
 from app.tenant_hosts import tenant_for_host
 from app.totp_crypto import TotpSecretError
 from app.totp_recovery import (
@@ -2646,6 +2652,41 @@ def admin_security_summary(
         "recovery_codes_available": recovery_codes_available,
         "totp_enabled": bool(admin.totp_enabled),
     }
+
+
+@app.get("/admin/settings/facial-photo-options")
+def admin_facial_photo_options(request: Request, response: Response,
+                               db: Session = Depends(db_session)) -> dict:
+    session = current_session(request, Role.ADMIN)
+    try:
+        active_admin_for_session(db, session)
+    except AdminAccountError:
+        raise HTTPException(403, "Acesso negado.") from None
+    response.headers["Cache-Control"] = "private, no-store"
+    return photo_options(read_photo_options(db, session.tenant_id))
+
+
+@app.put("/admin/settings/facial-photo-options")
+def update_admin_facial_photo_options(payload: FacialPhotoOptionsInput, request: Request,
+                                      response: Response, db: Session = Depends(db_session)) -> dict:
+    require_same_origin(request)
+    session = current_session(request, Role.ADMIN)
+    try:
+        active_admin_for_session(db, session)
+    except AdminAccountError:
+        raise HTTPException(403, "Acesso negado.") from None
+    tenant = read_photo_options(db, session.tenant_id, lock=True)
+    before = photo_options(tenant)
+    tenant.facial_library_enabled = payload.facial_library_enabled
+    tenant.facial_camera_enabled = payload.facial_camera_enabled
+    after = photo_options(tenant)
+    if before != after:
+        audit(db, "tenant.facial_photo_options_updated",
+              f"library:{str(tenant.facial_library_enabled).lower()};"
+              f"camera:{str(tenant.facial_camera_enabled).lower()}", tenant_id=tenant.id)
+    db.commit()
+    response.headers["Cache-Control"] = "private, no-store"
+    return after
 
 
 @app.get("/admin/settings/pix")
@@ -12743,6 +12784,7 @@ def public_gallery_facial_search_availability(
     availability["storage_context"] = sha256(
         f"facial-storage/v2:{session.tenant_id}:{session.subject_id}:{session.id}".encode()
     ).hexdigest()
+    availability.update(photo_options(read_photo_options(db, session.tenant_id)))
     return availability
 
 
@@ -12818,6 +12860,8 @@ async def create_public_gallery_facial_search(
         )
     except PublicGalleryAccessDenied as exc:
         raise HTTPException(status_code=403, detail="Acesso não autorizado.") from exc
+    photo_source = request.headers.get("x-facial-photo-source")
+    require_photo_source(db, session.tenant_id, photo_source)
     if not (request.headers.get("content-type") or "").lower().startswith(
         "image/jpeg"
     ):
@@ -12849,6 +12893,8 @@ async def create_public_gallery_facial_search(
             max_bytes=settings.max_reference_bytes,
             error_detail="A imagem de referência excede o limite permitido.",
         )
+        # O lock existente de admissão serializa a preferência, sem alterar a busca.
+        require_photo_source(db, session.tenant_id, photo_source, lock=True)
         item = create_search_request(
             db,
             parent_gallery_id=parent_gallery_id,

@@ -8,10 +8,11 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
-from app.auth import PhotographerSignup, TenantClosureRequest, now
+from app.auth import PhotographerSignup, Tenant, TenantClosureRequest, now
 from tests.test_photographer_onboarding_migration import _config
 from tests.test_tenant_credit_purchase_postgres import postgres_schema as _postgres_schema
 
@@ -32,6 +33,7 @@ def test_named_demo_revision_supports_current_models(runner, postgres_schema, mo
     with patch.dict(os.environ):
         signup_demo.configure_synthetic_environment()
         config, url = _config(monkeypatch, postgres_schema)
+        assert demo.REVISION == ScriptDirectory.from_config(config).get_current_head()
         command.upgrade(config, "20261026_0090")
         signup_demo.create_synthetic_owner(url)
         command.upgrade(config, demo.REVISION)
@@ -60,6 +62,6 @@ def test_named_demo_revision_supports_current_models(runner, postgres_schema, mo
                 assert closure is not None and closure.state == "closed"
 
         inspector = inspect(postgres_schema)
-        for model in (PhotographerSignup, TenantClosureRequest):
+        for model in (PhotographerSignup, TenantClosureRequest, Tenant):
             actual = {column["name"] for column in inspector.get_columns(model.__tablename__)}
             assert set(model.__table__.columns.keys()) <= actual

@@ -15,6 +15,8 @@ export type FacialSearchStatus =
   | "failed";
 
 export type FacialSearchAvailability = {
+  facial_library_enabled?: boolean;
+  facial_camera_enabled?: boolean;
   storage_context?: string;
   state: "unavailable" | "consent_required";
   manual_selection_available: true;
@@ -67,6 +69,7 @@ export class FacialApiError extends Error {
     message: string,
     readonly status: number,
     readonly retryAfterSeconds: number | null,
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = "FacialApiError";
@@ -90,6 +93,7 @@ async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
         : "Não foi possível concluir a operação facial."),
       response.status,
       Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+      response.headers.get("X-Facial-Error-Code"),
     );
   }
   return payload as T;
@@ -111,6 +115,7 @@ export const facialSearchApi = {
     consentVersion: string,
     subjectDeclaration: "conditional",
     representationReference?: string,
+    photoSource?: "library" | "camera",
   ): Promise<FacialSearchResult> => {
     const requestId = crypto.randomUUID();
     try {
@@ -122,6 +127,7 @@ export const facialSearchApi = {
           "x-facial-consent-accepted": "true",
           "x-facial-subject-declaration": subjectDeclaration,
           "x-facial-upload-attempt": requestId,
+          ...(photoSource ? { "x-facial-photo-source": photoSource } : {}),
           ...(representationReference ? { "x-facial-representation-reference": representationReference } : {}),
         },
         body: file,
