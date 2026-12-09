@@ -62,6 +62,17 @@ def create_container(name, body):
     return create(name, body)
 
 
+def local_build_base(role, base):
+    require(role in ORIGINALS and base == ORIGINALS[role][1], "build_base_out_of_scope")
+    tag = "pyp-facial-0135-base-" + role + ":" + base.removeprefix("sha256:")
+    require(inspect(base, image=True)["Id"] == base, "build_base_changed")
+    existing = docker("image", "ls", "--no-trunc", "--quiet", "--filter", "reference=" + tag).decode().split()
+    require(not existing or set(existing) == {base}, "build_base_tag_occupied")
+    docker("image", "tag", base, tag)
+    require(inspect(tag, image=True)["Id"] == base, "build_base_tag_changed")
+    return tag
+
+
 def read_sources(image):
     return json.loads(docker(
         "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
@@ -171,6 +182,7 @@ class Host:
             observation = read_sources(base)
             sources = {path: base64.b64decode(body) for path, body in observation["sources"].items()}
             patched = patched_sources(role, sources)
+            base_tag = local_build_base(role, base)
             with tempfile.TemporaryDirectory(prefix="pyp-facial-overlay-") as private:
                 directory = Path(private)
                 for path, body in patched.items():
@@ -180,9 +192,10 @@ class Host:
                     mode, owner, group = observation["metadata"][path]
                     require(owner == group == 0, "source_owner_contract")
                     target.chmod(mode)
-                (directory / "Dockerfile").write_text("FROM " + base + "\nCOPY app/facial/ /app/app/facial/\n")
+                (directory / "Dockerfile").write_text("FROM " + base_tag + "\nCOPY app/facial/ /app/app/facial/\n")
                 tag = "pyp-facial-0135-" + role + ":" + PRODUCT
-                docker("build", "--network", "none", "--pull=false", "--tag", tag, str(directory), timeout=180)
+                docker("build", "--platform", "linux/arm64", "--network", "none", "--pull=false",
+                       "--tag", tag, str(directory), timeout=180)
             candidate = inspect(tag, image=True)
             prove_image(inspect(base, image=True), candidate, patched)
             proof = source_proof(observation, read_sources(candidate["Id"]), patched)

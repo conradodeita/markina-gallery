@@ -33,6 +33,8 @@ Nenhuma migração. A autorização inicial cobria exclusivamente desenvolviment
 
 ### Publicador específico da correção
 
+A execução prepare `48287679240` falhou antes de criar candidatos. Reprodução local confirmou que BuildKit interpreta `FROM sha256:<image-id>` como repositório remoto `library/sha256`, mesmo com pull=false. Corrigir a referência por tag local dedicada, derivada do ID inventariado, conferindo a identidade antes e depois da marcação; nenhum pull, dependência ou imagem-base diferente é autorizado. A tag serve somente ao preparo e não altera serviços ativos.
+
 - Reusar imagens exatas de API, search, maintenance e index; aplicar somente o patch revisado dos cinco módulos sobre os fontes efetivos de cada imagem, sem substituir o restante desses fontes, pip/apt/model assets ou entrypoint. Os hashes originais são fixados e a aplicação do patch é conferida antes do build. O preparo nativo usa Docker build com network=none e sem volumes/segredos, compara camadas e configuração da imagem e importa os módulos em contêiner isolado read-only. A lista/hashes dos módulos não alterados e dos assets devem permanecer iguais.
 - Separar prepare (imagens), inventory (somente leitura), publish e recovery por workflow protegido no environment production, SHA integrado, CI push/main e fingerprint. Manter lock global e journal próprio; não afrouxar publicadores históricos.
 - Na publicação, revalidar inventário, ausência de consultas/jobs ativos, pausar API e parar somente os três consumidores faciais com SIGTERM cooperativo sem SIGKILL, mantendo a política original de restart. Revalidar filas antes da troca. Os cleanups futuros permanecem na fila.

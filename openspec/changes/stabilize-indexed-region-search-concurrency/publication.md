@@ -1,5 +1,9 @@
 # Preparação de publicação facial no schema 0135
 
+## Correção do preparo após integração
+
+PR #536 integrado na main `6ae09629`, CI `48230219145` aprovada. Prepare `48287679240` foi aprovado pelo proprietário, mas falhou antes de produzir candidatos/manifest. Nenhum serviço foi substituído. Probe isolado da API e aplicação git apply --check sobre fontes efetivos passaram no servidor. Reprodução local do FROM sha256:image-id falhou: BuildKit tratou a referência como docker.io/library/sha256. A correção usa tag local própria derivada do ID, recusa tag ocupada por outra imagem e confere o ID após marcar; build fixa linux/arm64. O ensaio local passou com pull=false/network=none, preservando Config e camadas da base ARM64 (Docker Desktop exige inspect --platform ao resolver um índice multiarch). Testes: 13 unittest, 11 executados e dois POSIX já existentes reservados ao Linux; Ruff e OpenSpec strict passaram. Nova CI/revisão e novo prepare protegido continuam necessários; não reutilizar a execução falha.
+
 ## Autorização e escopo
 
 Em 09/12/2026, após recomendação de integração/publicação controlada da correção local, o proprietário solicitou aproveitar o momento sem uso de reconhecimento facial para implementá-la. Preparar a integração e o caminho protegido de publicação, respeitando os gates humanos existentes. Não autoriza mudança de capacidade, modelos, pesos, thresholds, retenção, schema ou credenciais. Preservar RawTherapee e a exceção pendente do lote anterior.
