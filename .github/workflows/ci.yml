@@ -124,6 +124,11 @@ jobs:
         run: |
           ruff check --target-version py310 scripts/preview_adjustment_0135_*.py scripts/test_preview_adjustment_0135_*.py
           python -m pytest -q scripts/test_preview_adjustment_0135_*.py
+      - name: Validar publicação protegida da concorrência facial 0135
+        # O contrato facial usa somente stdlib e também executa no host Python 3.10.
+        run: |
+          ruff check --target-version py310 scripts/facial_concurrency_0135_*.py scripts/test_facial_concurrency_0135.py
+          python -m unittest scripts.test_facial_concurrency_0135 -q
       - name: Lint do inventário APP_ENV
         run: ruff check scripts/app_env_transition_inventory.py scripts/app_env_transition_inventory_report.py scripts/test_app_env_transition_inventory.py scripts/test_production_release_workflow_policy.py scripts/test_prod_release_state.py
       - name: Lint do bundle de release API/web

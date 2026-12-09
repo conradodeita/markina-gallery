@@ -22,5 +22,5 @@
 ## 4. Integração e preparação da janela autorizada
 
 - [ ] 4.1 Rever o diff, registrar a autorização/estado atual, integrar por PR com CI verde preservando a main e as correções publicadas.
-- [ ] 4.2 Preparar e validar o caminho protegido de publicação no schema 0135 para os serviços afetados, com modelos/dependências preservados, inventário, drenagem, rollback e RawTherapee fora da troca. Não reutilizar publicadores históricos com baseline/schema incompatível.
+- [x] 4.2 Preparar e validar localmente o caminho protegido de publicação no schema 0135 para os serviços afetados, com modelos/dependências preservados, inventário, drenagem, rollback e RawTherapee fora da troca. Dez testes Windows e sete operacionais Linux/Python 3.10 aprovados (cobertura combinada dos 12 contratos), prova de clonagem no Docker local, lint/compilação e política de CI aprovados. CI remota e preparo dos candidatos ARM continuam gates de 4.1/4.3; ver `publication.md`. Publicadores históricos incompatíveis preservados.
 - [ ] 4.3 Publicar após gates e aprovações operacionais, verificar runtime dos serviços, preservação de vizinhos/RawTherapee e saúde HTTP/schema, registrando recibos e limitações.

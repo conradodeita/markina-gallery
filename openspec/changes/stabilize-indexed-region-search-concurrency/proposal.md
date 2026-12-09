@@ -21,6 +21,7 @@ Nenhuma capacidade de produto nova.
 
 - `privacy-biometric/facial-production-runtime`: recuperação de erro transitório/lease e limites de trabalho por consulta. O contrato vigente está na change ativa `productionize-facial-search`, ainda sem consolidação correspondente em specs principais.
 - `privacy-biometric/direct-region-search-experience`: execução isolada por cliente no clique em rosto, conforme a change ativa `simplify-mobile-gallery-face-search`.
+- `deployment-operations`: publicação limitada de API/consumidores faciais sobre imagens inventariadas em 0135, com drenagem, journal e revisão protegida, conforme autorização posterior.
 
 ## Impact
 

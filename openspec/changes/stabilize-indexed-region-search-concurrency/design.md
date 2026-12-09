@@ -10,7 +10,7 @@ Os contratos de runtime e clique estão em changes ativas ainda não consolidada
 
 **Goals:** reproduzir as falhas em dados sintéticos; preservar o consumidor após erro secundário de lease; corrigir ordem de locks comprovadamente circular; diminuir custo repetido de consulta com guardas completos e validar clientes concorrentes por região.
 
-**Non-Goals:** alterações de produção, schema, UI, modelos/pesos, limiares, retenção, rate limit, política de saturação, recursos ou prioridade entre origens. Não recuperar o lote de fotos anterior nem alterar o worker RawTherapee.
+**Non-Goals:** alterações de schema, UI, modelos/pesos, limiares, retenção, rate limit, política de saturação, recursos ou prioridade entre origens. Não recuperar o lote de fotos anterior nem alterar o worker RawTherapee. A publicação antes excluída foi autorizada posteriormente pelo proprietário; ver `publication.md`.
 
 ## Decisions
 
@@ -29,4 +29,13 @@ Os contratos de runtime e clique estão em changes ativas ainda não consolidada
 
 ## Migration Plan
 
-Nenhuma migração. Esta autorização cobre exclusivamente desenvolvimento e testes locais. Revisão, merge, build e publicação em produção desta correção exigem autorização específica, inventário atual e plano que preserve fotos, débitos, workers e vizinhos. Sincronização e arquivamento aguardam revisão humana.
+Nenhuma migração. A autorização inicial cobria exclusivamente desenvolvimento e testes locais; a janela de integração/publicação foi solicitada depois pelo proprietário. A execução continua condicionada a CI, revisão do ambiente production, inventário atual e plano que preserve fotos, débitos, workers e vizinhos. Sincronização e arquivamento aguardam revisão humana.
+
+### Publicador específico da correção
+
+- Reusar imagens exatas de API, search, maintenance e index; aplicar somente o patch revisado dos cinco módulos sobre os fontes efetivos de cada imagem, sem substituir o restante desses fontes, pip/apt/model assets ou entrypoint. Os hashes originais são fixados e a aplicação do patch é conferida antes do build. O preparo nativo usa Docker build com network=none e sem volumes/segredos, compara camadas e configuração da imagem e importa os módulos em contêiner isolado read-only. A lista/hashes dos módulos não alterados e dos assets devem permanecer iguais.
+- Separar prepare (imagens), inventory (somente leitura), publish e recovery por workflow protegido no environment production, SHA integrado, CI push/main e fingerprint. Manter lock global e journal próprio; não afrouxar publicadores históricos.
+- Na publicação, revalidar inventário, ausência de consultas/jobs ativos, pausar API e parar somente os três consumidores faciais com SIGTERM cooperativo sem SIGKILL, mantendo a política original de restart. Revalidar filas antes da troca. Os cleanups futuros permanecem na fila.
+- Reconstruir apenas os contêineres-alvo com configuração/HostConfig/mounts/redes originais e a imagem candidata. Reter originais parados; API retorna por último e o proxy existente recebe somente reload. Comparar peers antes/depois e exigir saúde/HTTP/schema 0135.
+- Recuperação usa IDs do journal e seu próprio inventário/fingerprint, sem reutilizar cegamente publish nem apagar originais/candidatos/filas. Serviços fora da allowlist, em especial RawTherapee, não podem ser parados ou atualizados.
+- API pode encerrar com 0 ou 143 após SIGTERM cooperativo do Uvicorn; consumidores faciais exigem 0. Timeout não autoriza SIGKILL. Falhas após efeitos exigem inventário/revisão próprios de recuperação. O inventário inclui estado/restarts sem expor logs dos healthchecks, ambiente ou credenciais.
