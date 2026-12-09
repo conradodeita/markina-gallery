@@ -45,6 +45,10 @@ class FacialJobError(RuntimeError):
     """Operação inválida ou lease perdido na fila facial."""
 
 
+class FacialLeaseLost(FacialJobError):
+    """O claim já expirou ou pertence a outra execução; não admite mais mutações."""
+
+
 class FacialQueueNotificationError(RuntimeError):
     """Falha transitória já sanitizada pelo adaptador da fila."""
 
@@ -336,6 +340,26 @@ class FacialJobRepository:
         db.commit()
         return item
 
+    def recover_failure(
+        self,
+        db: Session,
+        claim: ClaimedFacialJob,
+        error: Exception,
+        *,
+        max_attempts: int,
+        retry_delay_seconds: int,
+    ) -> FacialJob | None:
+        """Registra a falha somente enquanto este consumidor ainda possui o claim."""
+        db.rollback()
+        try:
+            return self.fail(db, claim, error, max_attempts=max_attempts,
+                             retry_delay_seconds=retry_delay_seconds)
+        except FacialLeaseLost:
+            # O próximo claim ou o cancelamento são a fonte de verdade. Não
+            # devolver o lease antigo nem alterar estado, tentativas ou resultado.
+            db.rollback()
+            return None
+
     @staticmethod
     def require_origin(db: Session, *, tenant_id: UUID, parent_gallery_id: UUID,
                        derived_gallery_id: UUID | None = None, photo_asset_id: UUID | None = None,
@@ -363,7 +387,7 @@ class FacialJobRepository:
             or item.lease_expires_at is None
             or expired(item.lease_expires_at)
         ):
-            raise FacialJobError("Lease facial inválido ou expirado.")
+            raise FacialLeaseLost("Lease facial inválido ou expirado.")
         FacialJobRepository.require_origin(db, tenant_id=item.tenant_id, parent_gallery_id=item.parent_gallery_id,
                                           derived_gallery_id=item.derived_gallery_id, photo_asset_id=item.photo_asset_id,
                                           search_request_id=item.search_request_id)

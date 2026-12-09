@@ -34,6 +34,17 @@ def process_claimed_cleanup_job(
     job = repository._leased(db, claim)
     if job is None or job.kind != "cleanup" or job.search_request_id is None:
         raise FacialJobError("Job facial não pode ser executado.")
+    # O consumidor da busca segura seu job antes de escrever a request. Obter
+    # esse lock antes de qualquer mudança na request evita o ciclo inverso da
+    # limpeza com o progresso/finalização da mesma busca.
+    db.execute(
+        select(FacialJob.id).where(
+            FacialJob.tenant_id == claim.tenant_id,
+            FacialJob.search_request_id == job.search_request_id,
+            FacialJob.kind == "search",
+            FacialJob.status.in_(("queued", "processing")),
+        ).order_by(FacialJob.id).with_for_update()
+    ).all()
     request = owned_record(db, FacialSearchRequest, job.search_request_id, tenant_id=claim.tenant_id)
     if request is None:
         return repository.complete(db, claim)
@@ -46,12 +57,7 @@ def process_claimed_cleanup_job(
     )
     removed = 0
     if (request.reference_deleted_at is None or request.reference_region_id is not None) and _utc(request.expires_at) <= current:
-        if request.reference_deleted_at is None:
-            repository._leased(db, claim)
-            _delete_reference(request, store)
-        request.reference_region_id = None
-        removed += 1
-        if request.status not in {
+        expire_request = request.status not in {
             "ready",
             "no_face",
             "multiple_faces",
@@ -60,7 +66,9 @@ def process_claimed_cleanup_job(
             "cancelled",
             "expired",
             "failed",
-        }:
+        }
+        pending = 0
+        if expire_request:
             pending = db.scalar(
                 select(func.count())
                 .select_from(FacialSearchSnapshotItem)
@@ -70,6 +78,14 @@ def process_claimed_cleanup_job(
                     FacialSearchSnapshotItem.status == "pending",
                 )
             )
+        if request.reference_deleted_at is None:
+            repository._leased(db, claim)
+            _delete_reference(request, store)
+        # Consultas intermediárias acima não podem provocar autoflush com uma
+        # região nula enquanto o estado direto ainda não é terminal.
+        request.reference_region_id = None
+        removed += 1
+        if expire_request:
             request.status = "index_incomplete" if pending else "expired"
             request.completed_at = current
             db.execute(
