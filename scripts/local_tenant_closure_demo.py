@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
-REVISION = "20261113_0126"
+REVISION = "20261209_0136"
 ORIGIN = "http://127.0.0.1:3039"
 TARGET = ("postgresql", "127.0.0.1", 15478, "pyp_closure_ui")
 

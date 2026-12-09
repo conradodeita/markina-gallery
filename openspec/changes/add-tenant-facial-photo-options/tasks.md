@@ -19,6 +19,12 @@
 
 - [x] 4.1 Rodar OpenSpec strict, lint, testes direcionados de backend e frontend, typecheck e build aplicáveis. Revisar diff e reaproveitamento das rotas e componentes existentes. Registrar comandos, resultados e limitações em documentação da change. Fazer conferência funcional em ambiente local com dados sintéticos, incluindo renderização mobile quando disponível.
 
+## 5. Reconciliação da CI da integração
+
+- [ ] 5.1 Corrigir os seis cenários de CI que misturam o ORM atual de Tenant com schemas históricos: manter os ensaios de migration em suas revisões explícitas usando inserção histórica quando aplicável, atualizar apenas fixtures de runtime e demonstrações locais para o schema corrente, reforçar o contrato de colunas de Tenant, reproduzir e validar todos os casos afetados em PostgreSQL sintético, registrar evidências, enviar correção restrita ao PR #541 e confirmar a nova CI do SHA. Não alterar motor, workers ou migrations históricas.
+
+Validação local da correção concluída: 20 testes PostgreSQL e cinco testes de guardas dos runners aprovados; evidências em `validation.md`. A confirmação da nova CI permanece pendente, sem polling contínuo.
+
 ## Workflow follow-up
 
 - Proposta e spec aceitas pelo proprietário em 09/12/2026, com preservação expressa das buscas em funcionamento. A aprovação de implementação local é separada de merge, migration de produção, publicação e arquivamento.

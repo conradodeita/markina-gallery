@@ -69,7 +69,9 @@ def migrated_db(postgres_schema, monkeypatch):
     config, scoped_url = _config(monkeypatch, engine)
     command.upgrade(config, "20261026_0090")
     _demo_helpers().create_synthetic_owner(scoped_url)
-    command.upgrade(config, "20261110_0124")
+    # Estes cenários executam os serviços/ORM atuais; as provas históricas
+    # abaixo continuam fixadas em 0090/0095.
+    command.upgrade(config, "head")
     # Só a identidade de bootstrap vazia deste schema descartável: os cenários
     # criam seu proprietário/comprador; tenant/configuração legados permanecem.
     # Nenhum ledger ou histórico é removido.

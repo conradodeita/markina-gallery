@@ -258,7 +258,8 @@ def test_concurrent_search_waits_for_cleanup_marker_and_is_rejected(monkeypatch,
     config, url = _config(monkeypatch, engine)
     command.upgrade(config, "20261026_0090")
     demo.create_synthetic_owner(url)
-    command.upgrade(config, "20261111_0125")
+    # A concorrência chama o serviço atual, não apenas o DDL histórico 0125.
+    command.upgrade(config, "head")
     with Session(engine) as db:
         tenant = Tenant()
         admin = AdminUser(
