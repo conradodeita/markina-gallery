@@ -1,9 +1,23 @@
 """Observable release ordering and refusal/recovery contracts, without a real host."""
 
+import copy
+import io
 import unittest
+from contextlib import redirect_stdout
+from types import SimpleNamespace
 
 from scripts import tenant_facial_photo_0136_execute as execute
-from scripts.tenant_facial_photo_0136_contract import FINAL, START, Refusal, digest
+from scripts import tenant_facial_photo_0136_inventory as inventory
+from scripts import tenant_facial_photo_0136_runtime as host
+from scripts.tenant_facial_photo_0136_contract import (
+    FINAL,
+    MARKER,
+    ROLES,
+    START,
+    Refusal,
+    digest,
+)
+from scripts.test_tenant_facial_photo_0136_inventory import items_fixture
 from scripts.test_tenant_facial_photo_0136_oneoff import Journal
 
 
@@ -122,6 +136,101 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(runtime.activated, ["api"])
         self.assertNotIn("finish", runtime.calls)
         self.assertFalse(any(row["event"] == "published_verified" for row in journal.rows))
+
+
+class InventoryCutoverRuntime(CutoverRuntime):
+    """Keep real inventory/candidate checks; substitute only host effects."""
+
+    revalidate = host.Runtime.revalidate
+    verify_candidate = host.Runtime.verify_candidate
+
+    def __init__(self):
+        super().__init__()
+        self.items = items_fixture()
+        self.manifest = {"images": {role: {"image": "sha256:" + digit * 64}
+                                    for role, digit in zip(ROLES, ("d", "e"))}}
+        self.plan, _, _ = self.collect(self.manifest)
+        self.release = digest(self.plan)
+        self.approval = SimpleNamespace(selection={"release": self.release})
+        self.after_backup = lambda: None
+
+    def collect(self, manifest, exclude=()):
+        selected = inventory.selected_runtime(self.items)
+        plan = inventory.project(self.items, selected, self.revision, manifest, exclude)
+        plan["networks"] = {role: host.networks(selected[role]) for role in ROLES}
+        return plan, selected, {}
+
+    def inspect(self, identity):
+        return self.items[identity]
+
+    def prepare_candidate(self, role, plan, original, manifest, journal):
+        self.prepared.append(role)
+        item = copy.deepcopy(original)
+        identity = ("b" if role == "api" else "c") * 64
+        item.update(Id=identity, Image=manifest["images"][role]["image"],
+                    Name="/" + host.name(role, self.release, "staged"))
+        item["Config"]["Labels"][MARKER] = self.release
+        item["State"].update(Status="created", Running=False)
+        self.items[identity] = item
+        return identity
+
+    def backup(self, *args):
+        result = super().backup(*args)
+        self.after_backup()
+        return result
+
+
+class InventoryCutoverTests(unittest.TestCase):
+    def publish(self, runtime):
+        journal = Journal()
+        journal.begin = lambda plan: journal.record("prepared", plan)
+        return execute.publish(runtime, runtime.manifest, runtime.release, journal)
+
+    def test_staged_candidates_survive_backup_revalidation_and_expand_before_cutover(self):
+        runtime = InventoryCutoverRuntime()
+        receipt = self.publish(runtime)
+        self.assertEqual(receipt["status"], "published_verified")
+        self.assertEqual(receipt["peers_count"], 7)
+        self.assertEqual(runtime.calls.count("migration"), 1)
+        self.assertEqual(runtime.activated, ["api", "web"])
+
+    def test_peer_drift_and_extra_candidate_after_backup_still_prevent_migration(self):
+        for extra in (False, True):
+            with self.subTest(extra_candidate=extra):
+                runtime = InventoryCutoverRuntime()
+
+                def drift(runtime=runtime, extra=extra):
+                    if extra:
+                        item = copy.deepcopy(runtime.items["b" * 64])
+                        item.update(Id="f" * 64, Name="/unknown-staged-api")
+                        runtime.items[item["Id"]] = item
+                    else:
+                        selected = inventory.selected_runtime(runtime.items)
+                        selected["face-search-worker"]["HostConfig"]["Memory"] += 1
+
+                runtime.after_backup = drift
+                with redirect_stdout(io.StringIO()), self.assertRaisesRegex(Refusal, "inventory_changed"):
+                    self.publish(runtime)
+                self.assertNotIn("migration", runtime.calls)
+                self.assertEqual(runtime.activated, [])
+
+    def test_changed_staged_candidate_after_backup_is_never_hidden_as_an_exclusion(self):
+        changes = {
+            "image": lambda item: item.update(Image="sha256:" + "f" * 64),
+            "name": lambda item: item.update(Name="/unapproved-candidate"),
+            "marker": lambda item: item["Config"]["Labels"].update({MARKER: "f" * 64}),
+            "configuration": lambda item: item["HostConfig"].update(Memory=1),
+            "network": lambda item: item["NetworkSettings"].update(Networks={}),
+            "state": lambda item: item["State"].update(Status="running", Running=True),
+        }
+        for field, change in changes.items():
+            with self.subTest(field=field):
+                runtime = InventoryCutoverRuntime()
+                runtime.after_backup = lambda change=change, runtime=runtime: change(runtime.items["b" * 64])
+                with self.assertRaisesRegex(Refusal, "candidate_changed|candidate_started_early"):
+                    self.publish(runtime)
+                self.assertNotIn("migration", runtime.calls)
+                self.assertEqual(runtime.activated, [])
 
 
 if __name__ == "__main__":

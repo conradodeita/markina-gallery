@@ -157,6 +157,14 @@ class Runtime:
         require(peers_digest(self.items(), excluded) == plan["peers"], "peers_changed")
 
     def revalidate(self, plan, candidates=()):
+        candidates = tuple(candidates)
+        if candidates:
+            require(len(candidates) == len(ROLES) and len(set(candidates)) == len(ROLES),
+                    "candidate_scope_invalid")
+            release = self.approval.selection["release"]
+            for role, identity in zip(ROLES, candidates):
+                self.verify_candidate(role, identity, plan, release,
+                                      {name(role, release, "staged")}, created=True)
         actual, _, _ = self.collect(self.manifest, candidates)
         assert_inventory_same(plan, actual, "revalidation")
 

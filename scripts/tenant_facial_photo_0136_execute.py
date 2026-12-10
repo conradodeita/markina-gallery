@@ -14,7 +14,7 @@ from scripts.tenant_facial_photo_0136_contract import (
 )
 
 
-def expand(runtime, plan, selected, manifest, journal):
+def expand(runtime, plan, selected, manifest, journal, *, candidates=()):
     """Never turn an uncertain prior DDL result into a second migration attempt."""
     revision = runtime.schema()
     if revision == FINAL:
@@ -27,7 +27,7 @@ def expand(runtime, plan, selected, manifest, journal):
     backup = runtime.backup(selected, plan, journal)
     require(isinstance(backup, dict) and set(backup) == {
         "snapshot_id", "archive_sha256", "archive_size_bytes", "validated_at"}, "backup_unverified")
-    runtime.revalidate(plan)
+    runtime.revalidate(plan, candidates)
     runtime.migrate(selected, manifest, journal)
     require(runtime.schema() == FINAL, "expansion_unverified")
     runtime.assert_expanded()
@@ -46,7 +46,7 @@ def publish(runtime, manifest, fingerprint, journal):
     for role in ROLES:
         candidates[role] = runtime.prepare_candidate(role, plan, selected[role], manifest, journal)
     runtime.revalidate(plan, candidates.values())
-    expand(runtime, plan, selected, manifest, journal)
+    expand(runtime, plan, selected, manifest, journal, candidates=candidates.values())
     runtime.revalidate(plan | {"schema": FINAL}, candidates.values())
     started = time.monotonic()
     for role in ROLES:

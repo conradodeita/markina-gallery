@@ -1,5 +1,25 @@
 # Evidências da preparação
 
+## Correção local e recuperação inventariada — 10/12/2026
+
+Teste novo usa a projeção real do inventário e a revalidação real dos candidatos, substituindo somente efeitos de host. Antes da correção, publish recusou após backup com changed_fields=[peers, peers_count], antes da migration. Depois: sequência completa com uma expansão e ativação apenas de API/web; alteração de imagem, nome, marcador, configuração, redes ou execução do candidato recusa antes da migration; worker facial alterado e candidato adicional continuam recusados. Não foi alterado fingerprint, produto, migration, módulos faciais, modelos ou dependências.
+
+Validação local: 32 testes Linux/Python 3.10 ARM64 (execute, inventory, diagnostics, oneoff, recovery, host, approval) e 14 testes Windows/Python 3.12 (contract, artifacts, attempt_tags), todos aprovados. Os oito testes de execute passaram novamente após ajustes de lint. `ci_local.py --base origin/main` aprovado: 45 contratos CI, Ruff dos módulos alterados, lint frontend com zero erros/32 avisos preexistentes e OpenSpec strict. Testes de produto/build anteriores permanecem reutilizáveis enquanto fontes/deps de API/web não mudarem; CI do SHA novo exigida. Ensaio sintético não comprova aceite autenticado de produção.
+
+Inventário `48541370886` concluiu com recovery_inventory_verified, revisão production aprovada por conradodeita, fingerprint `ccfa4266255ee9ba2fe76050d81969c28c4f9346acdc2bdbc7abaace464748c4`. Schema 0135, migration_success=false, zero tenants restritos e nenhum transitório. Estados/configurações de API/web coincidem com `48539584345`; inventariador confere imagens/redes e o mesmo digest dos peers. Dois candidatos parados identificados exatamente; detalhes/impacto em recovery-plan.md.
+
+Proprietário autorizou essa recuperação neste chat. Encaminhada [recuperação 48543101310](https://github.com/conradodeita/markina-gallery/actions/runs/48543101310), main/suporte `3ed3b3d1994f6dade74855ce044e07a070059a55`, operation recover, release `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, approval `ccfa4266255ee9ba2fe76050d81969c28c4f9346acdc2bdbc7abaace464748c4`. Despacho não comprova recuperação. A revisão production não será autoaprovada.
+
+Bloqueio delimitado em fonte: `tenant_facial_photo_0136_host.read_manifest` lê somente PRODUCT.json e exige support igual; prepare exige ausência de manifesto. Uma main nova recusará o manifesto existente, mesmo após fechar o journal. Não modificar/apagar/adotar o artefato remoto nem afrouxar o vínculo; resolver seleção/continuidade em desenho revisado antes de outra publicação.
+
+## Primeira publicação recusada — 10/12/2026
+
+[Publicação 48540628316](https://github.com/conradodeita/markina-gallery/actions/runs/48540628316) terminou failure às 12:00:33 UTC; execute começou às 11:58:04 UTC após revisão aprovada pelo proprietário. Diagnóstico: inventory_check=revalidation, changed_fields=[peers, peers_count], expected_hash=`f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, observed_hash=`1c40a4915e19b6ce7964d861cb5b90a8be73ea062bd6c2bfdaca49c985b1e79d`, recusa `tenant_facial_photo_0136_inventory_changed`. Não houve recibo published_verified.
+
+Código delimitado: a revalidação após o backup em expand não recebe os IDs dos dois candidatos parados criados por publish; assim os conta como peers. Essa conferência antecede a chamada de migration. Regressão e correção serão registradas abaixo; o schema/estado remoto ainda exige prova própria. Leitura pública posterior de `/` e `/api/health` retornou 200, sem comprovar versão/schema/consumidores.
+
+Encaminhado somente o [inventário de recuperação 48541370886](https://github.com/conradodeita/markina-gallery/actions/runs/48541370886), ref main/SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, release `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, approval none. Verify aprovado, execute waiting e revisão production pendente, sem temporizador. Nenhuma recuperação mutável, retry, downgrade, limpeza ou nova integração foi executada. Preservar a main para que o journal do SHA atual continue verificável.
+
 ## Publicação autorizada e encaminhada — 10/12/2026
 
 Após apresentação do inventário final e do plano concreto, o proprietário autorizou prosseguir com backup verificado, expansão 0136 e troca somente de API/web, ciente da pausa possível da interface e da preservação dos workers. Main reconferida em `3ed3b3d1994f6dade74855ce044e07a070059a55`; CI push `48532714289`, preparo `48537517680` e inventário `48539584345` continuam concluídos com sucesso.

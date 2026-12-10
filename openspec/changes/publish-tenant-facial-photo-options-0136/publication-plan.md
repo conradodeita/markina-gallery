@@ -1,5 +1,7 @@
 # Plano protegido de publicação dos interruptores faciais
 
+Estado posterior: a tentativa `48540628316` recusou antes da migration/troca. Inventário de recuperação confirmou schema 0135 e originais/peers preservados. Este plano é registro histórico; seguir `recovery-plan.md` para encerrar a tentativa, sem repetir esta publicação. Nova revisão de suporte exige reconciliação do manifesto e inventário/autorização próprios.
+
 ## Estado e limite de autorização
 
 Preparo concluído com `prepared_verified` na [execução 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680), suporte/main `3ed3b3d1994f6dade74855ce044e07a070059a55`, produto `a5afe4a7c166844be395d167cbe0c8aa18c974d7`. CI push da main `48532714289` aprovada. API/web ainda usam as imagens anteriores; nenhuma migration ou troca foi executada.
