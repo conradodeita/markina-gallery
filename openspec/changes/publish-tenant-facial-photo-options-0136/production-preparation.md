@@ -36,4 +36,6 @@ Após o preparo aprovado, conferir seu recibo e obter novo inventário para vinc
 
 ## Status
 
-Inventário verificado; preparo ainda não autorizado nem despachado. Main preservada para manter válidos SHA e fingerprint. Checkpoint documental local, sem push ou integração enquanto isso invalidaria a execução proposta.
+Inventário verificado e preparo autorizado expressamente pelo proprietário neste chat após apresentação deste plano. Encaminhada a [execução 48460572148](https://github.com/conradodeita/markina-gallery/actions/runs/48460572148), operação `prepare`, SHA `2bb20ac7b80abac48c57e440a5358c9615f26185`, com release/approval iguais ao fingerprint acima. Job verify aprovado; execute em waiting, aguardando revisão humana do environment production, sem temporizador. Nenhum preparo remoto foi executado até essa conferência. Expansão e troca não estão autorizadas.
+
+Main preservada para manter válidos SHA e fingerprint. Checkpoint documental local, sem push ou integração enquanto isso invalidaria a execução pendente.

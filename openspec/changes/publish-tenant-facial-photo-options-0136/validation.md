@@ -1,5 +1,9 @@
 # Evidências da preparação
 
+## Preparo autorizado e aguardando revisão protegida
+
+O proprietário autorizou expressamente somente o preparo após revisar o inventário e o plano. Main novamente conferida em `2bb20ac7b80abac48c57e440a5358c9615f26185`, sem avanço. Encaminhada [execução 48460572148](https://github.com/conradodeita/markina-gallery/actions/runs/48460572148), `operation=prepare`, `release=approval=d3e9ac134c19fcc251dbd208e158f6598252aa50a5186a40d5aa49a2672a4d0a`. A consulta confirmou título e SHA exatos, verify com sucesso e execute em waiting, com deployment pendente para production e sem temporizador. A revisão técnica protegida continua dependendo do proprietário no GitHub; o job remoto ainda não começou. Migration, troca e recuperação permanecem fora desta autorização, e a task 5.1 segue pendente até os candidatos/provas serem conferidos.
+
 ## Inventário concluído e próximo gate de preparo
 
 [Inventário 48459055876](https://github.com/conradodeita/markina-gallery/actions/runs/48459055876) confirmado como `completed/success`, título `Tenant facial photo 0136 inventory none none`, SHA `2bb20ac7b80abac48c57e440a5358c9615f26185`. Ambos os jobs passaram e o recibo retornou `inventory_verified`, fingerprint `d3e9ac134c19fcc251dbd208e158f6598252aa50a5186a40d5aa49a2672a4d0a`. Schema 0135, imagem web conforme o pin, runtime exigido saudável, 91 peers preservados no plano, 1 job facial em processamento, 33 queued, zero esperas no tenant e 113.968.881.664 bytes livres. Contagens agregadas não distinguem buscas de indexação/cleanup nem comprovam latência das consultas reais.
