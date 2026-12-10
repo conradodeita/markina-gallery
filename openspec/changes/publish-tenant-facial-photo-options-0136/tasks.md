@@ -25,7 +25,7 @@
 
 ## 5. Gates operacionais separados
 
-- [ ] 5.1 Após autorização específica do proprietário e do ambiente protegido, obter inventário atual e preparar artefatos remotos aprovados. Conferir compatibilidade dos runtimes efetivos com as provas locais e apresentar imagens, fingerprints, schema, portas/domínio, backup, limites e pausa medida. Divergência exige reconciliação, sem trocar serviços nesta task.
+- [x] 5.1 Após autorização específica do proprietário e do ambiente protegido, obter inventário atual e preparar artefatos remotos aprovados. Conferir compatibilidade dos runtimes efetivos com as provas locais e apresentar imagens, fingerprints, schema, portas/domínio, backup, limites e pausa medida. Divergência exige reconciliação, sem trocar serviços nesta task.
 - [ ] 5.2 Somente após aprovação do inventário e plano concretos, executar expansão/troca autorizadas e verificar schema, peers, saúde local/HTTPS e retomada. Registrar journal/recibo, limites e eventual bloqueio de aceite autenticado; não criar buscas biométricas reais como teste nem declarar conclusão sem evidência.
 
 ## 6. Reconciliação da falha de preparo
@@ -40,7 +40,7 @@
 
 ## Workflow follow-up
 
-- Checkpoint: 15/17 tasks concluídas. Main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push aprovada. Prepare `48537517680` concluiu com prepared_verified e manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596`; candidatos não ativados, legados preservados. Inventário final `48539584345` encaminhado, verify aprovado e execute aguardando revisão production. Plano de expansão/troca em `publication-plan.md` ainda sem fingerprint final/autorização. 5.1 segue pendente até fechar esse inventário/plano; 5.2 não autorizada. A mudança histórica dos peers não foi identificada individualmente.
+- Checkpoint: 16/17 tasks concluídas. Main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push aprovada. Prepare `48537517680` e inventário final `48539584345` aprovados, candidatos/provas/manifesto confirmados e peers estáveis. Fingerprint de publicação `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`. Task 5.1 concluída; plano completo em `publication-plan.md`, incluindo pausa possível da interface e preservação dos workers. Somente 5.2 resta: aguarda autorização específica de expansão/troca e revisão protegida; nada foi publicado. A mudança histórica dos peers não foi identificada individualmente.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

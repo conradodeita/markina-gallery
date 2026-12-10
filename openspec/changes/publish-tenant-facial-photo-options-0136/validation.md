@@ -1,5 +1,13 @@
 # Evidências da preparação
 
+## Inventário final aprovado e plano fechado — 10/12/2026
+
+[Inventário 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345) confirmado completed/success no SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`; recibo inventory_verified, fingerprint `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596` presente. Imagens atuais de API/web coincidem com os candidatos preparados; legadas também presentes e preservadas. O coletor repetiu as provas dos candidatos e revalidou sua observação sem drift.
+
+Runtime saudável no schema 0135; mesmas identidades/configurações de API/web, backup e redes; 91 peers com hash estável `f23b87a7068fb9a824e1efabd2eb58f20a3349d1da66d81f07717e89a2fa5b15`. Amostra com 11 jobs queued, nenhum processing, zero esperas no tenant e 113.000.538.112 bytes livres. Main reconferida e sem avanço.
+
+Task 5.1 concluída: `publication-plan.md` apresenta imagens/provas/fingerprint exatos, schema, entrada, backup a executar/verificar antes do DDL, limites de lock/statement e parada/saúde, pausa sintética medida (3,920 s) distinguida da duração real de produção ainda desconhecida e estratégia condicionada de recuperação. Nenhum writer/worker foi parado nesta preparação; migration e troca ainda não executadas. Somente a autorização explícita de publicação e o gate protegido bloqueiam 5.2. Checkpoint documental local mantém o SHA aprovado; não sincronizar/arquivar antes de publicação/aceite.
+
 ## Preparo isolado concluído — 10/12/2026
 
 [Preparo 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680) confirmado `completed/success`, título/inputs e SHA `3ed3b3d1994f6dade74855ce044e07a070059a55` exatos. Execute entre 11:40:12 e 11:43:14 UTC, com fases até completed e recibo prepared_verified. Manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596`, produto `a5afe4a7c166844be395d167cbe0c8aa18c974d7`.

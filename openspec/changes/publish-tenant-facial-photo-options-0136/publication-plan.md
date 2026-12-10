@@ -4,7 +4,7 @@
 
 Preparo concluído com `prepared_verified` na [execução 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680), suporte/main `3ed3b3d1994f6dade74855ce044e07a070059a55`, produto `a5afe4a7c166844be395d167cbe0c8aa18c974d7`. CI push da main `48532714289` aprovada. API/web ainda usam as imagens anteriores; nenhuma migration ou troca foi executada.
 
-Este documento prepara a revisão operacional, não autoriza publicação. O fingerprint definitivo depende do [inventário final 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345), encaminhado somente como inventory, ainda sem recibo confirmado neste checkpoint. Não reutilizar o fingerprint do preparo como aprovação de publish.
+Este documento prepara a revisão operacional, não autoriza publicação. O [inventário final 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345) concluiu com inventory_verified no SHA exato. Fingerprint exclusivo de publicação: `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`. Não reutilizar o fingerprint do preparo como aprovação de publish.
 
 ## Candidatos preparados
 
@@ -21,7 +21,9 @@ O execute do preparo durou 3 min 2 s (11:40:12–11:43:14 UTC de 10/12/2026), pr
 
 ## Inventário e entrada a reconfirmar
 
-Projeto `markina-gallery`, host inventariado `clearbudget-vnic`, aplicação `https://markina.pickyourpic.com.br`, entrada existente `127.0.0.1:8080`. Não criar portas/subdomínios nem alterar infraestrutura de terceiros. O último inventário anterior ao preparo confirmou API `a032fdc1b503`, web `97c3377098a6`, schema `20261207_0135`, serviços exigidos saudáveis e 91 peers. O inventário final precisa confirmar essas identidades, os candidatos, manifesto, backup, recursos livres, atividade agregada e fingerprint antes da aprovação.
+Projeto `markina-gallery`, host inventariado `clearbudget-vnic`, aplicação `https://markina.pickyourpic.com.br`, entrada existente `127.0.0.1:8080`. Não criar portas/subdomínios nem alterar infraestrutura de terceiros. O inventário final confirmou API `a032fdc1b503`, web `97c3377098a6`, schema `20261207_0135`, serviços exigidos saudáveis e 91 peers com hash `f23b87a7068fb9a824e1efabd2eb58f20a3349d1da66d81f07717e89a2fa5b15`. Candidatos atuais e manifesto coincidem com a seção anterior; imagens legadas continuam preservadas. Main reconferida e sem avanço.
+
+Disco livre: 113.000.538.112 bytes (aproximadamente 105,2 GiB). Amostra agregada de filas: 11 jobs queued, nenhum processing, zero esperas no tenant. Esses valores não congelam a fila; os consumidores continuam trabalhando. Backup: mesmo worker `a5621dafa0c9`, imagem `sha256:5c66ae1482a8a4f22bbb03e61b828bf7c9787613830e65a098b90c90b5be1dea`, configuração com hash `7561d4bdfeb09abd2908918329910229009995d42d7080ba055d2bfb297a453a`. Esse binding confirma a fonte do backup, não um backup novo já executado. A execução de publicação precisa produzir e verificar o snapshot consistente antes do DDL; falha impede a expansão.
 
 ## Efeitos propostos para uma execução autorizada
 
@@ -45,4 +47,6 @@ Se qualquer preferência restrita já tiver sido salva, recusar retorno automát
 
 ## Próximo gate
 
-Obter o recibo do inventário final, preencher seu fingerprint e confirmar recursos/backup/identidades. Apresentar esse plano ao proprietário para autorização explícita de expansão/troca. Até lá, task 5.1 permanece pendente pelo fechamento do inventário/plano e 5.2 permanece não autorizada.
+Inventário final, fingerprint, candidatos/provas, entrada, recursos e binding do backup conferidos. Task 5.1 concluída com os limites acima. Solicitar autorização explícita do proprietário para publicar somente esse produto com backup verificado, expansão 0136 e troca de API/web, admitindo a pausa temporária de interface descrita, preservando workers, jobs e artefatos anteriores.
+
+Task 5.2 permanece não autorizada. Após a autorização específica, encaminhar `publish`, release e approval iguais a `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, no SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, ainda sujeito à revisão do environment production. Não autoaprovar o gate. Inventário/SHA divergentes exigem nova revisão antes de efeitos; falha não autoriza recuperar sem o inventário/gate próprios.
