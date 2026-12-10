@@ -1,5 +1,9 @@
 # Plano de preparo protegido dos interruptores faciais
 
+## Preparo confirmado
+
+Execução `48537517680` concluída com prepared_verified e manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596`. Nenhuma imagem foi ativada. Próxima etapa: inventário final `48539584345`, sujeito à revisão protegida, e apresentação do `publication-plan.md` ao proprietário. As seções seguintes preservam os snapshots anteriores; a autorização de preparo não autoriza expansão ou troca de serviços.
+
 ## Nova tentativa com referências separadas — 10/12/2026
 
 [Inventário 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467) aprovado em `3ed3b3d1994f6dade74855ce044e07a070059a55`; main reconferida sem avanço e CI push `48532714289` verde. Fingerprint atual `e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. Nenhum fingerprint antigo será reutilizado.

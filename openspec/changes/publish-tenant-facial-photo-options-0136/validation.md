@@ -1,5 +1,15 @@
 # Evidências da preparação
 
+## Preparo isolado concluído — 10/12/2026
+
+[Preparo 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680) confirmado `completed/success`, título/inputs e SHA `3ed3b3d1994f6dade74855ce044e07a070059a55` exatos. Execute entre 11:40:12 e 11:43:14 UTC, com fases até completed e recibo prepared_verified. Manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596`, produto `a5afe4a7c166844be395d167cbe0c8aa18c974d7`.
+
+API candidata `sha256:0a3ed381181296f667e2206962c7486ce152d3ae3cb828e2862c8172420d3798`, prova `18a12c4d3b5d965c3d09d4c516ab6f1995478fa3771eb41e4ef18ad8767a017c`. Web candidata `sha256:126ebf61bfd4c9894ce329301791011c278f004891a83e43d3773989401a5230`, prova `08bab777d4b73acd99750cf90fd6ed8be69be7e120561bf25dea33677a15bfe9`. A revalidação após o build passou antes de escrever o manifesto; nenhuma imagem foi ativada e schema não mudou. Imagens legadas permanecem fora da troca.
+
+Main novamente conferida e sem avanço. Encaminhado somente o [inventário final 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345), operation inventory, release/approval none, para reconferir o par preparado e emitir fingerprint próprio. Plano de publicação em `publication-plan.md`, ainda sem fingerprint final e sem autorização de execução. Não confundir sucesso do preparo com publicação ou prova de busca real.
+
+Consulta confirmou verify com sucesso, execute em waiting e deployment pendente no environment production, sem temporizador. O job remoto do inventário final ainda não começou. OpenSpec strict aprovado para a documentação; checkpoint local preserva a main/SHA e as provas dos candidatos.
+
 ## Inventário atual verificado — 10/12/2026
 
 [Inventário 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467) confirmado `completed/success`, SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, título `Tenant facial photo 0136 inventory none none`. Recibo `inventory_verified`, fingerprint `e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. API/web e schema/backup preservados; hash dos 91 peers igual ao inventário anterior. Referências atuais de API/web ausentes, legadas presentes, manifesto ausente. Amostra: 11 jobs queued, nenhum processing, zero esperas no tenant e 113.097.588.736 bytes livres. Main reconferida sem avanço.
