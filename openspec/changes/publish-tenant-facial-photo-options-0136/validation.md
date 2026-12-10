@@ -1,5 +1,52 @@
 # Evidências da preparação
 
+## Implementação local autorizada
+
+O proprietário aprovou a proposta neste chat, mantendo a separação de operações no servidor. Task 1.1: três testes unittest passaram em 2,57 s, fixando produto `a5afe4a7`, cadeia 0135 → 0136 e SHA-256 `59c5b20362bbdc043baba5c2cbd79f67e0c5cde80227d02de6a541713cb3c412`. Casos verificam recusa de revisão/conteúdo/SHA inválidos, fonte anterior desconhecida e regressão no módulo facial. Limites inicialmente fixados: lock 250 ms e statement 2 s, ainda sujeitos à prova PostgreSQL e apresentação operacional.
+
+## Compatibilidade e contenção local — tasks 1.2 e 1.3
+
+- PostgreSQL 17.11 em container próprio, imagem local `266d3c257594`, tmpfs, 1 CPU/1 GiB e porta exclusiva `127.0.0.1:15470`; preservados os três containers Evolution preexistentes.
+- Três testes reais do executor passaram em 6,11 s: projeção SQL anterior preservada, defaults, recusa de replay, contenção por escritor real (SQLSTATE `55P03`, lock limitado a 250 ms e sessão concorrente utilizável) e rollback das duas colunas/revisão após falha na pós-condição. Statement timeout de 2 s na conexão efetiva.
+- Integração facial PostgreSQL: um teste passou em 19,41 s; oito pedidos por região, duas contas, claims persistidos antes do DDL, mesmos consumidores retomando os pedidos após a expansão. Resultados/escopo isolados; o pedido expirado mantém o tratamento existente. Reutiliza processamento, autorização e persistência reais; provedor facial sintético, sem modelos ou dados reais.
+- Limitação: cobre fontes do repositório e projeções SQL anteriores, não as imagens efetivas do host. A prova dos runtimes instalados depende da task 5.1. Os tempos locais não demonstram latência ARM nem aceitação operacional.
+
+## Artefatos locais — task 2.1
+
+Cinco testes de contrato passaram em 5,24 s: imagem ARM64 estende camadas da base exata e mantém Config; API preserva todos os módulos fora dos três arquivos revisados, pacotes, modelos e metadados; web conserva versões de Node/Next/React; manifesto recusa produto errado, par incompleto e imagem reutilizada. Preparador nativo usa overlay sem rede na API e build web a partir da imagem Node/OS efetiva, com lockfile fixado, sem alterar serviços ativos. Preparo remoto e provas das imagens reais continuam não executados e sujeitos à task 5.1.
+
+## Inventário local — task 2.2
+
+Quatro testes passaram em Python 3.10/Linux (imagem local, sem rede), em 2,86 s. Conferem fingerprint determinístico, omissão de ambiente privado, detecção de drift de memória do consumidor, recusa de runtime ausente/estrangeiro/não saudável e de coleta incompleta, além da fronteira SQL fixa READ ONLY sem escrita/sinal. Progresso de fila/contagem de espera é observação agregada separada do fingerprint, para não invalidar aprovação apenas porque o worker continuou trabalhando. Nenhuma consulta no host de produção foi feita.
+
+## Gate do workflow — task 2.3
+
+Três testes Python 3.10/Linux passaram em 0,26 s: prepare/publish exigem fingerprint igual ao inventário, recuperação exige fingerprint próprio; o run é manual/main/tentativa única/SHA/título exatos com CI e revisão do proprietário; o workflow não tem trigger push e mantém environment production, lock/serialização compartilhados e SSH estrito. O primeiro ensaio identificou ausência de git na imagem mínima de teste; o teste de aprovação passou a mockar somente essa fronteira externa, cuja implementação real já está coberta pelos testes de contrato executados com git no Windows. Nenhum gate foi afrouxado e nenhum workflow foi despachado.
+
+## Expansão, troca e recuperação — tasks 3.1 a 3.3
+
+- Cinco testes da sequência passaram: backup e inventário antecedem a expansão, schema/backup inválidos impedem DDL, retomada de expansão verificada não reaplica Alembic, ambos os candidatos são preparados antes dos efeitos e falha de saúde mantém 0136 sem rollback automático.
+- Três testes de one-shot passaram em Python 3.10/Linux: processo de migration sem mounts/portas no namespace do DB, entrada privada fora do journal, backup inválido retido e resposta perdida após commit sem retry/cleanup automático.
+- Docker real local, Python nativo AMD64: dois testes passaram em 21,00 s. Conferiram clonagem com original ativo e configuração preservada; parada SIGTERM cooperativa; renomeação/ativação/saúde; retorno ao mesmo original e retenção do candidato; timeout mantém processo ativo e política de restart original, sem SIGKILL. Ativação e saúde sintéticas: 3,920 s. Esse tempo não estima pausa de produção nem latência ARM.
+- O primeiro ensaio Docker usou Python ARM emulado e healthcheck de fixture de 1 s: houve timeout de saúde antes da troca. O log comprovou timeout do próprio probe emulado. Corrigido o harness para imagem nativa local e timeout de probe de 5 s; repetição aprovada, sem alterar a política operacional de saúde/parada ou os runtimes reais. Todos os recursos descartáveis dos ensaios foram removidos por IDs/labels próprios.
+- Cinco testes de recuperação passaram: restauração limitada ao par e preservação de 0136, preferência restrita bloqueando antes de efeitos, mudança durante parada graciosa retomando a API nova sem retornar à antiga, drift/identidade desconhecida recusados e descoberta do candidato exato após resposta de criação perdida.
+- Integração dos contratos em Linux: 22 testes passaram em 0,59 s, incluindo closure do loader de módulos fixados no SHA e inventário que não escreve estado/prepara imagens/publica. Autorização de produção, imagens efetivas, backup real, smokes autenticados e pausa real continuam não executados e bloqueados nas tasks 5.1/5.2.
+
+## Checkpoint de integração local
+
+- `openspec validate --strict --all --no-interactive`: 238 itens aprovados, zero falhas. Diff revisado e `git diff --cached --check` aprovado, sem segredos/dados/artefatos de ensaio. Próximo gate: CI do suporte na branch de trabalho e revisão do PR; merge e operações remotas não estão autorizados por este checkpoint.
+
+- Após revisão de contenção de recursos, o build web foi isolado em processo transitório limitado (1 CPU/2 GiB, sem swap adicional), mantendo a imagem Node/OS exata; probes limitados a 0,5 CPU/512 MiB. O preparo recusa menos de 8 GiB livres, sem limpar disco. Dez testes de artefatos/contrato passaram em 7,69 s, incluindo a fronteira de CPU/memória, único diretório de build e ausência de portas publicadas. Compilação real sobre imagens efetivas permanece pendente da autorização de preparo da task 5.1.
+- PostgreSQL sintético encerrado por SIGTERM e removido após conferir ID completo/nome/label e saída zero. Porta 15470 liberada; restam somente os três containers Evolution preexistentes, com os mesmos IDs. Nenhuma rede de ensaio permaneceu e nenhum volume persistente foi criado.
+
+- Gate pré-push `python scripts/ci_local.py --base origin/main` aprovado: 45 contratos rápidos de CI, Ruff dos módulos alterados e backend completo, lint frontend sem erros (32 avisos preexistentes) e OpenSpec strict. A suíte integral, builds de imagens e Gitleaks do SHA continuam como gates do GitHub Actions.
+- Repetição dos contratos de host/inventário/aprovação/one-shot/sequência/recuperação após revisão: 23 testes passaram em Linux em 0,67 s, incluindo recusa de API ativa adicional. Nenhuma fonte do produto foi alterada no fechamento; `git diff --exit-code origin/main -- backend/app backend/migrations frontend docker` passou.
+
+- Repetição final PostgreSQL pelos pontos de entrada da CI: quatro testes passaram em 17,20 s, incluindo os três contratos de migration e a integração facial com oito pedidos em duas contas. As versões/contagens sintéticas foram preservadas.
+- Contrato/fonte/artefatos/sequência: 14 testes passaram em 7,52 s após fixar a proveniência da web. O inventário protegido `48156515168` associa a imagem `sha256:eb2dd415e427d784d242445590bca6890cdac5242bd10d43ef99fc3d91925f74` à publicação `48157032539`; `git diff b24e76e0 a663605a -- frontend` não tem alterações. Não é inventário atual do host.
+- Ruff direcionado para Python 3.10 aprovado. Não foi identificado código funcional obsoleto elegível para remoção. Reutilizados lock, journal, loader fixado no SHA, autorização do proprietário, cliente Docker, backup e modelagem/peer proofs existentes, sem alterar executores históricos. O contrato de configuração deste canal conserva todas as labels anteriores; normaliza somente a representação já comprovada `OomKillDisable=null/false`.
+- Main reconsultada por fetch: continua `a5afe4a7c166844be395d167cbe0c8aa18c974d7`. Fontes de produto, dependências, Dockerfiles e migrations não foram modificados; a CI verde do produto permanece evidência válida. Novos testes operacionais foram ligados ao backend-quality, e contratos PostgreSQL ao shard de backend. A CI do suporte ainda é um gate separado.
+
 ## CI pós-merge confirmada
 
 - [PR #541](https://github.com/conradodeita/markina-gallery/pull/541) integrado em `a5afe4a7c166844be395d167cbe0c8aa18c974d7`; main reconsultada por fetch e ainda nessa revisão durante a preparação.
@@ -14,6 +61,6 @@
 
 ## Escopo desta preparação
 
-Somente planejamento em branch `codex/plan-tenant-facial-photo-options-0136`, no worktree da tarefa. A regra genérica de parada de escritores e a parada graciosa do worker estão preservadas na spec consolidada; as exceções propostas existem apenas no delta ainda não aprovado. Código operacional não implementado, 0/13 tasks concluídas, sem alterações em produção. Nenhuma limpeza de código funcional é necessária nesta fase documental.
+Planejamento e implementação local em branch `codex/plan-tenant-facial-photo-options-0136`, no worktree da tarefa. Proposta aceita pelo proprietário após a apresentação dos artefatos. A regra genérica de parada de escritores permanece na spec consolidada; a exceção aprovada está no delta, aguardando publicação/revisão antes da sincronização. As tasks de implementação 1.1 a 3.3 foram validadas localmente. Integração/CI do suporte, inventário/preparo remoto e publicação continuam separados; nenhuma alteração em produção foi executada.
 
 `openspec status --change publish-tenant-facial-photo-options-0136`: quatro artefatos de planejamento completos. `openspec validate publish-tenant-facial-photo-options-0136 --strict`: aprovado. Conteúdo revisado contra a migration aditiva, os dois requisitos consolidados alterados no delta e os recibos históricos; somente os arquivos novos desta proposta fazem parte do diff. A conferência estrutural não representa ensaio de migração/publicação.

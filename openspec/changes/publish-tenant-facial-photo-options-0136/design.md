@@ -32,6 +32,12 @@ Referência histórica de entrada: `https://markina.pickyourpic.com.br`, projeto
 
 ## Risks / Trade-offs
 
+Complemento de implementação aprovado no escopo de preservação: o preparo da API adiciona somente os três módulos revisados e o pacote operacional à imagem efetiva, sem instalar dependências; o build da web parte da imagem Node/OS efetiva e usa `npm ci --include=dev` apenas no estágio de compilação. A imagem web de entrada fica fixada em `sha256:eb2dd415e427d784d242445590bca6890cdac5242bd10d43ef99fc3d91925f74`, vinculada ao inventário protegido `48156515168` e à publicação `48157032539`, produto `b24e76e02c85627437686b3ce0298053af61b34e`. A árvore Git `frontend` desse produto é idêntica à de `a663605a`, base da implementação. Essa comparação e o digest de publicação fornecem proveniência além da label da imagem. Outra imagem/fonte de entrada exige reconciliação, sem atualização automática do pin. O inventário real ainda não foi executado.
+
+A recuperação verifica preferências antes de tocar serviços e novamente depois da parada graciosa da API candidata, com recusa de escritor adicional. Se uma gravação admitida durante a parada desligou uma preferência, retoma o mesmo candidato e recusa o retorno à API antiga. Não altera o valor da preferência nem deixa a API antiga ignorá-la.
+
+O compilador transitório da web tem teto de 1 CPU, 2 GiB sem swap adicional, 256 PIDs e diretório temporário próprio; probes têm 0,5 CPU/512 MiB. O preparo exige ao menos 8 GiB livres observados no filesystem de estado. Esses limites valem somente para processos descartáveis de preparo, sem editar limites dos serviços ativos. A compilação usa rede para o lockfile npm; montagem final das imagens e probes não usam rede. O inventário/preparo real precisa confirmar a folga e medir a execução sob esses limites antes de solicitar a publicação.
+
 - [DDL espera o tenant e atrasa outras transações] → lock timeout curto, limite de duração, teste de contenção e falha sem retry persistente; a expansão não é isenta de locks.
 - [Regressão de runtime distribuído com versões diferentes] → comparação das fontes/imagens efetivas e ensaio antigo/novo, sem atualização de workers como atalho.
 - [Pausa de API/web perceptível] → medida e aprovação explícita; preservação de processamento não equivale a disponibilidade contínua da interface.
@@ -49,4 +55,4 @@ Referência histórica de entrada: `https://markina.pickyourpic.com.br`, projeto
 
 ## Review Status
 
-Proposta não aprovada; implementação operacional não iniciada. Pendências de decisão: aceite da exceção estreita de migration com escritores ativos e do limite de disponibilidade de API/web. Os valores concretos de timeout/pausa dependem do ensaio local, devem caber no contrato e voltarão no plano de execução, sem autorização operacional presumida.
+Proposta aprovada pelo proprietário após a apresentação dos artefatos, para implementação e testes locais/CI. A exceção estreita de migration com escritores ativos integra essa aprovação de desenho. Os valores concretos de timeout/pausa dependem do ensaio local, devem caber no contrato e voltarão no plano de execução, sem autorização operacional presumida. Eventual pausa de API/web só será aceita operacionalmente após medida e autorização próprias.
