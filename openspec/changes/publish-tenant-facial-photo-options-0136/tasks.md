@@ -40,7 +40,7 @@
 
 ## Workflow follow-up
 
-- Checkpoint: 16/17 tasks concluídas. Main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push aprovada. Prepare `48537517680` e inventário final `48539584345` aprovados, candidatos/provas/manifesto confirmados e peers estáveis. Fingerprint de publicação `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`. Task 5.1 concluída; plano completo em `publication-plan.md`, incluindo pausa possível da interface e preservação dos workers. Somente 5.2 resta: aguarda autorização específica de expansão/troca e revisão protegida; nada foi publicado. A mudança histórica dos peers não foi identificada individualmente.
+- Checkpoint: 16/17 tasks concluídas. Main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push, preparo e inventário final aprovados. Fingerprint `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`. Proprietário autorizou a expansão/troca após apresentação de `publication-plan.md`; publish `48540628316` encaminhado, ainda sujeito à revisão protegida. 5.2 permanece pendente até executar e conferir recibo/saúde/schema/peers. Não declarar publicação a partir do despacho; workers, dados e candidatos anteriores permanecem protegidos. A mudança histórica dos peers não foi identificada individualmente.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

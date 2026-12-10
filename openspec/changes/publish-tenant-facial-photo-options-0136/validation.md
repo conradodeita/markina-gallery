@@ -1,5 +1,13 @@
 # Evidências da preparação
 
+## Publicação autorizada e encaminhada — 10/12/2026
+
+Após apresentação do inventário final e do plano concreto, o proprietário autorizou prosseguir com backup verificado, expansão 0136 e troca somente de API/web, ciente da pausa possível da interface e da preservação dos workers. Main reconferida em `3ed3b3d1994f6dade74855ce044e07a070059a55`; CI push `48532714289`, preparo `48537517680` e inventário `48539584345` continuam concluídos com sucesso.
+
+Encaminhada [publicação protegida 48540628316](https://github.com/conradodeita/markina-gallery/actions/runs/48540628316), `operation=publish`, `release=approval=f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`. Primeira consulta: queued. A revisão do ambiente protegido permanece separada e não será autoaprovada. Esse despacho não é recibo de publicação; 5.2 permanece pendente até execução e verificações, e a main deve ficar preservada enquanto o gate estiver pendente.
+
+Revisão protegida confirmada via GitHub como approved pelo proprietário `conradodeita` para production; verify passou e execute começou às 11:58:04 UTC de 10/12/2026 (08:58:04 BRT). Acompanhamento iniciado até conclusão/falha, sem automação ou polling de CI. Durante a execução, leitura pública de `/` e `/api/health` retornou 200; isso prova acesso público naquele instante, não versão nova, schema, workers ou sucesso do backup. Nenhuma confirmação de publicação é antecipada sem o recibo final.
+
 ## Inventário final aprovado e plano fechado — 10/12/2026
 
 [Inventário 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345) confirmado completed/success no SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`; recibo inventory_verified, fingerprint `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596` presente. Imagens atuais de API/web coincidem com os candidatos preparados; legadas também presentes e preservadas. O coletor repetiu as provas dos candidatos e revalidou sua observação sem drift.
