@@ -21,7 +21,7 @@
 ## 4. Revisão e integração do suporte
 
 - [x] 4.1 Revisar diff, consumidores e reuso delimitado; registrar manutenção elegível ou ausência de oportunidade segura. Executar OpenSpec strict, lint e testes operacionais/integração proporcionais, incluindo política de workflow e regressões afetadas. Reutilizar a CI do produto enquanto fontes/deps não mudarem; não declarar prova de produção com ensaios sintéticos.
-- [ ] 4.2 Criar PR restrito ao suporte operacional após gates pré-push e confirmar CI; integrar somente após autorização humana específica de merge. Registrar SHA/recibo e estado das demais operações sem polling contínuo quando só CI estiver pendente.
+- [x] 4.2 Criar PR restrito ao suporte operacional após gates pré-push e confirmar CI; integrar somente após autorização humana específica de merge. Registrar SHA/recibo e estado das demais operações sem polling contínuo quando só CI estiver pendente.
 
 ## 5. Gates operacionais separados
 
@@ -30,7 +30,7 @@
 
 ## Workflow follow-up
 
-- Checkpoint local: 10/13 tasks concluídas. A task 4.2 aguarda envio/CI do suporte e autorização específica de merge; 5.1/5.2 estão bloqueadas exclusivamente pela ausência das respectivas autorizações operacionais. Isso não autoriza despachar inventário/preparo remoto ou publicação.
+- Checkpoint: 11/13 tasks concluídas. PR #542 integrado na main `2bb20ac7b80abac48c57e440a5358c9615f26185`, com CI push `48454777487` aprovada. Após pedido de prosseguimento, somente o inventário `48459055876` foi encaminhado; seu job execute aguarda aprovação humana do environment production. Preparo, expansão e troca continuam sem autorização. A task 5.1 permanece pendente; ver `validation.md`.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

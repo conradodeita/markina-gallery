@@ -1,5 +1,13 @@
 # Evidências da preparação
 
+## Integração e gate do inventário — 09/12/2026
+
+- [PR #542](https://github.com/conradodeita/markina-gallery/pull/542) integrado após pedido de prosseguimento do proprietário, com head `2d8888d036d27f12a7f57cd7834e750b3e5fb6bf` e merge `2bb20ac7b80abac48c57e440a5358c9615f26185`. A árvore do merge corresponde ao head aprovado; fontes do produto permanecem iguais às da main anterior.
+- [CI push 48454777487](https://github.com/conradodeita/markina-gallery/actions/runs/48454777487) concluída com `success` no SHA integrado; todos os checks aplicáveis passaram e os jobs de publicação ficaram `skipped`. Main reconsultada por fetch e sem avanço no início da etapa seguinte. Task 4.2 concluída.
+- Após novo pedido de prosseguimento, encaminhada exclusivamente a operação manual `inventory`, com `release=none`, `approval=none`, workflow `tenant-facial-photo-0136-publication.yml`, ref main e SHA `2bb20ac7b80abac48c57e440a5358c9615f26185`: [execução 48459055876](https://github.com/conradodeita/markina-gallery/actions/runs/48459055876).
+- Conferência pelo GitHub: título `Tenant facial photo 0136 inventory none none`, job `verify` aprovado, job `execute` em `waiting`, deployment pendente no environment `production`, sem temporizador. A revisão humana protegida ainda não foi feita; o job remoto não começou. Nenhum inventário atual do host foi obtido, e preparo, migration, troca ou recuperação não foram executados.
+- Este é um checkpoint documental local. Preservar a main no SHA da execução pendente: a aprovação e o loader conferem a revisão exata. Não enviar/integrar este registro enquanto isso invalidaria uma operação pendente. Após a revisão/execução, atualizar o recibo e prosseguir somente com etapas autorizadas; a operação `prepare` ainda requer decisão própria sobre o inventário real.
+
 ## Implementação local autorizada
 
 O proprietário aprovou a proposta neste chat, mantendo a separação de operações no servidor. Task 1.1: três testes unittest passaram em 2,57 s, fixando produto `a5afe4a7`, cadeia 0135 → 0136 e SHA-256 `59c5b20362bbdc043baba5c2cbd79f67e0c5cde80227d02de6a541713cb3c412`. Casos verificam recusa de revisão/conteúdo/SHA inválidos, fonte anterior desconhecida e regressão no módulo facial. Limites inicialmente fixados: lock 250 ms e statement 2 s, ainda sujeitos à prova PostgreSQL e apresentação operacional.
