@@ -1,5 +1,9 @@
 # Plano de recuperação da tentativa recusada
 
+## Resultado autorizado
+
+Proprietário autorizou este plano no chat e aprovou o gate production. A [recuperação 48543101310](https://github.com/conradodeita/markina-gallery/actions/runs/48543101310) concluiu com `recovered_verified`, schema `20261207_0135` e os mesmos IDs originais de API/web abaixo. O executor verifica peers após as duas restaurações, saúde/schema e HTTP antes do recibo. GET público posterior da aplicação e de `/api/health`: HTTP 200. Main permaneceu no suporte aprovado. Não houve nova publicação ou migration; detalhes em validation.md.
+
 ## Inventário verificado
 
 O [inventário somente leitura 48541370886](https://github.com/conradodeita/markina-gallery/actions/runs/48541370886) concluiu com `recovery_inventory_verified`, após revisão production do proprietário `conradodeita`. SHA de suporte/main mantido em `3ed3b3d1994f6dade74855ce044e07a070059a55`.
