@@ -36,15 +36,17 @@ class ArtifactTests(unittest.TestCase):
             calls.append(args)
             return ("sha256:" + "a" * 64).encode() if len(calls) == 1 else b""
 
-        self.assertEqual(artifacts.prepared_images(run), {
-            "api": {"present": True, "image": "sha256:" + "a" * 64}, "web": {"present": False}})
-        self.assertEqual([call[-1] for call in calls], [f"reference=pyp-facial-photo-0136-{role}:{contract.PRODUCT}"
-                                                       for role in ("api", "web")])
+        self.assertEqual(artifacts.prepared_images(run, contract.PRODUCT), {
+            "api": {"current": {"present": True, "image": "sha256:" + "a" * 64}, "legacy": {"present": False}},
+            "web": {"current": {"present": False}, "legacy": {"present": False}}})
+        self.assertEqual([call[-1] for call in calls], ["reference=" + tag for role in ("api", "web") for tag in (
+            f"pyp-facial-photo-0136-{role}:{contract.PRODUCT}-{contract.PRODUCT}",
+            f"pyp-facial-photo-0136-{role}:{contract.PRODUCT}")])
         self.assertTrue(all(call[:4] == ("image", "ls", "--no-trunc", "--quiet") for call in calls))
         with self.assertRaisesRegex(contract.Refusal, "prepared_tag_inventory_invalid"):
-            artifacts.prepared_images(lambda *args: b"private-invalid-image")
+            artifacts.prepared_images(lambda *args: b"private-invalid-image", contract.PRODUCT)
         with self.assertRaisesRegex(OSError, "daemon unavailable"):
-            artifacts.prepared_images(lambda *args: (_ for _ in ()).throw(OSError("daemon unavailable")))
+            artifacts.prepared_images(lambda *args: (_ for _ in ()).throw(OSError("daemon unavailable")), contract.PRODUCT)
 
     def test_web_compilation_is_bounded_and_has_only_its_own_build_directory(self):
         calls = []

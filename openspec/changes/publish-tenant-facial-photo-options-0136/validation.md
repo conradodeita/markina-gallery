@@ -1,5 +1,21 @@
 # Evidências da preparação
 
+## Inventário diagnóstico aprovado — 10/12/2026
+
+[Execução 48526751686](https://github.com/conradodeita/markina-gallery/actions/runs/48526751686) `completed/success` em `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`; recibo inventory_verified, fingerprint `343c59050eeaa6bc1f6343f7d3b80f37fbe23c10905bc0209b4f98b28db7a9fe`. Main reconsultada e mantida nesse SHA. Schema 0135, 91 peers, zero esperas no tenant, 113.099.128.832 bytes livres e 12 jobs queued, sem processing na amostra. Defaults/estado funcional não foram escritos.
+
+API/web: mesmos IDs, imagens, configuração, estado e redes do inventário `48459055876`; backup e schema também coincidem. Além do suporte atualizado, o único campo de plano divergente é o hash dos peers (`0320d629…` antes, `f23b87a7…` agora). Isso não identifica qual peer/atributo mudou nem comprova que a mudança ocorreu exatamente durante o preparo anterior; não inferir falso positivo.
+
+As tags legadas existem: API `sha256:f8d00ae62d449fe85a0221e4d2be661f19045a81878f8018d8658ff3bc61e3c1`, web `sha256:711c935414d5d68a05d671bc399cf42d319e6cf5d19c9db8c1ea585d75111a37`. Manifesto ausente; imagens não correspondem às imagens ativas do par. Presença não prova compatibilidade nem autoriza reuso. A repetição do código atual encontraria `candidate_tag_occupied`; antes disso, ele ainda poderia compilar por checar ocupação tarde. Tasks 7.1/7.2 corrigem somente referências e ordem dessa checagem, mantendo todos os artefatos e a igualdade do inventário. Nenhum novo preparo ou mutação remota foi executado nesta conferência.
+
+### Regressão e correção das referências — task 7.1
+
+- Antes da correção, o teste de vaga ocupada falhou por alcançar o probe da API antes da checagem (duas falhas reportadas pela mesma regressão). Depois da correção, três testes de tentativa passaram: API ou web ocupadas impedem qualquer probe, compilação, inspeção/marcação de base ou build; nova revisão tem referências distintas e preserva imagens antigas; identidade inválida/erro de daemon não viram vaga livre.
+- Referências agora fixam produto e SHA de suporte completos, com checagem antecipada dos dois papéis e repetição da checagem imediatamente antes de cada build. O inventário observa referências legadas e atuais separadamente. Nenhuma imagem é sobrescrita, adotada ou apagada pelo ajuste; manifesto continua fixando IDs/provas/SHA, com fingerprint e guardas inalterados.
+- Validação focada: 14 testes Windows de tentativa/artefatos/fonte aprovados em 6,73 s; 32 testes Python 3.10/Linux de tentativa/diagnóstico/host/inventário/aprovação/one-shot/sequência/recuperação aprovados em 4,95 s. Três testes de tentativa aparecem nos dois conjuntos; total distinto: 43. `scripts/ci_local.py --base origin/main` aprovado, incluindo 45 contratos rápidos de CI, Ruff, lint frontend (zero erros e 32 avisos anteriores) e OpenSpec strict.
+- Diff de produto vazio em `backend`, `frontend`, `docker` e `.github`; nenhuma migration, dependência ou fluxo facial alterado. Mantida reutilização das provas anteriores do produto; a CI do novo suporte será confirmada separadamente. Checkpoints documentais locais desta mesma change acompanham o PR. Reuso de leitura de presença de imagem extraído apenas no publicador atual, sem alterar executores históricos; nenhuma limpeza funcional adicional necessária.
+- Nenhum retry remoto ou nova autorização de troca foi presumido. Após revisão/CI/merge será necessário inventário do novo SHA e aprovação concreta do fingerprint para preparar candidatos separados. O ajuste de referências não declara resolvida a divergência histórica dos peers.
+
 ## Integração do diagnóstico e inventário protegido — 10/12/2026
 
 - [PR #543](https://github.com/conradodeita/markina-gallery/pull/543) integrado após pedido de prosseguimento do proprietário em `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, com árvore idêntica ao head `eaca90b2e84bd864a950d2fca49d2ef9f838e8b2` aprovado na CI `48462410059`. [CI push 48520418727](https://github.com/conradodeita/markina-gallery/actions/runs/48520418727) confirmada como `completed/success`; todos os checks aplicáveis passaram e jobs de publicação ficaram `skipped`. Task 6.2 concluída.

@@ -36,6 +36,8 @@ Após o preparo aprovado, conferir seu recibo e obter novo inventário para vinc
 
 ## Status
 
+Inventário diagnóstico posterior `48526751686` passou e confirmou duas imagens candidatas nas tags legadas, sem manifesto e sem ativação em API/web. Há correção local das referências por revisão de suporte e checagem antecipada de vagas, com testes registrados em `validation.md`; não integrada nem executada no servidor. O fingerprint e as referências da execução anterior não autorizam automaticamente novo preparo. A origem histórica da mudança no hash dos peers permanece sem identificação individual.
+
 Atualização em 10/12/2026: execução 48460572148 concluída com failure; recibo `tenant_facial_photo_0136_inventory_changed`. Nenhuma publicação foi executada, mas o log não permite afirmar se imagens candidatas parciais foram criadas. Repetição bloqueada até diagnóstico, inspeção somente leitura e revisão dos efeitos. A descrição seguinte preserva o checkpoint anterior, quando a execução ainda aguardava aprovação.
 
 Inventário verificado e preparo autorizado expressamente pelo proprietário neste chat após apresentação deste plano. Encaminhada a [execução 48460572148](https://github.com/conradodeita/markina-gallery/actions/runs/48460572148), operação `prepare`, SHA `2bb20ac7b80abac48c57e440a5358c9615f26185`, com release/approval iguais ao fingerprint acima. Job verify aprovado; execute em waiting, aguardando revisão humana do environment production, sem temporizador. Nenhum preparo remoto foi executado até essa conferência. Expansão e troca não estão autorizadas.

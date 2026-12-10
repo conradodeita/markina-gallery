@@ -33,9 +33,14 @@
 - [x] 6.1 Reproduzir a recusa sem diagnóstico suficiente com fixtures sintéticas; acrescentar fases e diferenças minimizadas ao coletor/revalidador, além de observar as tags exatas de preparo parcial sem mutação ou adoção. Validar que drift real continua recusado, valores privados não são emitidos e erro de coleta não vira inventário aprovado.
 - [x] 6.2 Revisar diff restrito ao suporte, executar lint/OpenSpec/testes afetados, enviar correção por PR e verificar CI. Integração requer autorização de merge; inventário/preparo real requer os gates existentes e nunca repetição cega da execução falha.
 
+## 7. Reconciliação das referências de candidatos
+
+- [x] 7.1 Isolar referências de candidatos por produto/SHA de suporte e verificar as duas vagas antes de efeitos de preparo; manter imagens anteriores e recusa na mesma revisão ocupada. Atualizar inventário para observar referências legadas/atuais e testar preservação, ausência de probe/build/tag se houver colisão, validação de entradas e erros de daemon.
+- [ ] 7.2 Revisar diff e evidências, executar testes/lint/OpenSpec/gates pré-push e enviar PR restrito. Confirmar CI e obter autorização de merge antes de atualizar suporte operacional; novo preparo requer inventário/fingerprint aprovados, sem afrouxar guardas.
+
 ## Workflow follow-up
 
-- Checkpoint: 13/15 tasks concluídas. Diagnóstico integrado pelo PR #543 na main `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, CI push `48520418727` aprovada. Inventário diagnóstico somente leitura `48526751686` encaminhado; verify passou e execute aguarda revisão humana no environment production. Preparo anterior `48460572148` recusado com `inventory_changed`; 5.1 permanece pendente até esclarecer o drift e conferir candidatos/provas. Expansão e troca não estão autorizadas. Não reusar cegamente o fingerprint anterior; ver `validation.md`.
+- Checkpoint: 14/17 tasks concluídas. Diagnóstico integrado pelo PR #543 na main `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, CI push aprovada. Inventário diagnóstico `48526751686` passou: runtime preservado, duas imagens candidatas legadas presentes e manifesto ausente. Colisão comprovada das referências tratada localmente na task 7.1, aguardando PR/CI/revisão. Preparo anterior `48460572148` recusado com `inventory_changed`; a origem histórica da mudança nos peers permanece não determinada. 5.1 segue pendente e 5.2 não autorizada. Não adotar imagens/fingerprint anteriores automaticamente; ver `validation.md`.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

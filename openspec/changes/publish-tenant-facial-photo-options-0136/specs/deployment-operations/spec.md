@@ -53,8 +53,13 @@ O canal dos interruptores SHALL separar inventário, preparo, publicação e rec
 
 #### Scenario: Preparo interrompido sem manifesto confirmado
 - **WHEN** um preparo falha e não há recibo de conclusão dos candidatos
-- **THEN** o inventário posterior SHALL observar somente as tags exatas da operação e informar sua presença sem adotar, reutilizar ou remover imagens automaticamente
+- **THEN** o inventário posterior SHALL observar somente as tags exatas da operação, distinguindo referências legadas e da revisão atual, e informar sua presença sem adotar, reutilizar ou remover imagens automaticamente
 - **AND** erro ao consultar o daemon SHALL bloquear o inventário em vez de significar ausência de imagem
+
+#### Scenario: Candidatos de tentativa anterior preservados
+- **WHEN** uma nova revisão de suporte prepara candidatos para o mesmo produto e existem imagens de tentativa anterior
+- **THEN** suas referências SHALL ser isoladas por produto e revisão de suporte, preservando todas as imagens anteriores
+- **AND** as duas referências novas SHALL ser conferidas antes de probes, compilação ou marcação de imagens-base; referência atual ocupada SHALL recusar sem reutilização, sobrescrita ou exclusão
 
 ### Requirement: Expansão 0136 com compatibilidade e contenção limitadas
 
