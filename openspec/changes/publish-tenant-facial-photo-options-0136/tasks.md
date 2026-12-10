@@ -1,0 +1,35 @@
+# Tasks
+
+## 1. Contrato e compatibilidade local
+
+- [ ] 1.1 Após revisão humana desta proposta, fixar no contrato operacional o produto integrado, a cadeia 0135 → 0136, hash da migration e limites de escopo. Testar rejeição de conteúdo/revisão/SHA divergentes e registrar os valores na documentação.
+- [ ] 1.2 Ensaiar expansão em PostgreSQL sintético com código antigo/novo e consumidores ativos, incluindo uma busca durável admitida antes do DDL. Verificar defaults, preservação de dados/filas, conclusão/retomada pelo mesmo consumidor e inicialização no schema expandido; documentar quais fontes representam os runtimes e o que ainda depende de inventário remoto.
+- [ ] 1.3 Ensaiar contenção real no tenant, fixar limites curtos de lock/statement e verificar timeout, rollback integral, ausência de cancelamento de sessões concorrentes e ausência de retries persistentes. Registrar tempos/limites e evidência reproduzível.
+
+## 2. Artefatos e inventário protegido
+
+- [ ] 2.1 Implementar manifesto de artefatos e comparador de fontes/configuração para API/web, preservando módulos faciais, modelos, dependências e correções já publicadas. Testar rejeição de regressão, papel trocado, imagem/hash divergente e artefato parcial; documentar as provas exigidas antes da troca.
+- [ ] 2.2 Implementar operação somente leitura para inventário minimizado de schema, serviços/imagens, peers, portas/domínio, locks e filas agregadas. Testar fingerprint determinístico para o estado relevante, minimização de dados e recusa de coleta incompleta sem tocar serviços ativos.
+- [ ] 2.3 Implementar workflow manual com operações e aprovações separadas, CI push do SHA integrado e proteção por fingerprint. Testar ausência de deploy por push, recusa sem autorização/CI/ancestry e reuso seguro do lock/journal; não alterar publicadores históricos.
+
+## 3. Expansão, troca e recuperação
+
+- [ ] 3.1 Implementar executor limitado a 0136 com backup consistente verificável pelo mecanismo existente, journal anterior aos efeitos e retomada idempotente. Testar schema inesperado, backup inválido, resposta perdida antes/depois do commit e expansão já concluída, sem downgrade/stamp nem parada de workers.
+- [ ] 3.2 Implementar preparo/verificação de candidatos e troca somente de API/web com encerramento gracioso, originais retidos e peers intactos. Ensaiar sucesso, timeout sem SIGKILL, falha antes da troca e troca parcial; medir a pausa e comprovar que a busca já admitida conclui e seu resultado pode ser retomado.
+- [ ] 3.3 Implementar inventário/recuperação próprios por identidade, mantendo 0136 e preferências. Testar retorno compatível, identidade incerta e bloqueio de retorno automático à API antiga quando existir preferência restrita, sem alterar preferência, dados, filas ou workers.
+
+## 4. Revisão e integração do suporte
+
+- [ ] 4.1 Revisar diff, consumidores e reuso delimitado; registrar manutenção elegível ou ausência de oportunidade segura. Executar OpenSpec strict, lint e testes operacionais/integração proporcionais, incluindo política de workflow e regressões afetadas. Reutilizar a CI do produto enquanto fontes/deps não mudarem; não declarar prova de produção com ensaios sintéticos.
+- [ ] 4.2 Criar PR restrito ao suporte operacional após gates pré-push e confirmar CI; integrar somente após autorização humana específica de merge. Registrar SHA/recibo e estado das demais operações sem polling contínuo quando só CI estiver pendente.
+
+## 5. Gates operacionais separados
+
+- [ ] 5.1 Após autorização específica do proprietário e do ambiente protegido, obter inventário atual e preparar artefatos remotos aprovados. Conferir compatibilidade dos runtimes efetivos com as provas locais e apresentar imagens, fingerprints, schema, portas/domínio, backup, limites e pausa medida. Divergência exige reconciliação, sem trocar serviços nesta task.
+- [ ] 5.2 Somente após aprovação do inventário e plano concretos, executar expansão/troca autorizadas e verificar schema, peers, saúde local/HTTPS e retomada. Registrar journal/recibo, limites e eventual bloqueio de aceite autenticado; não criar buscas biométricas reais como teste nem declarar conclusão sem evidência.
+
+## Workflow follow-up
+
+- Revisão desta proposta pendente. Nenhuma task operacional ou de implementação está concluída; o plano não representa autorização de produção.
+- A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.
+- Fazer sincronização e arquivamento somente após publicação comprovada e revisão humana, preservando o estado documentado da change de produto `add-tenant-facial-photo-options`.
