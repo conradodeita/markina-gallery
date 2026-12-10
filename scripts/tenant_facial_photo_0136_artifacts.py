@@ -19,6 +19,7 @@ from scripts.tenant_facial_photo_0136_contract import (
     SHA,
     digest,
     git,
+    prepare_stage,
     prove_api_sources,
     require,
     reviewed_sources,
@@ -59,6 +60,18 @@ def validate_manifest(value):
                 and HEX.fullmatch(item["proof"]), "image_manifest_invalid")
     require(len({item["image"] for item in value["images"].values()}) == 2, "image_role_reused")
     return value
+
+
+def prepared_images(run):
+    """Observe only this operation's exact tags; presence never authorizes reuse."""
+    result = {}
+    for role in ROLES:
+        tag = f"pyp-facial-photo-0136-{role}:{PRODUCT}"
+        identities = run("image", "ls", "--no-trunc", "--quiet", "--filter", "reference=" + tag).decode().split()
+        require(len(identities) <= 1 and all(IMAGE.fullmatch(value) for value in identities),
+                "prepared_tag_inventory_invalid")
+        result[role] = {"present": bool(identities), **({"image": identities[0]} if identities else {})}
+    return result
 
 
 def prove_layers(base, candidate):
@@ -125,6 +138,7 @@ def build_native(run, inspect_image, originals, support):
         require(isinstance(base, str) and IMAGE.fullmatch(base), "base_image_invalid")
         original = inspect_image(base)
         require(not original["Config"].get("Volumes"), "image_volumes_unsupported")
+        prepare_stage(role + "_probe")
         observation = probe(run, base, role)
         tag = "pyp-facial-photo-0136-base-" + role + ":" + base.removeprefix("sha256:")
         existing = run("image", "ls", "--no-trunc", "--quiet", "--filter", "reference=" + tag).decode().split()
@@ -159,6 +173,7 @@ def build_native(run, inspect_image, originals, support):
                     file = root / path
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_bytes(git("show", PRODUCT + ":" + path))
+                prepare_stage("web_compile")
                 compile_web(run, base, root / "frontend", support)
                 (root / ".dockerignore").write_text("frontend/node_modules\nfrontend/.next/cache\n", encoding="utf-8")
                 (root / "Dockerfile").write_text(
@@ -171,6 +186,7 @@ def build_native(run, inspect_image, originals, support):
             candidate_tag = f"pyp-facial-photo-0136-{role}:{PRODUCT}"
             existing = run("image", "ls", "--quiet", "--filter", "reference=" + candidate_tag).decode().strip()
             require(not existing, "candidate_tag_occupied")
+            prepare_stage(role + "_build")
             run("build", "--platform", "linux/arm64", "--network", network, "--pull=false",
                 "--tag", candidate_tag, str(root), timeout=1200)
         candidate = inspect_image(candidate_tag)
@@ -188,4 +204,5 @@ def build_native(run, inspect_image, originals, support):
                          "print('migration_package_verified')", timeout=90)
             require(output.strip() == b"migration_package_verified", "migration_package_invalid")
         images[role] = {"base": base, "image": candidate["Id"], "proof": proof}
+        prepare_stage(role + "_verified")
     return validate_manifest({"profile": PROFILE, "product": PRODUCT, "support": support, "images": images})

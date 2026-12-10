@@ -28,9 +28,14 @@
 - [ ] 5.1 Após autorização específica do proprietário e do ambiente protegido, obter inventário atual e preparar artefatos remotos aprovados. Conferir compatibilidade dos runtimes efetivos com as provas locais e apresentar imagens, fingerprints, schema, portas/domínio, backup, limites e pausa medida. Divergência exige reconciliação, sem trocar serviços nesta task.
 - [ ] 5.2 Somente após aprovação do inventário e plano concretos, executar expansão/troca autorizadas e verificar schema, peers, saúde local/HTTPS e retomada. Registrar journal/recibo, limites e eventual bloqueio de aceite autenticado; não criar buscas biométricas reais como teste nem declarar conclusão sem evidência.
 
+## 6. Reconciliação da falha de preparo
+
+- [x] 6.1 Reproduzir a recusa sem diagnóstico suficiente com fixtures sintéticas; acrescentar fases e diferenças minimizadas ao coletor/revalidador, além de observar as tags exatas de preparo parcial sem mutação ou adoção. Validar que drift real continua recusado, valores privados não são emitidos e erro de coleta não vira inventário aprovado.
+- [ ] 6.2 Revisar diff restrito ao suporte, executar lint/OpenSpec/testes afetados, enviar correção por PR e verificar CI. Integração requer autorização de merge; inventário/preparo real requer os gates existentes e nunca repetição cega da execução falha.
+
 ## Workflow follow-up
 
-- Checkpoint: 11/13 tasks concluídas. PR #542 integrado na main `2bb20ac7b80abac48c57e440a5358c9615f26185`, com CI push `48454777487` aprovada. Inventário `48459055876` aprovado, fingerprint `d3e9ac134c19fcc251dbd208e158f6598252aa50a5186a40d5aa49a2672a4d0a`. Preparo autorizado pelo proprietário e encaminhado em `48460572148`; verify passou, execute aguarda revisão humana no environment production. Expansão e troca não estão autorizadas. A task 5.1 permanece pendente até conferir candidatos e provas; ver `production-preparation.md` e `validation.md`.
+- Checkpoint: 12/15 tasks concluídas. PR #542 integrado na main `2bb20ac7b80abac48c57e440a5358c9615f26185`, CI push aprovada. Inventário `48459055876` aprovado. Preparo autorizado e encaminhado em `48460572148`, mas recusado com `inventory_changed`; diagnóstico local da task 6.1 validado, aguardando CI/revisão do suporte. Expansão e troca não estão autorizadas; 5.1 permanece pendente até esclarecer o drift e conferir candidatos/provas. Não reusar cegamente o fingerprint anterior; ver `validation.md`.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

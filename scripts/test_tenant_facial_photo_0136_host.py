@@ -31,6 +31,7 @@ class HostTests(unittest.TestCase):
         from scripts import nginx_compose_provenance as files
 
         with patch.object(host, "read_manifest", return_value=None), \
+                patch.object(host, "prepared_images", return_value={}) as artifacts, \
                 patch.object(previous, "ensure_root") as directory, patch.object(files, "private_write") as write, \
                 patch.object(host, "build_native") as build, patch.object(host, "publish") as publish:
             receipt = host.dispatch({"operation": "inventory", "support_sha": PRODUCT}, runtime)
@@ -38,6 +39,7 @@ class HostTests(unittest.TestCase):
         for effect in (directory, write, build, publish):
             effect.assert_not_called()
         self.assertEqual(runtime.method_calls, [("collect", (None,), {})])
+        artifacts.assert_called_once_with(runtime.run)
 
 
 if __name__ == "__main__":

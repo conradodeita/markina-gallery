@@ -29,6 +29,23 @@ def api_proof():
 
 
 class ArtifactTests(unittest.TestCase):
+    def test_partial_prepare_observes_only_exact_tags_and_never_adopts_or_mutates(self):
+        calls = []
+
+        def run(*args):
+            calls.append(args)
+            return ("sha256:" + "a" * 64).encode() if len(calls) == 1 else b""
+
+        self.assertEqual(artifacts.prepared_images(run), {
+            "api": {"present": True, "image": "sha256:" + "a" * 64}, "web": {"present": False}})
+        self.assertEqual([call[-1] for call in calls], [f"reference=pyp-facial-photo-0136-{role}:{contract.PRODUCT}"
+                                                       for role in ("api", "web")])
+        self.assertTrue(all(call[:4] == ("image", "ls", "--no-trunc", "--quiet") for call in calls))
+        with self.assertRaisesRegex(contract.Refusal, "prepared_tag_inventory_invalid"):
+            artifacts.prepared_images(lambda *args: b"private-invalid-image")
+        with self.assertRaisesRegex(OSError, "daemon unavailable"):
+            artifacts.prepared_images(lambda *args: (_ for _ in ()).throw(OSError("daemon unavailable")))
+
     def test_web_compilation_is_bounded_and_has_only_its_own_build_directory(self):
         calls = []
         with tempfile.TemporaryDirectory() as private:

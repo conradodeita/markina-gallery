@@ -49,6 +49,12 @@ O canal dos interruptores SHALL separar inventário, preparo, publicação e rec
 #### Scenario: Inventário diverge durante a execução
 - **WHEN** schema, imagens, configurações, peers ou fingerprint diferem do inventário aprovado
 - **THEN** o canal recusa os efeitos correspondentes e exige nova revisão, sem substituir a identidade esperada
+- **AND** o diagnóstico SHALL distinguir a fronteira de conferência e divulgar somente fases/campos de vocabulário fechado, hashes, contagens e identidades técnicas, sem valores privados de configuração
+
+#### Scenario: Preparo interrompido sem manifesto confirmado
+- **WHEN** um preparo falha e não há recibo de conclusão dos candidatos
+- **THEN** o inventário posterior SHALL observar somente as tags exatas da operação e informar sua presença sem adotar, reutilizar ou remover imagens automaticamente
+- **AND** erro ao consultar o daemon SHALL bloquear o inventário em vez de significar ausência de imagem
 
 ### Requirement: Expansão 0136 com compatibilidade e contenção limitadas
 

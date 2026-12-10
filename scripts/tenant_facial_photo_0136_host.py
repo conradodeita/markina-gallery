@@ -5,12 +5,17 @@ import os
 import sys
 
 from scripts.tenant_facial_photo_0136_approval import Approval, validate_request
-from scripts.tenant_facial_photo_0136_artifacts import build_native, validate_manifest
+from scripts.tenant_facial_photo_0136_artifacts import (
+    build_native,
+    prepared_images,
+    validate_manifest,
+)
 from scripts.tenant_facial_photo_0136_contract import (
     PRODUCT,
     START,
     Refusal,
     digest,
+    prepare_stage,
     require,
 )
 from scripts.tenant_facial_photo_0136_execute import publish, recover
@@ -41,16 +46,23 @@ def dispatch(request, runtime):
     runtime.manifest = read_manifest(request["support_sha"], optional=operation in {"inventory", "prepare"})
     if operation == "inventory":
         plan, _, activity = runtime.collect(runtime.manifest)
+        activity["prepared_images"] = prepared_images(runtime.run)
+        activity["manifest_present"] = runtime.manifest is not None
         return {"status": "inventory_verified", "inventory": plan, "activity": activity, "fingerprint": digest(plan)}
     if operation == "prepare":
         require(runtime.manifest is None, "manifest_already_prepared")
+        prepare_stage("inventory_before_build")
         plan, selected, activity = runtime.collect()
         require(plan["schema"] == START and digest(plan) == request["approval"], "prepare_inventory_changed")
         require(activity["disk_free_bytes"] >= 8 * 1024 ** 3, "prepare_disk_headroom_insufficient")
+        prepare_stage("inventory_approved")
         manifest = build_native(runtime.run, image, selected, request["support_sha"])
+        prepare_stage("inventory_after_build")
         runtime.revalidate(plan)
+        prepare_stage("manifest_write")
         ensure_root(STATE)
         private_write(STATE / (PRODUCT + ".json"), json.dumps(manifest, sort_keys=True).encode())
+        prepare_stage("completed")
         return {"status": "prepared_verified", "manifest": manifest, "manifest_fingerprint": digest(manifest)}
     require(runtime.manifest is not None, "manifest_missing")
     journal = ReleaseJournal(STATE, request["release"])

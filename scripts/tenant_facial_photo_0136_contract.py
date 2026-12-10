@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -36,6 +37,13 @@ class Refusal(ValueError):
 def require(condition, reason):
     if not condition:
         raise Refusal("tenant_facial_photo_0136_" + reason)
+
+
+def prepare_stage(phase):
+    require(phase in {"inventory_before_build", "inventory_approved", "api_probe", "api_build", "api_verified",
+                      "web_probe", "web_compile", "web_build", "web_verified", "inventory_after_build",
+                      "manifest_write", "completed"}, "diagnostic_phase_invalid")
+    print(json.dumps({"prepare_stage": phase}), flush=True)
 
 
 def source_hash(body):
