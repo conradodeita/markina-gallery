@@ -1,5 +1,17 @@
 # Plano de preparo protegido dos interruptores faciais
 
+## Nova tentativa com referências separadas — 10/12/2026
+
+[Inventário 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467) aprovado em `3ed3b3d1994f6dade74855ce044e07a070059a55`; main reconferida sem avanço e CI push `48532714289` verde. Fingerprint atual `e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. Nenhum fingerprint antigo será reutilizado.
+
+API/web permanecem com os mesmos IDs, imagens, configuração e estado; serviços exigidos saudáveis, schema 0135, backup com o mesmo binding. Hash dos 91 peers igual ao inventário diagnóstico `48526751686`. A amostra tem 11 jobs queued e nenhum processing, zero esperas no tenant e 113.097.588.736 bytes livres. Esses valores não substituem a revalidação no instante da execução.
+
+Referências desta revisão: `pyp-facial-photo-0136-api:a5afe4a7c166844be395d167cbe0c8aa18c974d7-3ed3b3d1994f6dade74855ce044e07a070059a55` e o papel `web` com o mesmo sufixo. Ambas estão ausentes. As imagens nas referências legadas continuam presentes e serão preservadas integralmente; não serão adotadas, apagadas, sobrescritas ou ativadas.
+
+Encaminhar somente `prepare`, `release=approval` iguais ao fingerprint atual, no escopo já autorizado pelo proprietário: criar/verificar candidatos com os mesmos limites de preparo e sem parar/sinalizar/trocar serviços, executar Alembic ou alterar preferências/configuração. A revisão do environment production vincula a operação ao SHA/fingerprint atuais; não autoaprovar. Se qualquer identidade/estado divergir, recusar com o diagnóstico validado, sem afrouxar a comparação. A origem histórica da divergência anterior não é declarada resolvida; o novo inventário aprovado estabelece a referência atual.
+
+Os detalhes abaixo preservam a sequência e os planos anteriores. A publicação continua dependendo de backup verificável, novo inventário, plano de pausa/recuperação e autorização próprios, após conclusão do preparo.
+
 ## Inventário confirmado
 
 [Execução 48459055876](https://github.com/conradodeita/markina-gallery/actions/runs/48459055876), operação `inventory`, concluída com sucesso após revisão do ambiente protegido. SHA de suporte/main `2bb20ac7b80abac48c57e440a5358c9615f26185`; CI push `48454777487` aprovada. A consulta à main no início desta conferência não encontrou avanço.

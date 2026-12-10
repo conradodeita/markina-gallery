@@ -1,5 +1,13 @@
 # Evidências da preparação
 
+## Inventário atual verificado — 10/12/2026
+
+[Inventário 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467) confirmado `completed/success`, SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, título `Tenant facial photo 0136 inventory none none`. Recibo `inventory_verified`, fingerprint `e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. API/web e schema/backup preservados; hash dos 91 peers igual ao inventário anterior. Referências atuais de API/web ausentes, legadas presentes, manifesto ausente. Amostra: 11 jobs queued, nenhum processing, zero esperas no tenant e 113.097.588.736 bytes livres. Main reconferida sem avanço.
+
+Plano atualizado em `production-preparation.md` para preparar candidatos separados no escopo já autorizado, com o fingerprint atual e revisão protegida obrigatória. Sem reuso/admissão das imagens parciais e sem alegar resolução da mudança histórica de peers. Migration/troca continuam fora desta autorização; 5.1 permanece pendente até concluir e conferir as provas do preparo.
+
+Encaminhada [execução de preparo 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680), SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, `release=approval=e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. Consulta posterior confirmou título/inputs exatos, verify com sucesso, execute em waiting e deployment pendente no environment production, sem temporizador. O job remoto não começou até essa conferência. Checkpoint somente local para não invalidar main/SHA do gate pendente.
+
 ## Correção de referências integrada e inventário atualizado — 10/12/2026
 
 - [PR #544](https://github.com/conradodeita/markina-gallery/pull/544) integrado em `3ed3b3d1994f6dade74855ce044e07a070059a55` após continuidade solicitada pelo proprietário; árvore idêntica ao head `a7d5b764af6a85ad308394903efa96ab64eab8b2` da CI aprovada `48528367847`. [CI push 48532714289](https://github.com/conradodeita/markina-gallery/actions/runs/48532714289) confirmada com `completed/success`, checks aplicáveis aprovados e jobs de publicação `skipped`. Task 7.2 concluída.

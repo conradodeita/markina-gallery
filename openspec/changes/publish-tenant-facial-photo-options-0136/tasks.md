@@ -40,7 +40,7 @@
 
 ## Workflow follow-up
 
-- Checkpoint: 15/17 tasks concluídas. PR #544 integrado na main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push `48532714289` aprovada. Inventário atualizado somente leitura `48537023467` encaminhado, sujeito aos gates do ambiente protegido. Preparo anterior `48460572148` recusado com `inventory_changed`; as imagens legadas observadas em `48526751686` serão preservadas e a origem histórica da mudança nos peers permanece não determinada. 5.1 segue pendente e 5.2 não autorizada. Não adotar imagens/fingerprint anteriores automaticamente; ver `validation.md`.
+- Checkpoint: 15/17 tasks concluídas. PR #544 integrado na main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push aprovada. Inventário `48537023467` passou: vagas atuais livres e candidatos legados preservados. Prepare `48537517680` encaminhado no escopo autorizado, fingerprint atual `e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`; verify passou e execute aguarda revisão protegida production. A origem histórica da mudança nos peers permanece não determinada. 5.1 segue pendente até provas do preparo; 5.2 não autorizada. Não adotar imagens anteriores automaticamente; ver `validation.md`.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.
