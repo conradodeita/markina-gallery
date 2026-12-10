@@ -55,4 +55,10 @@ O compilador transitório da web tem teto de 1 CPU, 2 GiB sem swap adicional, 25
 
 ## Review Status
 
+### Diagnóstico da recusa do preparo
+
+A execução `48460572148` recusou com `inventory_changed`, sem fase ou campos alterados no recibo. O código usa o mesmo motivo em duas fronteiras: amostras consecutivas do coletor e revalidação após preparo. O log disponível não permite determinar a origem nem confirmar se foram criadas imagens parciais. Delimitação: operation prepare não alcança Alembic, parada ou troca de serviços; não declarar estado atual de saúde sem inventário novo. Não repetir o preparo nem excluir artefatos para contornar a recusa.
+
+Correção de diagnóstico no escopo do publicador: preservar comparação/fingerprint e emitirem-se somente marcadores fixos de fase, nomes de campos de um vocabulário fechado e hashes/contagens para divergências. Nenhum valor de ambiente, configuração, nome de terceiro, SQL, payload, exceção privada ou fonte entra nos logs. O inventário somente leitura deve informar a presença das tags exatas de candidatos e metadados mínimos para avaliar preparo parcial, sem adotá-los ou permitir reutilização automática. Validar proteção de segredos e recusa de drift real em testes locais antes de novo inventário protegido.
+
 Proposta aprovada pelo proprietário após a apresentação dos artefatos, para implementação e testes locais/CI. A exceção estreita de migration com escritores ativos integra essa aprovação de desenho. Os valores concretos de timeout/pausa dependem do ensaio local, devem caber no contrato e voltarão no plano de execução, sem autorização operacional presumida. Eventual pausa de API/web só será aceita operacionalmente após medida e autorização próprias.

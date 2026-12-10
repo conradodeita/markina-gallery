@@ -14,6 +14,7 @@ from scripts.tenant_facial_photo_0136_artifacts import (
 )
 from scripts.tenant_facial_photo_0136_contract import (
     FINAL,
+    HEX,
     MARKER,
     PRODUCT,
     ROLES,
@@ -109,6 +110,45 @@ def peers_digest(items, exclude):
     return digest(peers(items, set(exclude)))
 
 
+def assert_inventory_same(expected, observed, boundary, *, before=None, after=None, exclude=()):
+    """Keep exact equality; emit only closed field names, hashes and verified IDs."""
+    require(boundary in {"sampling", "revalidation"}, "diagnostic_boundary_invalid")
+    if expected == observed:
+        return
+    fields = [key for key in ("product", "schema", "manifest", "database", "proxy", "peers", "peers_count",
+                              "entry", "backup", "networks", "support") if expected.get(key) != observed.get(key)]
+    for role in ROLES:
+        old, new = expected.get("roles", {}).get(role, {}), observed.get("roles", {}).get(role, {})
+        fields.extend("roles." + role + "." + key for key in (
+            "id", "image", "configuration", "lifecycle", "state", "restart") if old.get(key) != new.get(key))
+    top = {"product", "schema", "manifest", "database", "proxy", "peers", "peers_count", "entry", "backup",
+           "networks", "support", "roles"}
+    if not fields or (set(expected) | set(observed)) - top:
+        # Unknown keys are never repeated; even an attacker-controlled key stays private.
+        fields.append("unclassified")
+    detail = {"inventory_check": boundary, "changed_fields": fields,
+              "expected_hash": digest(expected), "observed_hash": digest(observed)}
+    if before is not None and after is not None:
+        from scripts.web_only_release_host import peers
+
+        left, right = peers(before, set(exclude)), peers(after, set(exclude))
+        changes = []
+        for identity in sorted(set(left) | set(right)):
+            require(HEX.fullmatch(identity), "diagnostic_identity_invalid")
+            old, new = left.get(identity), right.get(identity)
+            if old == new:
+                continue
+            if old is None or new is None:
+                changed = ["added" if old is None else "removed"]
+            else:
+                changed = [key for key in ("image_id", "configuration", "name", "started", "status", "running",
+                                           "paused", "restarting", "health", "restarts") if old.get(key) != new.get(key)]
+            changes.append({"container": identity, "fields": changed or ["unclassified"]})
+        detail.update(peer_changes=changes[:32], peer_changes_count=len(changes))
+    print(json.dumps(detail, sort_keys=True), flush=True)
+    require(False, "inventory_changed")
+
+
 def project(items, selected, revision, manifest, exclude=()):
     require(revision in {START, FINAL}, "schema_unknown")
     replaced = {selected[role]["Id"] for role in ROLES}
@@ -151,6 +191,8 @@ def collect(manifest=None, *, exclude=()):
             "activity_invalid")
     # Reinspect after probes/queries: incomplete or drifted inventories fail closed.
     later = containers()
-    require(project(later, selected_runtime(later), revision, manifest, exclude) == plan
-            and schema(docker, selected["db"]) == revision, "inventory_changed")
+    observed_revision = schema(docker, selected["db"])
+    later_plan = project(later, selected_runtime(later), observed_revision, manifest, exclude)
+    assert_inventory_same(plan, later_plan, "sampling", before=items, after=later,
+                          exclude={selected[role]["Id"] for role in ROLES} | set(exclude))
     return plan, selected, activity

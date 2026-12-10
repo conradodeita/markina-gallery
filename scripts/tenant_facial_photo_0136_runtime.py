@@ -23,6 +23,7 @@ from scripts.tenant_facial_photo_0136_inventory import (
     NAMES,
     PROJECT,
     RESTRICTED_SQL,
+    assert_inventory_same,
     collect,
     configuration,
     peers_digest,
@@ -157,7 +158,7 @@ class Runtime:
 
     def revalidate(self, plan, candidates=()):
         actual, _, _ = self.collect(self.manifest, candidates)
-        require(actual == plan, "inventory_changed")
+        assert_inventory_same(plan, actual, "revalidation")
 
     def assert_no_pending_journal(self):
         from scripts.owner_wallet_release_journal import ReleaseJournal
