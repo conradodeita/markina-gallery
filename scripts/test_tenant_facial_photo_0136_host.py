@@ -39,7 +39,7 @@ class HostTests(unittest.TestCase):
         for effect in (directory, write, build, publish):
             effect.assert_not_called()
         self.assertEqual(runtime.method_calls, [("collect", (None,), {})])
-        artifacts.assert_called_once_with(runtime.run)
+        artifacts.assert_called_once_with(runtime.run, PRODUCT)
 
 
 if __name__ == "__main__":

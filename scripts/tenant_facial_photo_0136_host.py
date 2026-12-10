@@ -46,7 +46,7 @@ def dispatch(request, runtime):
     runtime.manifest = read_manifest(request["support_sha"], optional=operation in {"inventory", "prepare"})
     if operation == "inventory":
         plan, _, activity = runtime.collect(runtime.manifest)
-        activity["prepared_images"] = prepared_images(runtime.run)
+        activity["prepared_images"] = prepared_images(runtime.run, request["support_sha"])
         activity["manifest_present"] = runtime.manifest is not None
         return {"status": "inventory_verified", "inventory": plan, "activity": activity, "fingerprint": digest(plan)}
     if operation == "prepare":

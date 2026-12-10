@@ -17,6 +17,7 @@ from scripts.tenant_facial_photo_0136_contract import (
     PROFILE,
     ROLES,
     SHA,
+    candidate_tag,
     digest,
     git,
     prepare_stage,
@@ -62,16 +63,24 @@ def validate_manifest(value):
     return value
 
 
-def prepared_images(run):
-    """Observe only this operation's exact tags; presence never authorizes reuse."""
-    result = {}
-    for role in ROLES:
-        tag = f"pyp-facial-photo-0136-{role}:{PRODUCT}"
-        identities = run("image", "ls", "--no-trunc", "--quiet", "--filter", "reference=" + tag).decode().split()
-        require(len(identities) <= 1 and all(IMAGE.fullmatch(value) for value in identities),
-                "prepared_tag_inventory_invalid")
-        result[role] = {"present": bool(identities), **({"image": identities[0]} if identities else {})}
-    return result
+def image_presence(run, tag):
+    identities = run("image", "ls", "--no-trunc", "--quiet", "--filter", "reference=" + tag).decode().split()
+    require(len(identities) <= 1 and all(IMAGE.fullmatch(value) for value in identities), "prepared_tag_inventory_invalid")
+    return {"present": bool(identities), **({"image": identities[0]} if identities else {})}
+
+
+def prepared_images(run, support):
+    """Observe exact current/legacy references without adopting or removing either."""
+    return {role: {"current": image_presence(run, candidate_tag(role, support)),
+                   "legacy": image_presence(run, f"pyp-facial-photo-0136-{role}:{PRODUCT}")}
+            for role in ROLES}
+
+
+def candidate_slots(run, support):
+    references = {role: candidate_tag(role, support) for role in ROLES}
+    for tag in references.values():
+        require(not image_presence(run, tag)["present"], "candidate_tag_occupied")
+    return references
 
 
 def prove_layers(base, candidate):
@@ -132,6 +141,7 @@ def compile_web(run, base, source, support):
 def build_native(run, inspect_image, originals, support):
     """No service mutation. API adds source only; web keeps the exact Node/OS base."""
     verify_web_base(originals["web"]["Image"])
+    references = candidate_slots(run, support)
     images = {}
     for role in ROLES:
         base = originals[role]["Image"]
@@ -183,13 +193,12 @@ def build_native(run, inspect_image, originals, support):
                     "COPY frontend/public/ /app/public/\n", encoding="utf-8")
                 # The final image assembly cannot make network requests.
                 network = "none"
-            candidate_tag = f"pyp-facial-photo-0136-{role}:{PRODUCT}"
-            existing = run("image", "ls", "--quiet", "--filter", "reference=" + candidate_tag).decode().strip()
-            require(not existing, "candidate_tag_occupied")
+            reference = references[role]
+            require(not image_presence(run, reference)["present"], "candidate_tag_occupied")
             prepare_stage(role + "_build")
             run("build", "--platform", "linux/arm64", "--network", network, "--pull=false",
-                "--tag", candidate_tag, str(root), timeout=1200)
-        candidate = inspect_image(candidate_tag)
+                "--tag", reference, str(root), timeout=1200)
+        candidate = inspect_image(reference)
         prove_layers(original, candidate)
         proof = prove_runtime(role, observation, probe(run, candidate["Id"], role))
         if role == "api":

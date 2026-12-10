@@ -46,6 +46,11 @@ def prepare_stage(phase):
     print(json.dumps({"prepare_stage": phase}), flush=True)
 
 
+def candidate_tag(role, support):
+    require(role in ROLES and isinstance(support, str) and SHA.fullmatch(support), "candidate_reference_invalid")
+    return f"pyp-facial-photo-0136-{role}:{PRODUCT}-{support}"
+
+
 def source_hash(body):
     return hashlib.sha256(body.replace(b"\r\n", b"\n")).hexdigest()
 
