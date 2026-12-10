@@ -31,11 +31,11 @@
 ## 6. Reconciliação da falha de preparo
 
 - [x] 6.1 Reproduzir a recusa sem diagnóstico suficiente com fixtures sintéticas; acrescentar fases e diferenças minimizadas ao coletor/revalidador, além de observar as tags exatas de preparo parcial sem mutação ou adoção. Validar que drift real continua recusado, valores privados não são emitidos e erro de coleta não vira inventário aprovado.
-- [ ] 6.2 Revisar diff restrito ao suporte, executar lint/OpenSpec/testes afetados, enviar correção por PR e verificar CI. Integração requer autorização de merge; inventário/preparo real requer os gates existentes e nunca repetição cega da execução falha.
+- [x] 6.2 Revisar diff restrito ao suporte, executar lint/OpenSpec/testes afetados, enviar correção por PR e verificar CI. Integração requer autorização de merge; inventário/preparo real requer os gates existentes e nunca repetição cega da execução falha.
 
 ## Workflow follow-up
 
-- Checkpoint: 12/15 tasks concluídas. PR #542 integrado na main `2bb20ac7b80abac48c57e440a5358c9615f26185`, CI push aprovada. Inventário `48459055876` aprovado. Preparo autorizado e encaminhado em `48460572148`, mas recusado com `inventory_changed`; diagnóstico local da task 6.1 validado, aguardando CI/revisão do suporte. Expansão e troca não estão autorizadas; 5.1 permanece pendente até esclarecer o drift e conferir candidatos/provas. Não reusar cegamente o fingerprint anterior; ver `validation.md`.
+- Checkpoint: 13/15 tasks concluídas. Diagnóstico integrado pelo PR #543 na main `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, CI push `48520418727` aprovada. Inventário diagnóstico somente leitura `48526751686` encaminhado; verify passou e execute aguarda revisão humana no environment production. Preparo anterior `48460572148` recusado com `inventory_changed`; 5.1 permanece pendente até esclarecer o drift e conferir candidatos/provas. Expansão e troca não estão autorizadas. Não reusar cegamente o fingerprint anterior; ver `validation.md`.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

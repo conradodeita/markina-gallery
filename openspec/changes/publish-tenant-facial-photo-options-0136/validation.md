@@ -1,5 +1,12 @@
 # Evidências da preparação
 
+## Integração do diagnóstico e inventário protegido — 10/12/2026
+
+- [PR #543](https://github.com/conradodeita/markina-gallery/pull/543) integrado após pedido de prosseguimento do proprietário em `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, com árvore idêntica ao head `eaca90b2e84bd864a950d2fca49d2ef9f838e8b2` aprovado na CI `48462410059`. [CI push 48520418727](https://github.com/conradodeita/markina-gallery/actions/runs/48520418727) confirmada como `completed/success`; todos os checks aplicáveis passaram e jobs de publicação ficaram `skipped`. Task 6.2 concluída.
+- Main reconsultada e mantida no SHA integrado. Encaminhada exclusivamente a operação manual `inventory`, `release=approval=none`: [execução 48526751686](https://github.com/conradodeita/markina-gallery/actions/runs/48526751686), título `Tenant facial photo 0136 inventory none none`, SHA `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`.
+- GitHub confirmou verify com sucesso, execute em waiting, deployment pendente no environment production, sem temporizador e sem aprovação registrada. O job remoto não começou até essa conferência. Nenhum retry de prepare, migration, troca de serviço ou limpeza foi executado.
+- Manter este checkpoint somente local enquanto o gate estiver pendente, preservando main/SHA exatos da execução. Após revisão humana, conferir o novo recibo e o estado das tags dos candidatos, sem confundir presença com compatibilidade ou adotar fingerprint divergente automaticamente.
+
 ## Falha do preparo e diagnóstico local — 10/12/2026
 
 - [Preparo 48460572148](https://github.com/conradodeita/markina-gallery/actions/runs/48460572148): `completed/failure`, SHA `2bb20ac7b80abac48c57e440a5358c9615f26185`, tentativa única. Verify passou; execute, após revisão do proprietário, começou às 02:58:40 UTC e recusou às 03:01:44 UTC (23:58:40 de 09/12 → 00:01:44 de 10/12 BRT) com `tenant_facial_photo_0136_inventory_changed`.
