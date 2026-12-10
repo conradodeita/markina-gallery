@@ -1,5 +1,11 @@
 # Evidências da preparação
 
+## Inventário concluído e próximo gate de preparo
+
+[Inventário 48459055876](https://github.com/conradodeita/markina-gallery/actions/runs/48459055876) confirmado como `completed/success`, título `Tenant facial photo 0136 inventory none none`, SHA `2bb20ac7b80abac48c57e440a5358c9615f26185`. Ambos os jobs passaram e o recibo retornou `inventory_verified`, fingerprint `d3e9ac134c19fcc251dbd208e158f6598252aa50a5186a40d5aa49a2672a4d0a`. Schema 0135, imagem web conforme o pin, runtime exigido saudável, 91 peers preservados no plano, 1 job facial em processamento, 33 queued, zero esperas no tenant e 113.968.881.664 bytes livres. Contagens agregadas não distinguem buscas de indexação/cleanup nem comprovam latência das consultas reais.
+
+Main reconsultada e mantida no SHA aprovado. Plano concreto em `production-preparation.md`. A próxima operação é `prepare` somente após autorização específica; não despachada nesta conferência. Task 5.1 permanece pendente até preparo e provas das imagens efetivas, e 5.2 continua sem autorização. O checkpoint a seguir registra o estado anterior, quando a revisão do inventário ainda estava pendente.
+
 ## Integração e gate do inventário — 09/12/2026
 
 - [PR #542](https://github.com/conradodeita/markina-gallery/pull/542) integrado após pedido de prosseguimento do proprietário, com head `2d8888d036d27f12a7f57cd7834e750b3e5fb6bf` e merge `2bb20ac7b80abac48c57e440a5358c9615f26185`. A árvore do merge corresponde ao head aprovado; fontes do produto permanecem iguais às da main anterior.
