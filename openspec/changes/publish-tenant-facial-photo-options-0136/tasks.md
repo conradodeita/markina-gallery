@@ -36,11 +36,11 @@
 ## 7. Reconciliação das referências de candidatos
 
 - [x] 7.1 Isolar referências de candidatos por produto/SHA de suporte e verificar as duas vagas antes de efeitos de preparo; manter imagens anteriores e recusa na mesma revisão ocupada. Atualizar inventário para observar referências legadas/atuais e testar preservação, ausência de probe/build/tag se houver colisão, validação de entradas e erros de daemon.
-- [ ] 7.2 Revisar diff e evidências, executar testes/lint/OpenSpec/gates pré-push e enviar PR restrito. Confirmar CI e obter autorização de merge antes de atualizar suporte operacional; novo preparo requer inventário/fingerprint aprovados, sem afrouxar guardas.
+- [x] 7.2 Revisar diff e evidências, executar testes/lint/OpenSpec/gates pré-push e enviar PR restrito. Confirmar CI e obter autorização de merge antes de atualizar suporte operacional; novo preparo requer inventário/fingerprint aprovados, sem afrouxar guardas.
 
 ## Workflow follow-up
 
-- Checkpoint: 14/17 tasks concluídas. Diagnóstico integrado pelo PR #543 na main `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, CI push aprovada. Inventário diagnóstico `48526751686` passou: runtime preservado, duas imagens candidatas legadas presentes e manifesto ausente. Colisão comprovada das referências tratada localmente na task 7.1, aguardando PR/CI/revisão. Preparo anterior `48460572148` recusado com `inventory_changed`; a origem histórica da mudança nos peers permanece não determinada. 5.1 segue pendente e 5.2 não autorizada. Não adotar imagens/fingerprint anteriores automaticamente; ver `validation.md`.
+- Checkpoint: 15/17 tasks concluídas. PR #544 integrado na main `3ed3b3d1994f6dade74855ce044e07a070059a55`, CI push `48532714289` aprovada. Inventário atualizado somente leitura `48537023467` encaminhado, sujeito aos gates do ambiente protegido. Preparo anterior `48460572148` recusado com `inventory_changed`; as imagens legadas observadas em `48526751686` serão preservadas e a origem histórica da mudança nos peers permanece não determinada. 5.1 segue pendente e 5.2 não autorizada. Não adotar imagens/fingerprint anteriores automaticamente; ver `validation.md`.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.

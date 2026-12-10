@@ -1,5 +1,11 @@
 # Evidências da preparação
 
+## Correção de referências integrada e inventário atualizado — 10/12/2026
+
+- [PR #544](https://github.com/conradodeita/markina-gallery/pull/544) integrado em `3ed3b3d1994f6dade74855ce044e07a070059a55` após continuidade solicitada pelo proprietário; árvore idêntica ao head `a7d5b764af6a85ad308394903efa96ab64eab8b2` da CI aprovada `48528367847`. [CI push 48532714289](https://github.com/conradodeita/markina-gallery/actions/runs/48532714289) confirmada com `completed/success`, checks aplicáveis aprovados e jobs de publicação `skipped`. Task 7.2 concluída.
+- Main reconsultada e sem avanço. Encaminhada somente a operação `inventory`, `release=approval=none`: [execução 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467), SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, título `Tenant facial photo 0136 inventory none none`. Primeira consulta mostrou verify em andamento e execute queued; revisão protegida continua obrigatória antes da etapa remota.
+- Nenhum novo preparo, migration, troca de serviços ou limpeza foi iniciado nesta conferência. Preservar main/SHA da execução pendente e manter este checkpoint local; quando o inventário concluir, conferir referências atuais/legadas e fingerprint antes de avaliar nova tentativa. CI verde do suporte não declara o preparo concluído nem explica retroativamente a mudança dos peers.
+
 ## Inventário diagnóstico aprovado — 10/12/2026
 
 [Execução 48526751686](https://github.com/conradodeita/markina-gallery/actions/runs/48526751686) `completed/success` em `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`; recibo inventory_verified, fingerprint `343c59050eeaa6bc1f6343f7d3b80f37fbe23c10905bc0209b4f98b28db7a9fe`. Main reconsultada e mantida nesse SHA. Schema 0135, 91 peers, zero esperas no tenant, 113.099.128.832 bytes livres e 12 jobs queued, sem processing na amostra. Defaults/estado funcional não foram escritos.
