@@ -93,7 +93,8 @@ jobs:
         run: ruff check backend/app backend/tests
       - name: Lint do adaptador protegido pós-B1
         # Esses scripts também executam no Python 3.10 do host de produção.
-        run: ruff check --target-version py310 scripts/post_b1_ui_*.py scripts/render_post_b1_ui_request.py scripts/test_post_b1_ui_*.py scripts/global_postgresql_publication_executor.py scripts/global_postgresql_publication_program.py scripts/global_postgresql_publication_state.py scripts/global_postgresql_facial_compatibility.py
+        # O caller executado como __main__ importa intencionalmente a cópia vinculada ao SHA.
+        run: ruff check --target-version py310 --extend-per-file-ignores scripts/post_b1_ui_caller.py:PLW0406 scripts/post_b1_ui_*.py scripts/render_post_b1_ui_request.py scripts/test_post_b1_ui_*.py scripts/global_postgresql_publication_executor.py scripts/global_postgresql_publication_program.py scripts/global_postgresql_publication_state.py scripts/global_postgresql_facial_compatibility.py
       - name: Validar publicação e recuperação da carteira
         env:
           PYTHONPATH: .

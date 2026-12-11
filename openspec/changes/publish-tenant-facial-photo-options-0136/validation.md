@@ -1,5 +1,9 @@
 # Evidências da preparação
 
+## Compatibilidade do lint com Ruff 0.17.7
+
+O CI 48806136220 passou no Gitleaks. O lint pós-B1 passou a sinalizar PLW0406 com Ruff 0.17.7 (o CI anterior usava 0.17.6). O caller executado como `__main__` importa deliberadamente a cópia carregada do SHA autorizado. A exceção de lint está limitada à regra PLW0406 nesse arquivo e ao comando pós-B1. O blob do caller e seu vínculo no wrapper permanecem intactos.
+
 ## Correção local e recuperação inventariada — 10/12/2026
 
 Teste novo usa a projeção real do inventário e a revalidação real dos candidatos, substituindo somente efeitos de host. Antes da correção, publish recusou após backup com changed_fields=[peers, peers_count], antes da migration. Depois: sequência completa com uma expansão e ativação apenas de API/web; alteração de imagem, nome, marcador, configuração, redes ou execução do candidato recusa antes da migration; worker facial alterado e candidato adicional continuam recusados. Não foi alterado fingerprint, produto, migration, módulos faciais, modelos ou dependências.
