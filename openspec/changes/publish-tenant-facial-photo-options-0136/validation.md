@@ -1,5 +1,11 @@
 # Evidências da preparação
 
+## Seleção de manifesto por revisão
+
+O merge do PR #545 foi confirmado em `701d3266` com CI push 48825170616 concluída com sucesso. A regressão do manifesto posterior reproduziu `manifest_support_changed` antes da alteração ao preparar uma nova revisão com o legado presente. Com a alteração, o teste executa o fluxo de preparo com build simulado e confere o manifesto novo, a preservação byte a byte do legado, a leitura nas duas revisões e a recusa de novo preparo no mesmo SHA. Outros casos conferem inventário sem adoção do legado, publicação/recuperação sem manifesto correspondente, SHA divergente, JSON inválido e recusa de symlink pendente.
+
+Descoberta local da suíte operacional 0136 no Windows em Python 3.12 com substitutos para a importação de fcntl e o armazenamento POSIX nos testes de seleção: 51 testes passaram e seis opcionais ou específicos de plataforma foram pulados. A suíte Linux do CI exerce as primitivas reais do manifesto em diretório temporário, incluindo o caso de symlink. O teste não usa dados biométricos, banco ou daemon de produção.
+
 ## Compatibilidade do lint com Ruff 0.17.7
 
 O CI 48806136220 passou no Gitleaks. O lint pós-B1 passou a sinalizar PLW0406 com Ruff 0.17.7 (o CI anterior usava 0.17.6). O caller executado como `__main__` importa deliberadamente a cópia carregada do SHA autorizado. A exceção de lint está limitada à regra PLW0406 nesse arquivo e ao comando pós-B1. O blob do caller e seu vínculo no wrapper permanecem intactos.

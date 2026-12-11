@@ -12,6 +12,7 @@ from scripts.tenant_facial_photo_0136_artifacts import (
 )
 from scripts.tenant_facial_photo_0136_contract import (
     PRODUCT,
+    SHA,
     START,
     Refusal,
     digest,
@@ -22,18 +23,32 @@ from scripts.tenant_facial_photo_0136_execute import publish, recover
 from scripts.tenant_facial_photo_0136_runtime import STATE, Runtime
 
 
+def manifest_path(support):
+    require(isinstance(support, str) and SHA.fullmatch(support), "support_invalid")
+    return STATE / f"{PRODUCT}-{support}.json"
+
+
 def read_manifest(support, *, optional=False):
     from scripts.nginx_compose_provenance import private_directory, private_read
 
-    if optional and not STATE.exists():
-        return None
-    private_directory(STATE)
-    path = STATE / (PRODUCT + ".json")
-    if optional and not path.exists():
-        return None
-    value = validate_manifest(json.loads(private_read(path)))
-    require(value["support"] == support, "manifest_support_changed")
-    return value
+    path = manifest_path(support)
+    try:
+        private_directory(STATE)
+        try:
+            raw = private_read(path)
+        except FileNotFoundError:
+            # The legacy file is read-only and remains bound to its recorded support.
+            legacy = validate_manifest(json.loads(private_read(STATE / (PRODUCT + ".json"))))
+            if legacy["support"] == support:
+                return legacy
+        else:
+            value = validate_manifest(json.loads(raw))
+            require(value["support"] == support, "manifest_support_changed")
+            return value
+    except FileNotFoundError:
+        pass
+    require(optional, "manifest_missing")
+    return None
 
 
 def dispatch(request, runtime):
@@ -61,7 +76,7 @@ def dispatch(request, runtime):
         runtime.revalidate(plan)
         prepare_stage("manifest_write")
         ensure_root(STATE)
-        private_write(STATE / (PRODUCT + ".json"), json.dumps(manifest, sort_keys=True).encode())
+        private_write(manifest_path(request["support_sha"]), json.dumps(manifest, sort_keys=True).encode())
         prepare_stage("completed")
         return {"status": "prepared_verified", "manifest": manifest, "manifest_fingerprint": digest(manifest)}
     require(runtime.manifest is not None, "manifest_missing")
