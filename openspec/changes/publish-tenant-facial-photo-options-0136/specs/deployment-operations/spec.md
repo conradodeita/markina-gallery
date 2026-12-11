@@ -61,6 +61,16 @@ O canal dos interruptores SHALL separar inventário, preparo, publicação e rec
 - **THEN** suas referências SHALL ser isoladas por produto e revisão de suporte, preservando todas as imagens anteriores
 - **AND** as duas referências novas SHALL ser conferidas antes de probes, compilação ou marcação de imagens-base; referência atual ocupada SHALL recusar sem reutilização, sobrescrita ou exclusão
 
+#### Scenario: Manifestos de duas revisões coexistem
+- **WHEN** uma revisão autorizada consulta ou prepara artefatos para o produto
+- **THEN** o canal SHALL selecionar o manifesto pela combinação do produto e do SHA de suporte aprovado e gravar novo manifesto somente nesse caminho, em criação exclusiva após o preparo e a revalidação
+- **AND** na ausência do arquivo específico, um manifesto legado válido SHALL ser aceito exclusivamente para a revisão nele registrada e SHALL permanecer no caminho original, com conteúdo e fingerprint preservados
+- **AND** se houver apenas manifesto válido de outra revisão, inventário e preparo SHALL tratar o manifesto da revisão solicitada como ausente, enquanto publicação e recuperação SHALL exigir um manifesto correspondente
+
+#### Scenario: Manifesto inválido ou fora da revisão
+- **WHEN** o manifesto específico é ilegível, inválido ou diverge do SHA de suporte, ou o manifesto legado consultado é ilegível ou inválido
+- **THEN** o canal SHALL recusar a operação em vez de tratar erro como ausência, buscar outra origem, gerar imagens ou executar publicação ou recuperação
+
 ### Requirement: Expansão 0136 com compatibilidade e contenção limitadas
 
 A expansão SHALL adicionar somente as duas preferências de tenant com padrão verdadeiro, preservando consumidores antigos e novos. O executor SHALL limitar espera de lock e duração do DDL, conferir revisão e conteúdo exatos e comprovar atomicidade. Falta de lock, revisão divergente ou incompatibilidade SHALL abortar sem encerrar sessões, cancelar buscas ou atualizar workers.

@@ -55,6 +55,14 @@ O compilador transitório da web tem teto de 1 CPU, 2 GiB sem swap adicional, 25
 
 ## Review Status
 
+### Seleção de manifesto por revisão de suporte
+
+O arquivo legado usa apenas o produto no nome e vincula a primeira preparação à sua revisão de suporte. A tentativa foi recuperada e o PR #545 passou na main. O proprietário aprovou preparar a correção local de seleção por revisão.
+
+Ler primeiro o arquivo com nome composto de produto e SHA completo de suporte. Conferir o conteúdo com o contrato existente e exigir correspondência com a revisão solicitada. Só na ausência desse caminho consultar o arquivo legado. Um legado válido de outra revisão equivale à ausência de manifesto para a revisão solicitada. Um legado válido da mesma revisão pode continuar sendo lido sem cópia, renomeação ou alteração dos bytes. Arquivo ilegível, inseguro ou inválido recusa a operação. Usar o acesso privado existente, sem seguir links, e distinguir ausência de erro de leitura.
+
+Gravar exclusivamente no caminho da revisão após build e revalidação, usando a criação exclusiva e a trava existentes. O primeiro preparo da revisão precisa obter inventário novo e cumprir os controles de tags, espaço, SHA, CI e aprovação. Publicação e recuperação continuam exigindo seus próprios fingerprints e manifesto da revisão autorizada. O contrato do manifesto e os fingerprints existentes ficam preservados. A recuperação antiga permanece vinculada à sua própria revisão e ao journal correspondente.
+
 ### Recusa da primeira publicação e candidatos parados
 
 A publicação `48540628316` recusou com campos `peers` e `peers_count` na fronteira revalidation. Inspeção do fluxo revelou que publish cria e valida os dois candidatos, mas expand chama revalidate após backup sem encaminhar seus IDs; os dois candidatos parados passam a integrar os peers dessa conferência. Essa fronteira antecede a chamada de migration no código. Não transformar a ordem do código em prova do schema remoto: inventário de recuperação `48541370886` foi encaminhado somente leitura, antes de qualquer repetição/recuperação mutável.

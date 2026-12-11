@@ -10,6 +10,7 @@ Os interruptores de origem da foto facial foram integrados no PR #541 e a CI da 
 - Propor uma exceção estritamente limitada à expansão 0136 na regra genérica de parada de escritores. Workers faciais, gerais e RawTherapee permanecem em execução, com as mesmas imagens, configurações e limites; a implementação depende de comprovação sintética de compatibilidade e de aprovação desta exceção.
 - Impor limites curtos e explícitos para locks/DDL; contenção ou incompatibilidade impedem a expansão, sem encerrar sessões ou buscas. Os valores serão medidos no ensaio e apresentados antes da autorização de produção.
 - Preparar candidatos antes da troca, provar a preservação do runtime facial efetivo e reter os contêineres originais. Uma eventual pausa de API/web precisa ser medida, informada e autorizada; não presumir disponibilidade contínua da interface.
+- Isolar os manifestos por produto e revisão de suporte, seguindo o mesmo vínculo das imagens candidatas. Preservar o manifesto legado no caminho original e limitar sua leitura como artefato válido à revisão registrada nele.
 - Recuperar somente API/web, mantendo o schema expandido e as preferências; nunca executar downgrade, restauração de banco ou cancelamento de buscas neste canal.
 
 ## Capabilities
