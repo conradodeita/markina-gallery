@@ -55,6 +55,14 @@ O compilador transitório da web tem teto de 1 CPU, 2 GiB sem swap adicional, 25
 
 ## Review Status
 
+### Recusa da primeira publicação e candidatos parados
+
+A publicação `48540628316` recusou com campos `peers` e `peers_count` na fronteira revalidation. Inspeção do fluxo revelou que publish cria e valida os dois candidatos, mas expand chama revalidate após backup sem encaminhar seus IDs; os dois candidatos parados passam a integrar os peers dessa conferência. Essa fronteira antecede a chamada de migration no código. Não transformar a ordem do código em prova do schema remoto: inventário de recuperação `48541370886` foi encaminhado somente leitura, antes de qualquer repetição/recuperação mutável.
+
+Correção local proposta no mesmo contrato de preservação: encaminhar exclusivamente as identidades retornadas pela criação validada dos candidatos durante a expansão e repetir sua verificação de imagem/configuração/rede/marker/estado created antes de excluí-las da projeção de peers. Não excluir containers por padrão de nome ou label, não alterar o plano aprovado e não ignorar candidatos adicionais ou drift de terceiros. Ensaiar a sequência inteira com projeções reais de inventário, além da recusa de candidato alterado/extra e de peers modificados. Antes de integrar outra revisão na main, resolver a tentativa pendente pelo inventário/gate próprios; o journal atual fixa o SHA anterior.
+
+A correção foi implementada e validada localmente conforme validation.md. O inventário de recuperação concluiu: schema 0135, candidatos parados, nenhuma migration verificada, estado/configuração dos originais iguais à amostra anterior e peers conferidos. O proprietário autorizou `recovery-plan.md`; recuperação `48543101310` concluiu com recovered_verified, schema 0135 e IDs originais. A seleção de manifesto por produto fixa o suporte antigo e impede outro suporte/preparo: preservar o manifesto e exigir reconciliação explícita antes de nova publicação, sem adoção, exclusão ou alteração silenciosa do pin.
+
 ### Diagnóstico da recusa do preparo
 
 Inventário diagnóstico `48526751686` aprovado: API/web continuam com os mesmos IDs, imagens, configuração, estado e redes do inventário anterior; schema e binding do backup também iguais. O hash dos 91 peers difere, além do SHA de suporte atualizado. Sem amostras individuais históricas, não é possível nomear o peer ou campo que mudou naquela execução. Foram observadas as duas tags antigas, API `f8d00ae62d44` e web `711c935414d5`, sem manifesto. Nenhuma das imagens foi ativada em API/web.

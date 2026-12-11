@@ -65,3 +65,9 @@ ee168ce19024ad02a2680aea913135a3853bc780:openspec/changes/reconcile-picker-free-
 
 # SHA-256 dos bytes de https://www.postgresql.org/media/keys/ACCC4CF8.asc, chave pública do repositório PGDG.
 9f93383f1e8d5954716a5aa05fd7c2a539386c4a:backend/backup-tools.lock:generic-api-key:30
+
+# IDs Docker completos da API original/candidata, conferidos no inventário 48541370886; não são credenciais.
+86481c0610b56439308d309d4c2464d0ed04bb96:openspec/changes/publish-tenant-facial-photo-options-0136/recovery-plan.md:generic-api-key:11
+86481c0610b56439308d309d4c2464d0ed04bb96:openspec/changes/publish-tenant-facial-photo-options-0136/recovery-plan.md:generic-api-key:13
+# Referência de imagem composta pelos SHAs de produto/suporte; não é credencial.
+8e9ba8a9e01324ff94ec5b6bdf1b136fff8284f9:openspec/changes/publish-tenant-facial-photo-options-0136/production-preparation.md:generic-api-key:9

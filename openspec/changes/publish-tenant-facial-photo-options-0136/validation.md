@@ -1,5 +1,71 @@
 # Evidências da preparação
 
+## Compatibilidade do lint com Ruff 0.17.7
+
+O CI 48806136220 passou no Gitleaks. O lint pós-B1 passou a sinalizar PLW0406 com Ruff 0.17.7 (o CI anterior usava 0.17.6). O caller executado como `__main__` importa deliberadamente a cópia carregada do SHA autorizado. A exceção de lint está limitada à regra PLW0406 nesse arquivo e ao comando pós-B1. O blob do caller e seu vínculo no wrapper permanecem intactos.
+
+## Correção local e recuperação inventariada — 10/12/2026
+
+Teste novo usa a projeção real do inventário e a revalidação real dos candidatos, substituindo somente efeitos de host. Antes da correção, publish recusou após backup com changed_fields=[peers, peers_count], antes da migration. Depois: sequência completa com uma expansão e ativação apenas de API/web; alteração de imagem, nome, marcador, configuração, redes ou execução do candidato recusa antes da migration; worker facial alterado e candidato adicional continuam recusados. Não foi alterado fingerprint, produto, migration, módulos faciais, modelos ou dependências.
+
+Validação local: 32 testes Linux/Python 3.10 ARM64 (execute, inventory, diagnostics, oneoff, recovery, host, approval) e 14 testes Windows/Python 3.12 (contract, artifacts, attempt_tags), todos aprovados. Os oito testes de execute passaram novamente após ajustes de lint. `ci_local.py --base origin/main` aprovado: 45 contratos CI, Ruff dos módulos alterados, lint frontend com zero erros/32 avisos preexistentes e OpenSpec strict. Testes de produto/build anteriores permanecem reutilizáveis enquanto fontes/deps de API/web não mudarem; CI do SHA novo exigida. Ensaio sintético não comprova aceite autenticado de produção.
+
+Inventário `48541370886` concluiu com recovery_inventory_verified, revisão production aprovada por conradodeita, fingerprint `ccfa4266255ee9ba2fe76050d81969c28c4f9346acdc2bdbc7abaace464748c4`. Schema 0135, migration_success=false, zero tenants restritos e nenhum transitório. Estados/configurações de API/web coincidem com `48539584345`; inventariador confere imagens/redes e o mesmo digest dos peers. Dois candidatos parados identificados exatamente; detalhes/impacto em recovery-plan.md.
+
+Proprietário autorizou essa recuperação neste chat e aprovou a revisão production (conradodeita). A [recuperação 48543101310](https://github.com/conradodeita/markina-gallery/actions/runs/48543101310) concluiu success/recovered_verified, main/suporte `3ed3b3d1994f6dade74855ce044e07a070059a55`, operation recover, release `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, approval `ccfa4266255ee9ba2fe76050d81969c28c4f9346acdc2bdbc7abaace464748c4`. Recibo: schema `20261207_0135`, restored API `a032fdc1b503ce72caafde2f907cf79eef43cdbc79049f239c25ef4e7a2812f7` e web `97c3377098a639e5ce47b12cc0135ed9b68a72b74cc2e2081fd5f98556aacb4a`. O executor confere peers após cada restauração e saúde/schema antes do recibo. GET público posterior de `/` e `/api/health` retornou 200. Nenhuma migration/publicação nova foi executada; aceite autenticado dos interruptores não foi realizado.
+
+Correção enviada em branch `codex/fix-facial-photo-0136-staged-peers`, commit `86481c0610b56439308d309d4c2464d0ed04bb96`. CI não dispara automaticamente em push de branch de trabalho: workflow CI aceita pushes apenas em main/develop e PR. Próximo gate: workflow_dispatch CI na branch com operation=none, sem operação de produção, no SHA que incluir este checkpoint; abrir PR em rascunho somente após gates pós-push, conforme AGENTS.md. Não consultar continuamente CI pendente; retomar com o resultado informado pelo proprietário.
+
+Bloqueio delimitado em fonte: `tenant_facial_photo_0136_host.read_manifest` lê somente PRODUCT.json e exige support igual; prepare exige ausência de manifesto. Uma main nova recusará o manifesto existente, mesmo após fechar o journal. Não modificar/apagar/adotar o artefato remoto nem afrouxar o vínculo; resolver seleção/continuidade em desenho revisado antes de outra publicação.
+
+## Primeira publicação recusada — 10/12/2026
+
+[Publicação 48540628316](https://github.com/conradodeita/markina-gallery/actions/runs/48540628316) terminou failure às 12:00:33 UTC; execute começou às 11:58:04 UTC após revisão aprovada pelo proprietário. Diagnóstico: inventory_check=revalidation, changed_fields=[peers, peers_count], expected_hash=`f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, observed_hash=`1c40a4915e19b6ce7964d861cb5b90a8be73ea062bd6c2bfdaca49c985b1e79d`, recusa `tenant_facial_photo_0136_inventory_changed`. Não houve recibo published_verified.
+
+Código delimitado: a revalidação após o backup em expand não recebe os IDs dos dois candidatos parados criados por publish; assim os conta como peers. Essa conferência antecede a chamada de migration. Regressão e correção serão registradas abaixo; o schema/estado remoto ainda exige prova própria. Leitura pública posterior de `/` e `/api/health` retornou 200, sem comprovar versão/schema/consumidores.
+
+Encaminhado somente o [inventário de recuperação 48541370886](https://github.com/conradodeita/markina-gallery/actions/runs/48541370886), ref main/SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, release `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, approval none. Verify aprovado, execute waiting e revisão production pendente, sem temporizador. Nenhuma recuperação mutável, retry, downgrade, limpeza ou nova integração foi executada. Preservar a main para que o journal do SHA atual continue verificável.
+
+## Publicação autorizada e encaminhada — 10/12/2026
+
+Após apresentação do inventário final e do plano concreto, o proprietário autorizou prosseguir com backup verificado, expansão 0136 e troca somente de API/web, ciente da pausa possível da interface e da preservação dos workers. Main reconferida em `3ed3b3d1994f6dade74855ce044e07a070059a55`; CI push `48532714289`, preparo `48537517680` e inventário `48539584345` continuam concluídos com sucesso.
+
+Encaminhada [publicação protegida 48540628316](https://github.com/conradodeita/markina-gallery/actions/runs/48540628316), `operation=publish`, `release=approval=f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`. Primeira consulta: queued. A revisão do ambiente protegido permanece separada e não será autoaprovada. Esse despacho não é recibo de publicação; 5.2 permanece pendente até execução e verificações, e a main deve ficar preservada enquanto o gate estiver pendente.
+
+Revisão protegida confirmada via GitHub como approved pelo proprietário `conradodeita` para production; verify passou e execute começou às 11:58:04 UTC de 10/12/2026 (08:58:04 BRT). Acompanhamento iniciado até conclusão/falha, sem automação ou polling de CI. Durante a execução, leitura pública de `/` e `/api/health` retornou 200; isso prova acesso público naquele instante, não versão nova, schema, workers ou sucesso do backup. Nenhuma confirmação de publicação é antecipada sem o recibo final.
+
+## Inventário final aprovado e plano fechado — 10/12/2026
+
+[Inventário 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345) confirmado completed/success no SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`; recibo inventory_verified, fingerprint `f73af155b342185cd386695ea2ca0fa798a9a8eec89b2bc946865cd89d0489cf`, manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596` presente. Imagens atuais de API/web coincidem com os candidatos preparados; legadas também presentes e preservadas. O coletor repetiu as provas dos candidatos e revalidou sua observação sem drift.
+
+Runtime saudável no schema 0135; mesmas identidades/configurações de API/web, backup e redes; 91 peers com hash estável `f23b87a7068fb9a824e1efabd2eb58f20a3349d1da66d81f07717e89a2fa5b15`. Amostra com 11 jobs queued, nenhum processing, zero esperas no tenant e 113.000.538.112 bytes livres. Main reconferida e sem avanço.
+
+Task 5.1 concluída: `publication-plan.md` apresenta imagens/provas/fingerprint exatos, schema, entrada, backup a executar/verificar antes do DDL, limites de lock/statement e parada/saúde, pausa sintética medida (3,920 s) distinguida da duração real de produção ainda desconhecida e estratégia condicionada de recuperação. Nenhum writer/worker foi parado nesta preparação; migration e troca ainda não executadas. Somente a autorização explícita de publicação e o gate protegido bloqueiam 5.2. Checkpoint documental local mantém o SHA aprovado; não sincronizar/arquivar antes de publicação/aceite.
+
+## Preparo isolado concluído — 10/12/2026
+
+[Preparo 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680) confirmado `completed/success`, título/inputs e SHA `3ed3b3d1994f6dade74855ce044e07a070059a55` exatos. Execute entre 11:40:12 e 11:43:14 UTC, com fases até completed e recibo prepared_verified. Manifesto `16e186b714cd984a51fad9a5b0c60f03123369c5482410b1eb9940b50aa94596`, produto `a5afe4a7c166844be395d167cbe0c8aa18c974d7`.
+
+API candidata `sha256:0a3ed381181296f667e2206962c7486ce152d3ae3cb828e2862c8172420d3798`, prova `18a12c4d3b5d965c3d09d4c516ab6f1995478fa3771eb41e4ef18ad8767a017c`. Web candidata `sha256:126ebf61bfd4c9894ce329301791011c278f004891a83e43d3773989401a5230`, prova `08bab777d4b73acd99750cf90fd6ed8be69be7e120561bf25dea33677a15bfe9`. A revalidação após o build passou antes de escrever o manifesto; nenhuma imagem foi ativada e schema não mudou. Imagens legadas permanecem fora da troca.
+
+Main novamente conferida e sem avanço. Encaminhado somente o [inventário final 48539584345](https://github.com/conradodeita/markina-gallery/actions/runs/48539584345), operation inventory, release/approval none, para reconferir o par preparado e emitir fingerprint próprio. Plano de publicação em `publication-plan.md`, ainda sem fingerprint final e sem autorização de execução. Não confundir sucesso do preparo com publicação ou prova de busca real.
+
+Consulta confirmou verify com sucesso, execute em waiting e deployment pendente no environment production, sem temporizador. O job remoto do inventário final ainda não começou. OpenSpec strict aprovado para a documentação; checkpoint local preserva a main/SHA e as provas dos candidatos.
+
+## Inventário atual verificado — 10/12/2026
+
+[Inventário 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467) confirmado `completed/success`, SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, título `Tenant facial photo 0136 inventory none none`. Recibo `inventory_verified`, fingerprint `e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. API/web e schema/backup preservados; hash dos 91 peers igual ao inventário anterior. Referências atuais de API/web ausentes, legadas presentes, manifesto ausente. Amostra: 11 jobs queued, nenhum processing, zero esperas no tenant e 113.097.588.736 bytes livres. Main reconferida sem avanço.
+
+Plano atualizado em `production-preparation.md` para preparar candidatos separados no escopo já autorizado, com o fingerprint atual e revisão protegida obrigatória. Sem reuso/admissão das imagens parciais e sem alegar resolução da mudança histórica de peers. Migration/troca continuam fora desta autorização; 5.1 permanece pendente até concluir e conferir as provas do preparo.
+
+Encaminhada [execução de preparo 48537517680](https://github.com/conradodeita/markina-gallery/actions/runs/48537517680), SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, `release=approval=e55756c4ac182adf8199e6a51c3741d0840a7c953289cddbbfabb0526f7428d4`. Consulta posterior confirmou título/inputs exatos, verify com sucesso, execute em waiting e deployment pendente no environment production, sem temporizador. O job remoto não começou até essa conferência. Checkpoint somente local para não invalidar main/SHA do gate pendente.
+
+## Correção de referências integrada e inventário atualizado — 10/12/2026
+
+- [PR #544](https://github.com/conradodeita/markina-gallery/pull/544) integrado em `3ed3b3d1994f6dade74855ce044e07a070059a55` após continuidade solicitada pelo proprietário; árvore idêntica ao head `a7d5b764af6a85ad308394903efa96ab64eab8b2` da CI aprovada `48528367847`. [CI push 48532714289](https://github.com/conradodeita/markina-gallery/actions/runs/48532714289) confirmada com `completed/success`, checks aplicáveis aprovados e jobs de publicação `skipped`. Task 7.2 concluída.
+- Main reconsultada e sem avanço. Encaminhada somente a operação `inventory`, `release=approval=none`: [execução 48537023467](https://github.com/conradodeita/markina-gallery/actions/runs/48537023467), SHA `3ed3b3d1994f6dade74855ce044e07a070059a55`, título `Tenant facial photo 0136 inventory none none`. Primeira consulta mostrou verify em andamento e execute queued; revisão protegida continua obrigatória antes da etapa remota.
+- Nenhum novo preparo, migration, troca de serviços ou limpeza foi iniciado nesta conferência. Preservar main/SHA da execução pendente e manter este checkpoint local; quando o inventário concluir, conferir referências atuais/legadas e fingerprint antes de avaliar nova tentativa. CI verde do suporte não declara o preparo concluído nem explica retroativamente a mudança dos peers.
+
 ## Inventário diagnóstico aprovado — 10/12/2026
 
 [Execução 48526751686](https://github.com/conradodeita/markina-gallery/actions/runs/48526751686) `completed/success` em `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`; recibo inventory_verified, fingerprint `343c59050eeaa6bc1f6343f7d3b80f37fbe23c10905bc0209b4f98b28db7a9fe`. Main reconsultada e mantida nesse SHA. Schema 0135, 91 peers, zero esperas no tenant, 113.099.128.832 bytes livres e 12 jobs queued, sem processing na amostra. Defaults/estado funcional não foram escritos.
@@ -115,3 +181,6 @@ Três testes Python 3.10/Linux passaram em 0,26 s: prepare/publish exigem finger
 Planejamento e implementação local em branch `codex/plan-tenant-facial-photo-options-0136`, no worktree da tarefa. Proposta aceita pelo proprietário após a apresentação dos artefatos. A regra genérica de parada de escritores permanece na spec consolidada; a exceção aprovada está no delta, aguardando publicação/revisão antes da sincronização. As tasks de implementação 1.1 a 3.3 foram validadas localmente. Integração/CI do suporte, inventário/preparo remoto e publicação continuam separados; nenhuma alteração em produção foi executada.
 
 `openspec status --change publish-tenant-facial-photo-options-0136`: quatro artefatos de planejamento completos. `openspec validate publish-tenant-facial-photo-options-0136 --strict`: aprovado. Conteúdo revisado contra a migration aditiva, os dois requisitos consolidados alterados no delta e os recibos históricos; somente os arquivos novos desta proposta fazem parte do diff. A conferência estrutural não representa ensaio de migração/publicação.
+
+## CI e falsos positivos — 11/12/2026
+CI 48544117355 no SHA 4b5128a7: backend-quality, quatro shards backend, frontend, imagens ARM64/AMD64 e OpenSpec passaram. Gitleaks apontou três falsos positivos; homolog-inventory-policy e gemma-runtime falharam por dependência desse gate. Conferidas as linhas históricas: IDs Docker da API original e candidata em recovery-plan.md e referência de imagem composta por SHAs de produto/suporte em production-preparation.md. Adicionadas somente três exceções de fingerprint commit/arquivo/regra/linha em .gitleaksignore, seguindo o padrão existente; sem exclusão ampla de arquivo, regra ou valor. Nenhuma credencial/configuração de produção foi alterada. Próximo passo: CI no SHA atualizado, antes de PR/merge; main e produção preservadas.

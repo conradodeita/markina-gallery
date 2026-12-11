@@ -85,6 +85,10 @@ A publicação SHALL trocar somente API/web previamente conferidas, preservando 
 - **WHEN** a comparação do artefato com fontes/imagens efetivos encontra regressão ou divergência não autorizada
 - **THEN** a preparação falha antes da troca e preserva a versão saudável
 
+#### Scenario: Candidatos parados durante a conferência após backup
+- **WHEN** os dois candidatos foram criados e o backup terminou antes da expansão
+- **THEN** a revalidação confere novamente identidade, papel, nome, imagem, marcador, configuração, redes e estado criado/parado dos dois IDs preparados antes de excluí-los da comparação de peers, mantendo o fingerprint aprovado e recusando candidato alterado, contêiner adicional ou drift dos demais serviços antes de migration ou troca
+
 #### Scenario: Busca concorrente com a troca
 - **WHEN** uma busca já admitida está em processamento durante a troca autorizada de API/web
 - **THEN** seu worker e seus dados permanecem ativos e o resultado pode ser retomado após a troca, sem cancelamento, nova referência, perda de consentimento ou alteração de preferência

@@ -25,7 +25,7 @@
 
 ## 5. Gates operacionais separados
 
-- [ ] 5.1 Após autorização específica do proprietário e do ambiente protegido, obter inventário atual e preparar artefatos remotos aprovados. Conferir compatibilidade dos runtimes efetivos com as provas locais e apresentar imagens, fingerprints, schema, portas/domínio, backup, limites e pausa medida. Divergência exige reconciliação, sem trocar serviços nesta task.
+- [x] 5.1 Após autorização específica do proprietário e do ambiente protegido, obter inventário atual e preparar artefatos remotos aprovados. Conferir compatibilidade dos runtimes efetivos com as provas locais e apresentar imagens, fingerprints, schema, portas/domínio, backup, limites e pausa medida. Divergência exige reconciliação, sem trocar serviços nesta task.
 - [ ] 5.2 Somente após aprovação do inventário e plano concretos, executar expansão/troca autorizadas e verificar schema, peers, saúde local/HTTPS e retomada. Registrar journal/recibo, limites e eventual bloqueio de aceite autenticado; não criar buscas biométricas reais como teste nem declarar conclusão sem evidência.
 
 ## 6. Reconciliação da falha de preparo
@@ -36,11 +36,18 @@
 ## 7. Reconciliação das referências de candidatos
 
 - [x] 7.1 Isolar referências de candidatos por produto/SHA de suporte e verificar as duas vagas antes de efeitos de preparo; manter imagens anteriores e recusa na mesma revisão ocupada. Atualizar inventário para observar referências legadas/atuais e testar preservação, ausência de probe/build/tag se houver colisão, validação de entradas e erros de daemon.
-- [ ] 7.2 Revisar diff e evidências, executar testes/lint/OpenSpec/gates pré-push e enviar PR restrito. Confirmar CI e obter autorização de merge antes de atualizar suporte operacional; novo preparo requer inventário/fingerprint aprovados, sem afrouxar guardas.
+- [x] 7.2 Revisar diff e evidências, executar testes/lint/OpenSpec/gates pré-push e enviar PR restrito. Confirmar CI e obter autorização de merge antes de atualizar suporte operacional; novo preparo requer inventário/fingerprint aprovados, sem afrouxar guardas.
+
+## 8. Recusa da publicação e passagem dos candidatos
+
+- [x] 8.1 Reproduzir em fixtures sintéticas de inventário a recusa após backup por perda dos IDs dos candidatos parados; encaminhar os IDs verificados durante a expansão e revalidar os candidatos antes da exclusão. Verificar sucesso da sequência e recusa de candidato alterado/extra e drift de peers sem alterar fingerprint ou produto. Evidência: teste falhou antes com peers/peers_count e passou depois; 46 testes operacionais e gates locais aprovados, conforme validation.md.
+- [x] 8.2 Fechar inventário de recuperação da tentativa 48540628316, registrar schema, identidades, efeitos e eventual recuperação específica autorizada. Inventário 48541370886 e recuperação autorizada 48543101310 concluíram; recibo recovered_verified, schema 0135, mesmos IDs de API/web, peers conferidos e HTTP 200 posterior. Main preservada; nenhum retry de publish ou encerramento artificial do journal.
+- [x] 8.3 Revisar/testar a correção do suporte, executar gates pré-push e preparar branch limitada à task. Diff revisado sem fontes/deps de produto ou segredos; ci_local e OpenSpec strict aprovados. Branch codex/fix-facial-photo-0136-staged-peers; evidências em validation.md.
+- [ ] 8.4 Enviar branch, confirmar CI verde do SHA enviado, abrir PR em rascunho e obter revisão/autorização próprias antes de integrar. Não avançar main antes de resolver a tentativa pendente. Antes de outra publicação, reconciliar em desenho revisado o manifesto existente vinculado ao suporte anterior; não apagar/sobrescrever/adotar o artefato para contornar o pin. Nova publicação requer inventário/fingerprint e autorização próprios.
 
 ## Workflow follow-up
 
-- Checkpoint: 14/17 tasks concluídas. Diagnóstico integrado pelo PR #543 na main `73d84568d9790835f5ecb9ef8e4ff1d28eb71455`, CI push aprovada. Inventário diagnóstico `48526751686` passou: runtime preservado, duas imagens candidatas legadas presentes e manifesto ausente. Colisão comprovada das referências tratada localmente na task 7.1, aguardando PR/CI/revisão. Preparo anterior `48460572148` recusado com `inventory_changed`; a origem histórica da mudança nos peers permanece não determinada. 5.1 segue pendente e 5.2 não autorizada. Não adotar imagens/fingerprint anteriores automaticamente; ver `validation.md`.
+- Checkpoint: 19/21 tasks concluídas. Main `3ed3b3d1994f6dade74855ce044e07a070059a55` preservada; publish `48540628316` recusou após backup, antes da migration. Recuperação autorizada `48543101310` concluiu com recovered_verified, schema 0135, originais intactos e peers conferidos; HTTP público 200. 5.2 permanece pendente. Correção dos candidatos validada e enviada no commit `86481c06`; registrar CI do SHA mais recente antes de PR. O manifesto do suporte anterior bloqueia nova publicação até reconciliação, sem autorização para apagá-lo/adotá-lo. A mudança histórica dos peers não foi identificada individualmente.
 
 - Proposta aprovada pelo proprietário neste chat após a apresentação dos artefatos. A autorização cobre implementação e testes locais/CI, incluindo a exceção limitada de escritores ativos; não representa autorização de produção.
 - A autorização anterior do proprietário cobriu o merge do PR #541. A mensagem de CI verde confirma o checkpoint e não amplia a autorização para host, migration, deploy ou mudanças de disponibilidade.
