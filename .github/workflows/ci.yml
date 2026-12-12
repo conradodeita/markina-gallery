@@ -136,6 +136,10 @@ jobs:
         run: |
           ruff check --target-version py310 scripts/tenant_facial_photo_0136_*.py scripts/test_tenant_facial_photo_0136_*.py
           python -m unittest discover -s scripts -t . -p 'test_tenant_facial_photo_0136_*.py' -q
+      - name: Validar gates da publicação protegida 0137
+        run: |
+          ruff check --target-version py310 scripts/credit_catalog_0137_*.py scripts/test_credit_catalog_0137_*.py
+          python -m unittest scripts.test_credit_catalog_0137_approval scripts.test_credit_catalog_0137_execute -q
       - name: Lint do inventário APP_ENV
         run: ruff check scripts/app_env_transition_inventory.py scripts/app_env_transition_inventory_report.py scripts/test_app_env_transition_inventory.py scripts/test_production_release_workflow_policy.py scripts/test_prod_release_state.py
       - name: Lint do bundle de release API/web

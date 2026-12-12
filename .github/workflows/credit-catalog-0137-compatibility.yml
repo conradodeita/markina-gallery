@@ -1,0 +1,21 @@
+name: Compatibilidade sintética do catálogo 0137
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/credit-catalog-0137-compatibility.yml'
+      - 'scripts/prove_credit_catalog_0137_images.sh'
+      - 'scripts/credit_catalog_0137_migration.py'
+permissions:
+  contents: read
+jobs:
+  representative-images:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/publish-credit-package-catalog-0137' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash scripts/prove_credit_catalog_0137_images.sh
