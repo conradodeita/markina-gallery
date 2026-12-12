@@ -720,7 +720,11 @@ class CreditPackageBenefitInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
-    icon: Literal["check", "camera", "gallery", "album", "clients", "download", "shield", "star"] | None = None
+    icon: Literal[
+        "check", "camera", "gallery", "album", "clients", "download", "shield", "star",
+        "people", "cash", "credit_card", "pix", "boleto", "lock", "school", "running",
+        "graduation", "face_search", "whatsapp", "trophy", "calendar", "video", "cloud", "gift",
+    ] | None = None
 
 
 class PhotographerCreditPackageInput(BaseModel):

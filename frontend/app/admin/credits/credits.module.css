@@ -668,14 +668,14 @@
 
 .benefitEditorRow {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   width: 100%;
   min-width: 0;
   gap: .6rem;
 }
 
-.benefitEditorRow label {
+.benefitEditorRow > label {
   display: grid;
   min-width: 0;
   gap: .35rem;
@@ -683,13 +683,7 @@
   font-weight: 650;
 }
 
-.benefitIconPicker {
-  display: flex;
-  align-items: center;
-  gap: .35rem;
-}
-
-.benefitEditorRow :is(input, select) {
+.benefitEditorRow > label > input {
   width: 100%;
   min-width: 0;
   min-height: 42px;
@@ -701,14 +695,96 @@
   font: inherit;
 }
 
-.benefitEditorRow :is(input, select):focus-visible {
+.benefitEditorRow > label > input:focus-visible,
+.benefitIconSummary:focus-visible,
+.benefitIconOption > input:focus-visible + .benefitIconTile {
   outline: 2px solid var(--mk-focus);
   outline-offset: 2px;
+}
+
+.benefitIconPicker {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--mk-border);
+  border-radius: .55rem;
+}
+
+.benefitIconSummary {
+  padding: .5rem .7rem;
+  min-height: 44px;
+  border-radius: inherit;
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.benefitIconSelected {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin-inline-start: .6rem;
+  vertical-align: middle;
+  font-weight: 500;
+}
+
+.benefitIconGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+  gap: .45rem;
+  padding: .2rem .7rem .7rem;
+}
+
+.benefitIconOption {
+  display: grid;
+  position: relative;
+  min-width: 0;
+}
+
+.benefitIconOption > input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+  margin: 0;
+}
+
+.benefitIconTile {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: .25rem;
+  min-height: 60px;
+  padding: .35rem .25rem;
+  border: 1px solid var(--mk-border);
+  border-radius: .45rem;
+  background: var(--mk-surface);
+  color: var(--mk-ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: .75rem;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.benefitIconTile > svg {
+  color: var(--mk-brand-strong);
+}
+
+.benefitIconOption > input:checked + .benefitIconTile {
+  border-color: var(--mk-focus);
+  box-shadow: inset 0 0 0 1px var(--mk-focus);
+  font-weight: 750;
+}
+
+.benefitIconOption > input:disabled + .benefitIconTile {
+  opacity: .62;
+  cursor: default;
 }
 
 @media (max-width: 640px) {
   .benefitEditorRow { grid-template-columns: minmax(0, 1fr); }
   .benefitEditorRow > button { justify-self: start; }
+  .benefitIconGrid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.25rem), 1fr)); }
 }
 
 .descriptionField {
