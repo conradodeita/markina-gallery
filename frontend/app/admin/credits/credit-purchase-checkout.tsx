@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import CardPayment, { type CardData } from "../../library/checkout/card-payment";
 import {
@@ -11,7 +11,8 @@ import {
   paymentMoney,
   paymentRequest,
 } from "../../library/mercadopago";
-import { MarkinaButton, StatusBadge, SurfaceCard } from "../../ui-kit";
+import { MarkinaButton, StatusBadge } from "../../ui-kit";
+import { CreditPackageIcon } from "./credit-package-presentation";
 import styles from "./credits.module.css";
 
 export type CreditPurchase = {
@@ -87,6 +88,9 @@ function purchaseStatus(state: string): string {
 }
 
 export default function CreditPurchaseCheckout({ purchase, onClose, onUpdated }: Props) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
   const [method, setMethod] = useState<"credit_card" | "pix">(purchase.method ?? "credit_card");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -94,6 +98,14 @@ export default function CreditPurchaseCheckout({ purchase, onClose, onUpdated }:
   const [identity, setIdentity] = useState<{ name: string; email: string; identification_number: string; address: PayerAddress } | null>(null);
   const [payerAddress, setPayerAddress] = useState<PayerAddress | null>(null);
   const [identityState, setIdentityState] = useState<"loading" | "profile" | "manual">("loading");
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    titleRef.current?.focus({ preventScroll: true });
+    return () => { if (dialog.open) dialog.close(); };
+  }, []);
 
   useEffect(() => {
     if (purchase.state !== "prepared") return;
@@ -213,17 +225,24 @@ export default function CreditPurchaseCheckout({ purchase, onClose, onUpdated }:
   }
 
   return (
-    <SurfaceCard className={`${styles.card} ${styles.purchaseCheckout}`}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <p className="eyebrow">Checkout transparente · Mercado Pago</p>
-          <h2>{purchase.package_name}</h2>
-          <p>{new Intl.NumberFormat("pt-BR").format(purchase.credit_quantity)} créditos · {paymentMoney(purchase.total_cents)}</p>
-        </div>
-        <StatusBadge tone={purchase.state === "confirmed" ? "success" : "neutral"}>
-          {purchaseStatus(purchase.state)}
-        </StatusBadge>
+    <dialog ref={dialogRef} aria-labelledby={titleId} className={styles.purchaseCheckout}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      <div className={styles.checkoutTitleBar}>
+        <span className={styles.benefitIcon}><CreditPackageIcon icon="credits" /></span>
+        <MarkinaButton type="button" variant="quiet" className={styles.checkoutClose}
+          aria-label="Fechar checkout" onClick={onClose}>×</MarkinaButton>
       </div>
+      <header>
+        <p className="eyebrow">Checkout transparente · Mercado Pago</p>
+        <h2 ref={titleRef} id={titleId} tabIndex={-1}>{purchase.package_name}</h2>
+        <div className={styles.checkoutSummary}>
+          <span>{new Intl.NumberFormat("pt-BR").format(purchase.credit_quantity)} créditos</span>
+          <strong>{paymentMoney(purchase.total_cents)}</strong>
+          <StatusBadge tone={purchase.state === "confirmed" ? "success" : "neutral"}>
+            {purchaseStatus(purchase.state)}
+          </StatusBadge>
+        </div>
+      </header>
 
       {purchase.test_account ? <p className={styles.testNotice}>TESTE · Pagamento de teste, sem cobrança real.</p> : null}
       {error ? <p role="alert" className={styles.purchaseError}>{error}</p> : null}
@@ -309,9 +328,6 @@ export default function CreditPurchaseCheckout({ purchase, onClose, onUpdated }:
         </div>
       )}
 
-      <div className={styles.purchaseActions}>
-        <MarkinaButton type="button" variant="secondary" onClick={onClose}>Fechar checkout</MarkinaButton>
-      </div>
-    </SurfaceCard>
+    </dialog>
   );
 }

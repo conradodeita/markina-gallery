@@ -49,6 +49,11 @@ function CheckoutHarness({ initial = prepared }: { initial?: CreditPurchase }) {
 
 const paymentRequestMock = vi.mocked(paymentRequest);
 
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+
 describe("checkout transparente de créditos", () => {
   beforeEach(() => paymentRequestMock.mockReset());
   afterEach(() => vi.unstubAllGlobals());
@@ -74,6 +79,9 @@ describe("checkout transparente de créditos", () => {
     paymentRequestMock.mockResolvedValueOnce(pending);
     useSavedPayerAddress();
     render(<CheckoutHarness />);
+
+    expect(screen.getByRole("dialog", { name: "Pacote 40" })).toBeTruthy();
+    expect(paymentRequestMock).not.toHaveBeenCalled();
 
     expect(await screen.findByLabelText("CEP")).toHaveProperty("value", "01311000");
     fireEvent.click(screen.getByRole("radio", { name: "PIX Mercado Pago" }));

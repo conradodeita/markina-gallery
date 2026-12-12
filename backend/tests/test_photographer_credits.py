@@ -1693,6 +1693,101 @@ def test_owner_credit_package_mutation_requires_step_up_and_replays_safely(clien
     assert reused.value.status_code == 409
 
 
+def test_credit_package_appearance_is_owner_managed_and_preserves_legacy_updates(client_db, monkeypatch):
+    import json
+
+    from starlette.responses import Response
+
+    from app import main, platform_console
+    from app.auth import PlatformAdminEvent
+
+    owner_tenant, tenant, owner, photographer = create_accounts(client_db)
+    owner_session = SimpleNamespace(id=uuid4(), subject_id=owner.id, tenant_id=owner_tenant.id)
+    photographer_session = SimpleNamespace(id=uuid4(), subject_id=photographer.id, tenant_id=tenant.id)
+    monkeypatch.setattr(main, "require_admin", lambda _request: owner_session)
+    monkeypatch.setattr(main, "require_same_origin", lambda _request: None)
+    monkeypatch.setattr(platform_console, "require_console_owner", lambda *_: None)
+    monkeypatch.setattr(platform_console, "revalidate_owner_before_commit", lambda *_: None)
+    monkeypatch.setattr(platform_console, "reauthenticate_console_owner", lambda *_: 1)
+    request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+    fields = {
+        "request_id": uuid4(), "name": "Pacote", "description": None, "credit_quantity": 42,
+        "price_cents": 2990, "currency_code": "BRL", "active": True,
+        "current_password": "synthetic", "totp_code": "123456",
+    }
+    payload = main.PhotographerCreditPackageInput(**fields)
+    legacy = main.admin_create_credit_package(payload, request, Response(), client_db)
+    original = {"action": "credit.package_created", "name": "Pacote", "description": None,
+                "credit_quantity": 42, "price_cents": 2990, "currency_code": "BRL", "active": True}
+    old_digest = sha256(json.dumps(original, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert client_db.scalar(select(PlatformAdminEvent.evidence_sha256).where(
+        PlatformAdminEvent.request_id == fields["request_id"],
+    )) == old_digest
+    assert legacy["benefits"] == [] and legacy["badge_label"] is None
+    assert main.admin_create_credit_package(payload, request, Response(), client_db)["replayed"]
+    package_id = UUID(legacy["id"])
+
+    fields["request_id"] = uuid4()
+    personalized = {
+        **fields, "benefits": [{"label": "  Galerias  ", "icon": "gallery"}, {"label": " "}],
+        "badge_label": "  Destaque  ", "purchase_button_label": "Escolher",
+    }
+    update = main.PhotographerCreditPackageInput(**personalized)
+    saved = main.admin_update_credit_package(package_id, update, request, Response(), client_db)
+    benefits = [{"label": "Galerias", "icon": "gallery"}]
+    assert saved["benefits"] == benefits
+    assert saved["badge_label"] == "Destaque"
+    assert saved["purchase_button_label"] == "Escolher"
+    assert main.admin_update_credit_package(package_id, update, request, Response(), client_db)["replayed"]
+
+    conflict = main.PhotographerCreditPackageInput(
+        **{**personalized, "benefits": [{"label": "Galerias", "icon": "camera"}]},
+    )
+    with pytest.raises(HTTPException) as reused:
+        main.admin_update_credit_package(package_id, conflict, request, Response(), client_db)
+    assert reused.value.status_code == 409
+
+    older_editor = main.PhotographerCreditPackageInput(**{**fields, "request_id": uuid4()})
+    preserved = main.admin_update_credit_package(package_id, older_editor, request, Response(), client_db)
+    assert preserved["benefits"] == benefits
+    assert preserved["badge_label"] == "Destaque"
+
+    monkeypatch.setattr(main, "require_admin", lambda _request: photographer_session)
+    catalog = main.admin_active_credit_packages(request, Response(), client_db)
+    assert catalog["items"][0]["benefits"] == benefits
+    with pytest.raises(HTTPException) as forbidden:
+        main.admin_update_credit_package(package_id, update, request, Response(), client_db)
+    assert forbidden.value.status_code == 403
+
+    monkeypatch.setattr(main, "require_admin", lambda _request: owner_session)
+    clear = main.PhotographerCreditPackageInput(
+        **{**fields, "request_id": uuid4(), "benefits": [], "badge_label": None, "purchase_button_label": ""},
+    )
+    cleared = main.admin_update_credit_package(package_id, clear, request, Response(), client_db)
+    assert cleared["benefits"] == []
+    assert cleared["badge_label"] is None
+    assert cleared["purchase_button_label"] is None
+
+
+@pytest.mark.parametrize("presentation", [
+    {"benefits": [{"label": "Álbuns", "icon": "invalid"}]},
+    {"benefits": [{"label": "A"}] * 7},
+    {"benefits": [{"label": "x" * 121}]},
+    {"badge_label": "x" * 49},
+    {"purchase_button_label": "x" * 41},
+])
+def test_credit_package_appearance_rejects_invalid_values(presentation):
+    from pydantic import ValidationError
+
+    from app.main import PhotographerCreditPackageInput
+
+    with pytest.raises(ValidationError):
+        PhotographerCreditPackageInput(
+            request_id=uuid4(), name="Pacote", credit_quantity=42,
+            current_password="synthetic", totp_code="123456", **presentation,
+        )
+
+
 def test_owner_credit_purchase_review_requires_step_up_and_replays(client_db, monkeypatch):
     from types import SimpleNamespace
 

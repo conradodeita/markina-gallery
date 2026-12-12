@@ -146,7 +146,8 @@ def test_palette_image_requires_own_release_chain_before_database_access(
 
     monkeypatch.setattr(migration, "_read_database_revisions", unexpected_read)
     scripts = migration.ScriptDirectory.from_config(migration._config())
-    assert scripts.get_heads() == ["20261209_0136"]
+    assert scripts.get_heads() == ["20261211_0137"]
+    assert scripts.get_revision("20261211_0137").down_revision == "20261209_0136"
     assert scripts.get_revision("20261209_0136").down_revision == "20261207_0135"
     assert scripts.get_revision("20261207_0135").down_revision == "20261204_0134"
     assert scripts.get_revision("20261204_0134").down_revision == "20261201_0133"

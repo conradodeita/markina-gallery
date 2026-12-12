@@ -1,6 +1,8 @@
 """Real PostgreSQL locks/atomicity; legacy SQL and current ORM contracts."""
 
 import os
+import shutil
+import tempfile
 import threading
 import time
 import unittest
@@ -15,9 +17,28 @@ from scripts.tenant_facial_photo_0136_contract import FINAL, LOCK_MS, START, Ref
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 
 
+
+def historical_0136_backend(destination):
+    shutil.copytree(
+        BACKEND / "migrations", destination / "migrations",
+        ignore=shutil.ignore_patterns("20261211_0137_*", "__pycache__"),
+    )
+    shutil.copy2(BACKEND / "alembic.ini", destination / "alembic.ini")
+    return destination
+
+
+class MigrationGraphTests(unittest.TestCase):
+    def test_current_graph_is_refused_by_historical_executor(self):
+        with self.assertRaisesRegex(Refusal, "migration_graph_changed"):
+            migration.verified_config(BACKEND)
+
+
 @unittest.skipUnless(os.getenv("PHOTOGRAPHER_TEST_DATABASE_URL"), "synthetic PostgreSQL required")
 class MigrationTests(unittest.TestCase):
     def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.historical_backend = historical_0136_backend(Path(temporary.name) / "backend")
         url = sa.engine.make_url(os.environ["PHOTOGRAPHER_TEST_DATABASE_URL"])
         self.assertEqual((url.host, url.port, url.database), ("127.0.0.1", 15470, "pyp_photographer_test"))
         self.engine = sa.create_engine(url)
@@ -44,7 +65,7 @@ class MigrationTests(unittest.TestCase):
     def expand(self):
         with self.engine.begin() as db:
             self.select_schema(db)
-            migration.apply(migration.verified_config(BACKEND), db)
+            migration.apply(migration.verified_config(self.historical_backend), db)
 
     def test_expansion_preserves_legacy_consumer_and_defaults(self):
         admitted, proceed = threading.Event(), threading.Event()
@@ -89,7 +110,7 @@ class MigrationTests(unittest.TestCase):
                                                "AND facial_camera_enabled").scalar(), 2)
             self.assertEqual(db.exec_driver_sql("SELECT state FROM synthetic_durable_job").scalar(), "complete")
             with self.assertRaisesRegex(Refusal, "initial_schema_invalid"):
-                migration.apply(migration.verified_config(BACKEND), db)
+                migration.apply(migration.verified_config(self.historical_backend), db)
 
     def test_contended_tenant_aborts_without_killing_writer_or_partial_ddl(self):
         with self.engine.begin() as writer:

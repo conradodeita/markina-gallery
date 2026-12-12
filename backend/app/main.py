@@ -34,6 +34,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -715,18 +716,47 @@ class PhotoAssetInput(BaseModel):
     allow_duplicate_content: bool = False
 
 
+class CreditPackageBenefitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+    icon: Literal["check", "camera", "gallery", "album", "clients", "download", "shield", "star"] | None = None
+
+
 class PhotographerCreditPackageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=500)
+    benefits: list[CreditPackageBenefitInput] | None = Field(default=None, max_length=6)
+    badge_label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=48)] | None = None
+    purchase_button_label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
     credit_quantity: int = Field(ge=1, le=2_147_483_647)
     price_cents: int | None = Field(default=None, gt=0, le=2_147_483_647)
     currency_code: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     active: bool = False
     current_password: SecretStr
     totp_code: SecretStr
+
+    @field_validator("benefits")
+    @classmethod
+    def remove_blank_benefits(cls, benefits: list[CreditPackageBenefitInput] | None):
+        return [benefit for benefit in benefits or [] if benefit.label]
+
+    @field_validator("badge_label", "purchase_button_label")
+    @classmethod
+    def normalize_optional_package_label(cls, label: str | None) -> str | None:
+        return label or None
+
+    def mutation_values(self):
+        presentation_fields = {"benefits", "badge_label", "purchase_button_label"}
+        # A ausência destes campos preserva a evidência das mutações anteriores.
+        presentation = self.model_dump(include=presentation_fields & self.model_fields_set)
+        values = self.model_dump(
+            exclude=presentation_fields | {"request_id", "current_password", "totp_code"},
+        )
+        return values, presentation
 
     @model_validator(mode="after")
     def validate_package_configuration(self):
@@ -3721,15 +3751,15 @@ def admin_create_credit_package(
     response: Response,
     db: Session = Depends(db_session),
 ):
-    values = payload.model_dump(exclude={"request_id", "current_password", "totp_code"})
-    evidence = sha256(json.dumps({"action": "credit.package_created", **values},
+    values, presentation = payload.mutation_values()
+    evidence = sha256(json.dumps({"action": "credit.package_created", **values, **presentation},
                                  sort_keys=True, separators=(",", ":"),
                                  ensure_ascii=False).encode("utf-8")).hexdigest()
     session, package, replayed = _owner_credit_catalog_mutation(
         request=request, response=response, db=db, payload=payload, tenant_id=None,
         action="credit.package_created", evidence=evidence,
         apply=lambda session_db, owner_id: photographer_credits.create_package(
-            session_db, owner_id, **values,
+            session_db, owner_id, **values, presentation=presentation,
         ),
         lookup=lambda session_db, object_id: session_db.get(PhotographerCreditPackage, object_id),
     )
@@ -3746,15 +3776,15 @@ def admin_update_credit_package(
     response: Response,
     db: Session = Depends(db_session),
 ):
-    values = payload.model_dump(exclude={"request_id", "current_password", "totp_code"})
+    values, presentation = payload.mutation_values()
     evidence = sha256(json.dumps({"action": "credit.package_updated", "package_id": str(package_id),
-                                 **values}, sort_keys=True, separators=(",", ":"),
+                                 **values, **presentation}, sort_keys=True, separators=(",", ":"),
                                  ensure_ascii=False).encode("utf-8")).hexdigest()
     session, package, replayed = _owner_credit_catalog_mutation(
         request=request, response=response, db=db, payload=payload, tenant_id=None,
         action="credit.package_updated", evidence=evidence,
         apply=lambda session_db, owner_id: photographer_credits.update_package(
-            session_db, owner_id, package_id, **values,
+            session_db, owner_id, package_id, **values, presentation=presentation,
         ),
         lookup=lambda session_db, object_id: session_db.get(PhotographerCreditPackage, object_id),
     )

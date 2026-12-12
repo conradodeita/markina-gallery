@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import tenant_facial_photo_0136_migration as migration
+from scripts.test_tenant_facial_photo_0136_migration import historical_0136_backend
 
 from tests import test_facial_region_concurrent_clients as region
 
@@ -19,6 +20,7 @@ def test_claimed_region_jobs_complete_after_expansion_with_same_consumers(tmp_pa
     process = region.process_claimed_search_job
     transition = Lock()
     migrated = []
+    historical_backend = historical_0136_backend(tmp_path / "backend-0136")
 
     def across_transition(db, claim, **kwargs):
         # The existing integration has already durably claimed each request.
@@ -36,7 +38,7 @@ def test_claimed_region_jobs_complete_after_expansion_with_same_consumers(tmp_pa
                     connection.exec_driver_sql("INSERT INTO alembic_version VALUES ('20261207_0135')")
                 with engine.begin() as connection:
                     connection.execute(text(f'SET LOCAL search_path TO "{schema}", public'))
-                    migration.apply(migration.verified_config(ROOT / "backend"), connection)
+                    migration.apply(migration.verified_config(historical_backend), connection)
                 migrated.append(True)
         return process(db, claim, **kwargs)
 

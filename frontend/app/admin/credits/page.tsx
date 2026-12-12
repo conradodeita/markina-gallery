@@ -6,6 +6,7 @@ import { mercadoPagoState, paymentMoney } from "../../library/mercadopago";
 import { formatBrazilianCurrency, parseBrazilianCurrency } from "../galleries/pricing-rules";
 import { notifyPhotographerOnboardingGate } from "../../photographer-onboarding-gate";
 import { MarkinaButton, MetricCard, PageHeading, StatusBadge, SurfaceCard, SystemState } from "../../ui-kit";
+import { CreditPackageBenefitFields, CreditPackageIcon, type CreditPackageBenefit } from "./credit-package-presentation";
 import { CreditShortfallNotice } from "./credit-shortfall-notice";
 import CreditHistory from "./credit-history";
 import CreditPurchaseCheckout, { type CreditPurchase } from "./credit-purchase-checkout";
@@ -38,6 +39,9 @@ type CreditPackage = {
   id: string;
   name: string;
   description: string | null;
+  benefits?: CreditPackageBenefit[];
+  badge_label?: string | null;
+  purchase_button_label?: string | null;
   credit_quantity: number;
   price_cents: number | null;
   currency_code: string | null;
@@ -49,6 +53,9 @@ type CreditPackage = {
 type PackageDraft = {
   name: string;
   description: string;
+  benefits: CreditPackageBenefit[];
+  badge_label: string;
+  purchase_button_label: string;
   credit_quantity: string;
   price: string;
   currency_code: string;
@@ -57,9 +64,14 @@ type PackageDraft = {
 
 type JsonRecord = Record<string, unknown>;
 
+const purchaseHistoryLimit = 20;
+
 const blankDraft: PackageDraft = {
   name: "",
   description: "",
+  benefits: [],
+  badge_label: "",
+  purchase_button_label: "",
   credit_quantity: "",
   price: "",
   currency_code: "",
@@ -93,6 +105,13 @@ function formatPackagePrice(priceCents: number | null, currencyCode: string | nu
   }
 }
 
+function mergePurchaseHistory(purchases: CreditPurchase[]) {
+  const purchasesById = new Map(purchases.map((purchase) => [purchase.id, purchase]));
+  return [...purchasesById.values()]
+    .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))
+    .filter((purchase, index) => index < purchaseHistoryLimit || purchase.active);
+}
+
 export default function CreditsPage() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [walletState, setWalletState] = useState<"loading" | "ready" | "failed">("loading");
@@ -105,6 +124,8 @@ export default function CreditsPage() {
   const [purchaseState, setPurchaseState] = useState<"loading" | "ready" | "failed">("loading");
   const [purchaseError, setPurchaseError] = useState("");
   const [selectedPurchase, setSelectedPurchase] = useState<CreditPurchase | null>(null);
+  const purchaseTrigger = useRef<HTMLButtonElement | null>(null);
+  const catalogHeading = useRef<HTMLHeadingElement>(null);
   const [preparingPackageId, setPreparingPackageId] = useState<string | null>(null);
   const [purchaseActionMessage, setPurchaseActionMessage] = useState("");
   const [draft, setDraft] = useState<PackageDraft>(blankDraft);
@@ -174,7 +195,7 @@ export default function CreditsPage() {
     setPurchaseState("loading");
     try {
       const [historyResponse, activeResponse] = await Promise.all([
-        fetch("/api/admin/credits/purchases?limit=20", {
+        fetch(`/api/admin/credits/purchases?limit=${purchaseHistoryLimit}`, {
           credentials: "same-origin", cache: "no-store", signal,
         }),
         fetch("/api/admin/credits/purchases/active", {
@@ -185,8 +206,7 @@ export default function CreditsPage() {
         readJson<{ items: CreditPurchase[] }>(historyResponse),
         readJson<{ items: CreditPurchase[] }>(activeResponse),
       ]);
-      setPurchases(history.items);
-      setSelectedPurchase((current) => current ?? active.items[0] ?? null);
+      setPurchases((current) => mergePurchaseHistory([...active.items, ...history.items, ...current]));
       setPurchaseState("ready");
       setPurchaseError("");
     } catch (error) {
@@ -230,8 +250,9 @@ export default function CreditsPage() {
     return () => controller.abort();
   }, [loadCatalogPackages, loadPackages, loadPurchases, loadWallet]);
 
-  async function prepareCreditPurchase(item: CreditPackage) {
+  async function prepareCreditPurchase(item: CreditPackage, trigger: HTMLButtonElement) {
     if (preparingPackageId) return;
+    purchaseTrigger.current = trigger;
     let idempotencyKey = purchaseRequestIds.current.get(item.id);
     if (!idempotencyKey) {
       idempotencyKey = crypto.randomUUID();
@@ -250,7 +271,7 @@ export default function CreditsPage() {
       const purchase = await readJson<CreditPurchase>(response);
       purchaseRequestIds.current.delete(item.id);
       setSelectedPurchase(purchase);
-      setPurchases((current) => [purchase, ...current.filter((entry) => entry.id !== purchase.id)].slice(0, 20));
+      setPurchases((current) => mergePurchaseHistory([...current, purchase]));
       setPurchaseState("ready");
     } catch (error) {
       setPurchaseActionMessage(error instanceof Error ? error.message : "Não foi possível preparar a compra.");
@@ -259,10 +280,19 @@ export default function CreditsPage() {
     }
   }
 
+  function closePurchase() {
+    const trigger = purchaseTrigger.current;
+    purchaseTrigger.current = null;
+    setSelectedPurchase(null);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
+      else catalogHeading.current?.focus({ preventScroll: true });
+    });
+  }
+
   function updatePurchase(purchase: CreditPurchase) {
-    setSelectedPurchase(purchase);
-    setPurchases((current) => [purchase, ...current.filter((entry) => entry.id !== purchase.id)]
-      .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at)).slice(0, 20));
+    setSelectedPurchase((current) => current?.id === purchase.id ? purchase : current);
+    setPurchases((current) => mergePurchaseHistory([...current, purchase]));
     if (purchase.state === "confirmed") {
       void loadWallet().catch(() => setWalletRefreshFailed(true));
     }
@@ -273,6 +303,9 @@ export default function CreditsPage() {
     setDraft({
       name: item.name,
       description: item.description ?? "",
+      benefits: item.benefits ?? [],
+      badge_label: item.badge_label ?? "",
+      purchase_button_label: item.purchase_button_label ?? "",
       credit_quantity: String(item.credit_quantity),
       price: item.price_cents === null ? "" : formatBrazilianCurrency(item.price_cents).replace(/^R\$\s*/, ""),
       currency_code: item.currency_code ?? "",
@@ -314,6 +347,10 @@ export default function CreditsPage() {
     const intent = {
       name: draft.name,
       description: draft.description.trim() || null,
+      benefits: draft.benefits.flatMap(({ label, icon }) =>
+        label.trim() ? [{ label: label.trim(), icon: icon ?? null }] : []),
+      badge_label: draft.badge_label.trim() || null,
+      purchase_button_label: draft.purchase_button_label.trim() || null,
       credit_quantity: quantity,
       price_cents: price,
       currency_code: currency,
@@ -415,9 +452,7 @@ export default function CreditsPage() {
             <SurfaceCard className={`${styles.card} ${styles.catalog}`}>
               <div className={styles.sectionHeading}>
                 <div>
-                  <p className="eyebrow">Créditos para fotógrafo</p>
-                  <h2 id="credit-packages">Pacotes disponíveis</h2>
-                  <p>Consulte os pacotes publicados pelo proprietário para novos envios de conteúdo.</p>
+                  <h2 id="credit-packages" ref={catalogHeading} tabIndex={-1}>Pacotes disponíveis</h2>
                 </div>
               </div>
 
@@ -428,33 +463,45 @@ export default function CreditsPage() {
               ) : packages.length ? (
                 <>
                   <div className={styles.catalogGrid}>
-                    {packages.map((item) => (
-                      <article className={styles.catalogPackage} key={item.id}
-                        data-selected={selectedPurchase?.package_id === item.id}>
-                        <div className={styles.catalogPackageTop}>
-                          <span className={styles.catalogKicker}>Pacote de créditos</span>
-                          <span className={styles.catalogProvider}>Mercado Pago</span>
-                        </div>
-                        <h3>{item.name}</h3>
-                        {item.description ? <p className={styles.catalogDescription}>{item.description}</p> : null}
-                        <div className={styles.catalogQuantity}>
-                          <strong>{new Intl.NumberFormat("pt-BR").format(item.credit_quantity)}</strong>
-                          <span>créditos</span>
-                        </div>
-                        <div className={styles.catalogPrice}>
-                          <span>Preço do pacote</span>
-                          <strong>{formatPackagePrice(item.price_cents, item.currency_code)}</strong>
-                        </div>
-                        <MarkinaButton type="button" className={styles.catalogAction}
-                          disabled={preparingPackageId !== null || walletRefreshFailed || wallet.financial_review_hold
-                            || item.currency_code !== "BRL" || item.price_cents === null}
-                          onClick={() => void prepareCreditPurchase(item)}>
-                          {preparingPackageId === item.id ? "Preparando checkout…"
-                            : item.currency_code === "BRL" ? "Comprar pacote"
-                              : "Moeda indisponível para compra"}
-                        </MarkinaButton>
-                      </article>
-                    ))}
+                    {packages.map((item) => {
+                      const preparing = preparingPackageId === item.id;
+                      const unavailable = walletRefreshFailed || wallet.financial_review_hold
+                        || item.currency_code !== "BRL" || item.price_cents === null;
+                      const actionLabel = unavailable
+                        ? item.currency_code !== "BRL" ? "Moeda indisponível para compra" : "Compra indisponível"
+                        : item.purchase_button_label || "Comprar pacote";
+
+                      return (
+                        <article className={styles.catalogPackage} key={item.id}
+                          data-featured={Boolean(item.badge_label)} data-unavailable={unavailable}
+                          data-selected={selectedPurchase?.package_id === item.id}>
+                          {item.badge_label ? <span className={styles.catalogBadge}>{item.badge_label}</span> : null}
+                          <h3>{item.name}</h3>
+                          <strong className={styles.catalogPrice}>{formatPackagePrice(item.price_cents, item.currency_code)}</strong>
+                          <div className={styles.catalogQuantity}>
+                            <CreditPackageIcon icon="credits" />
+                            <span><strong>{new Intl.NumberFormat("pt-BR").format(item.credit_quantity)}</strong> créditos</span>
+                          </div>
+                          {item.description ? <p className={styles.catalogDescription}>{item.description}</p> : null}
+                          {item.benefits?.length ? (
+                            <ul className={styles.catalogBenefits}>
+                              {item.benefits.map((benefit, index) => (
+                                <li key={index}>
+                                  <span className={styles.benefitIcon}><CreditPackageIcon icon={benefit.icon} /></span>
+                                  <span>{benefit.label}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                          <MarkinaButton type="button" variant={item.badge_label ? "primary" : "secondary"}
+                            className={styles.catalogAction} aria-haspopup="dialog"
+                            disabled={preparingPackageId !== null || unavailable}
+                            onClick={(event) => void prepareCreditPurchase(item, event.currentTarget)}>
+                            {preparing ? "Preparando checkout…" : actionLabel}
+                          </MarkinaButton>
+                        </article>
+                      );
+                    })}
                   </div>
                   <p className={styles.catalogNote}>
                     Pagamento protegido pelo Mercado Pago dentro da plataforma.
@@ -468,7 +515,7 @@ export default function CreditsPage() {
           ) : null}
 
           {capabilityState === "photographer" && selectedPurchase ? (
-            <CreditPurchaseCheckout key={selectedPurchase.id} purchase={selectedPurchase} onClose={() => setSelectedPurchase(null)}
+            <CreditPurchaseCheckout key={selectedPurchase.id} purchase={selectedPurchase} onClose={closePurchase}
               onUpdated={updatePurchase} />
           ) : null}
 
@@ -496,7 +543,10 @@ export default function CreditsPage() {
                         <small>Compra {purchase.id.slice(0, 8)} · Mercado Pago{purchase.method === "pix" ? " · PIX" : purchase.method === "credit_card" ? " · cartão" : ""}</small>
                       </div>
                       {purchase.active ? <MarkinaButton type="button" variant="secondary"
-                        onClick={() => setSelectedPurchase(purchase)}>
+                        aria-haspopup="dialog" onClick={(event) => {
+                          purchaseTrigger.current = event.currentTarget;
+                          setSelectedPurchase(purchase);
+                        }}>
                         {purchase.state === "prepared" ? "Retomar checkout" : "Ver pagamento"}
                       </MarkinaButton> : <StatusBadge tone={purchase.state === "confirmed" ? "success" : "neutral"}>
                         {mercadoPagoState[purchase.state] ?? "Atualizada"}
@@ -575,8 +625,12 @@ export default function CreditsPage() {
                   <label>Preço (opcional)<input inputMode="decimal" placeholder="10,50" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
                   <label>Moeda ISO (opcional)<input maxLength={3} autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
                   <label className={styles.descriptionField}>Descrição (opcional)<textarea maxLength={500} rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
+                  <label>Selo de destaque (opcional)<input maxLength={48} value={draft.badge_label} onChange={(event) => setDraft({ ...draft, badge_label: event.target.value })} /></label>
+                  <label>Texto do botão de compra (opcional)<input maxLength={40} value={draft.purchase_button_label} onChange={(event) => setDraft({ ...draft, purchase_button_label: event.target.value })} /></label>
                   <label className={styles.activeField}><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /> Ativar pacote</label>
                 </div>
+                <CreditPackageBenefitFields benefits={draft.benefits} disabled={savingPackage}
+                  onChange={(benefits) => setDraft({ ...draft, benefits })} />
                 <fieldset className={styles.packageConfirmation}>
                   <legend>Confirmação do proprietário</legend>
                   <div className={styles.formGrid}>

@@ -8,6 +8,7 @@ from app import auth
 from app.schema_revision_check import revisions_match
 from tests.test_tenant_photographer_migration import (  # noqa: F401
     BACKEND,
+    CURRENT_SCHEMA,
     assert_preserved,
     baseline_template,
     migrate,
@@ -40,7 +41,11 @@ def test_expand_preserves_legacy_and_defaults(migration_db, secret_keyring):  # 
         )))
         config = Config(str(BACKEND / "alembic.ini"))
         config.set_main_option("script_location", str(BACKEND / "migrations"))
-        assert revisions_match(connection, ScriptDirectory.from_config(config))[0]
+        script = ScriptDirectory.from_config(config)
+        assert not revisions_match(connection, script)[0]
+    migrate(url, CURRENT_SCHEMA)
+    with engine.connect() as connection:
+        assert revisions_match(connection, script)[0]
     with auth.Session(engine) as db:
         tenant = auth.Tenant()
         db.add(tenant)
