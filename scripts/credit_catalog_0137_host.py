@@ -99,7 +99,7 @@ def dispatch(request, runtime):
     if operation == "recovery-inventory":
         proof, _, _ = runtime.recovery_inventory(journal)
         return {"status": "recovery_inventory_verified", "recovery": proof, "fingerprint": digest(proof)}
-    return recover(runtime, journal, request["approval"])
+    return recover(runtime, request["approval"], journal)
 
 
 def main(support):

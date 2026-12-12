@@ -1,7 +1,7 @@
 """Exercise transitions with mocked host effects, keeping checks in the executor."""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from scripts import credit_catalog_0137_execute as release
 
@@ -79,3 +79,26 @@ class CatalogReleaseTests(unittest.TestCase):
         self.assertEqual(result["schema"], release.FINAL)
         self.assertEqual([call.args[0] for call in self.runtime.restore.call_args_list], ["api", "web"])
         self.runtime.migrate.assert_not_called()
+
+
+class RecoveryDispatchTests(unittest.TestCase):
+    def test_host_dispatch_uses_approved_recovery_fingerprint(self):
+        from scripts import credit_catalog_0137_host as host
+
+        runtime = Mock(unsafe=True)
+        proof = {"schema": release.FINAL}
+        plan = {"product": release.PRODUCT}
+        fingerprint = release.digest(proof)
+        runtime.schema.return_value = release.FINAL
+        runtime.recovery_inventory.return_value = (proof, plan, {})
+        runtime.original_images_match.return_value = True
+        journal = Mock()
+        request = {
+            "operation": "recover", "support_sha": "a" * 40,
+            "release": "b" * 64, "approval": fingerprint,
+        }
+        with patch.dict("sys.modules", {"fcntl": Mock()}), patch.object(host, "read_manifest", return_value={}),                 patch("scripts.owner_wallet_release_journal.ReleaseJournal", return_value=journal):
+            result = host.dispatch(request, runtime)
+        self.assertEqual(result["status"], "recovered_verified")
+        journal.record.assert_any_call("recovery_approved", fingerprint)
+        self.assertEqual([call.args[0] for call in runtime.restore.call_args_list], ["api", "web"])
