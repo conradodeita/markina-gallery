@@ -2,8 +2,7 @@
 
 import re
 
-from scripts.credit_catalog_0137_contract import PRODUCT, ROLES, digest
-from scripts.credit_catalog_0137_migration import FINAL, START
+from scripts.credit_catalog_0137_contract import FINAL, PRODUCT, ROLES, START, digest
 
 
 class PublicationRefused(RuntimeError):

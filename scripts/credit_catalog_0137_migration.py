@@ -20,6 +20,7 @@ class MigrationRefused(RuntimeError):
 
 
 def verified_config(backend):
+    backend = Path(backend)
     config = Config(str(backend / "alembic.ini"))
     config.set_main_option("script_location", str(backend / "migrations"))
     graph = ScriptDirectory.from_config(config)
@@ -74,7 +75,7 @@ def run(database_url, backend):
     from sqlalchemy import create_engine
     from sqlalchemy.pool import NullPool
 
-    config = verified_config(Path(backend))
+    config = verified_config(backend)
     engine = create_engine(database_url, poolclass=NullPool)
     try:
         with engine.begin() as connection:

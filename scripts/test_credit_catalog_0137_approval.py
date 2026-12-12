@@ -1,6 +1,8 @@
 """The approved operation cannot be widened by CI, dispatch or owner-review drift."""
 
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +18,43 @@ def request(operation="inventory"):
 
 
 class ApprovalTests(unittest.TestCase):
+    def test_protected_host_loads_reviewed_modules_without_application_dependencies(self):
+        program = r"""
+import io
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts import credit_catalog_0137_bootstrap as bootstrap
+
+support = "a" * 40
+
+def read(*args):
+    if args[0] == "remote":
+        return b"https://github.com/conradodeita/markina-gallery.git"
+    if args[0] == "ls-remote":
+        return f"{support}\trefs/heads/main\n".encode()
+    return Path(args[2].split(":", 1)[1]).read_bytes()
+
+with patch.object(bootstrap, "git", side_effect=read), \
+        patch.object(bootstrap.os, "geteuid", return_value=0, create=True), \
+        patch.object(bootstrap.os, "getegid", return_value=0, create=True), \
+        patch.object(bootstrap.socket, "gethostname", return_value="clearbudget-vnic"), \
+        patch.object(sys, "argv", ["bootstrap", support]), \
+        patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(b""))):
+    raise SystemExit(bootstrap.main())
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-S", "-c", program],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {
+            "status": "refused",
+            "error": "credit_catalog_0137_input_invalid",
+        })
+
     def test_mutation_requires_matching_inventory_and_recovery_own_fingerprint(self):
         approval.validate_request(request(), PRODUCT)
         for operation in ("prepare", "publish", "recover"):
