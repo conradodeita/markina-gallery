@@ -1,0 +1,14 @@
+{
+  "product": "1d7fa4710de1e44070e809e8e5df1065f01545c8",
+  "baseline_images": {
+    "api": "sha256:0a3ed381181296f667e2206962c7486ce152d3ae3cb828e2862c8172420d3798",
+    "web": "sha256:29b4e7002d8066075db93dcbe1eff62702669afbf11565aa31ebe4f72106bc1e"
+  },
+  "checks": {
+    "previous_api_with_expanded_schema": true,
+    "previous_workers_with_expanded_schema": true,
+    "candidate_api_with_expanded_schema": true,
+    "candidate_web_with_candidate_api": true
+  },
+  "ci_run": 48969038307
+}
