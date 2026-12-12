@@ -71,6 +71,9 @@ def clone_body(original, candidate, release):
 
 
 class Runtime:
+    product = PRODUCT
+    validate_manifest = staticmethod(validate_manifest)
+
     def __init__(self, approval, support, directory=STATE):
         from scripts.owner_wallet_release_docker import WalletDockerHost
 
@@ -205,7 +208,7 @@ class Runtime:
 
     def prepare_candidate(self, role, plan, original, manifest, journal):
         self.check()
-        validate_manifest(manifest)
+        self.validate_manifest(manifest)
         require(role in ROLES and original["Id"] == plan["roles"][role]["id"], "candidate_scope_invalid")
         for phase in ("staged", "retained", "abandoned"):
             require(not any(item["Name"] == "/" + name(role, journal.fingerprint, phase)
@@ -300,14 +303,12 @@ class Runtime:
                    in (("api", API_IMAGE), ("web", WEB_IMAGE)))
 
     def recovery_inventory(self, journal):
-        from scripts.credit_catalog_0137_oneoff import body
         from scripts.facial_concurrency_0135_runtime import state_fingerprint
-        from scripts.login_photo_release_oneoff import owned
 
         self.check()
         rows = journal.read()
         plan = rows[0]["detail"]
-        require(digest(plan) == journal.fingerprint and plan["product"] == PRODUCT
+        require(digest(plan) == journal.fingerprint and plan["product"] == self.product
                 and plan["support"] == self.support and plan["manifest"] == digest(self.manifest)
                 and set(plan["roles"]) == set(ROLES), "recovery_plan_invalid")
         items = self.items()
@@ -316,33 +317,8 @@ class Runtime:
         revision = self.schema()
         if revision == FINAL:
             self.assert_expanded()
-        candidates, observations, transient = {}, {}, []
-        migration_success = any(row["event"] == "migration_verified" for row in rows)
-        for kind in ("backup", "migration"):
-            intents = [row["detail"] for row in rows if row["event"] == kind + "_create_intent"]
-            identities = [row["detail"] for row in rows if row["event"] == kind + "_identified"]
-            require(len(intents) <= 1 and len(identities) <= 1, "oneoff_journal_ambiguous")
-            if not intents:
-                continue
-            intent = intents[0]
-            found = [item for item in items.values() if item["Name"] == "/" + intent["name"]]
-            if not found:
-                require(identities and any(row["event"] == kind + "_cleanup_intent" for row in rows),
-                        "oneoff_creation_unknown")
-                require(identities[0] not in items, "oneoff_identity_moved")
-                continue
-            require(len(found) == 1 and (not identities or found[0]["Id"] == identities[0]), "oneoff_identity_changed")
-            item = found[0]
-            command = body(kind, intent["image"], plan["database"], journal.fingerprint)
-            state = owned(self.inspect, item["Id"], intent["name"], command)
-            require(not state["Running"] and state["Status"] in {"created", "exited"}, "oneoff_still_active")
-            if kind == "migration" and state["Status"] == "exited" and state["ExitCode"] == 0:
-                migration_success = True
-            transient.append(item["Id"])
-            observations[kind] = {"id": item["Id"], "state": state_fingerprint(item)}
-        if revision == FINAL:
-            require(migration_success and any(row["event"] == "backup_verified" for row in rows),
-                    "expansion_provenance_missing")
+        candidates = {}
+        observations, transient, prerequisites = self.recovery_prerequisites(journal, rows, plan, items, revision)
         for role in ROLES:
             source = plan["roles"][role]
             require(source["id"] in items, "original_missing")
@@ -389,9 +365,42 @@ class Runtime:
         self.recovery_transient = transient
         self.assert_peers(plan, excluded)
         proof = {"release": journal.fingerprint, "schema": revision, "observed": observations,
-                 "journal_digest": digest(rows),
-                 "migration_success": migration_success, "transient": transient}
+                 "journal_digest": digest(rows), "transient": transient, **prerequisites}
         return proof, plan, candidates
+
+    def recovery_prerequisites(self, journal, rows, plan, items, revision):
+        from scripts.credit_catalog_0137_oneoff import body
+        from scripts.facial_concurrency_0135_runtime import state_fingerprint
+        from scripts.login_photo_release_oneoff import owned
+
+        observations, transient = {}, []
+        migration_success = any(row["event"] == "migration_verified" for row in rows)
+        for kind in ("backup", "migration"):
+            intents = [row["detail"] for row in rows if row["event"] == kind + "_create_intent"]
+            identities = [row["detail"] for row in rows if row["event"] == kind + "_identified"]
+            require(len(intents) <= 1 and len(identities) <= 1, "oneoff_journal_ambiguous")
+            if not intents:
+                continue
+            intent = intents[0]
+            found = [item for item in items.values() if item["Name"] == "/" + intent["name"]]
+            if not found:
+                require(identities and any(row["event"] == kind + "_cleanup_intent" for row in rows),
+                        "oneoff_creation_unknown")
+                require(identities[0] not in items, "oneoff_identity_moved")
+                continue
+            require(len(found) == 1 and (not identities or found[0]["Id"] == identities[0]), "oneoff_identity_changed")
+            item = found[0]
+            command = body(kind, intent["image"], plan["database"], journal.fingerprint)
+            state = owned(self.inspect, item["Id"], intent["name"], command)
+            require(not state["Running"] and state["Status"] in {"created", "exited"}, "oneoff_still_active")
+            if kind == "migration" and state["Status"] == "exited" and state["ExitCode"] == 0:
+                migration_success = True
+            transient.append(item["Id"])
+            observations[kind] = {"id": item["Id"], "state": state_fingerprint(item)}
+        if revision == FINAL:
+            require(migration_success and any(row["event"] == "backup_verified" for row in rows),
+                    "expansion_provenance_missing")
+        return observations, transient, {"migration_success": migration_success}
 
     def recovery_configuration(self, item, source, rows):
         expected, actual = source["restart"], item["HostConfig"]["RestartPolicy"]
