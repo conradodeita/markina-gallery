@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -346,7 +346,10 @@ describe("carteira de créditos", () => {
     expect(screen.getByRole("heading", { name: "Consumo histórico informativo" })).toBeTruthy();
     expect(screen.getByText(/4 fotos de conteúdo confirmadas/)).toBeTruthy();
     expect(screen.getByText(/falta de confirmação de envio \(1\)/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Comprar pacote" })).toBeNull();
+    const preview = screen.getByRole("region", { name: "Prévia do pacote" });
+    const demo = within(preview).getByRole("button", { name: "Comprar pacote" });
+    expect(demo.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getAllByRole("button", { name: "Comprar pacote" })).toEqual([demo]);
     expect(screen.getByRole("heading", { name: "Pacotes de créditos" })).toBeTruthy();
   });
 
@@ -388,7 +391,12 @@ describe("carteira de créditos", () => {
     fireEvent.change(screen.getByLabelText("Texto do botão de compra (opcional)"), { target: { value: "Escolher" } });
     fireEvent.click(screen.getByRole("button", { name: "Adicionar benefício" }));
     fireEvent.change(screen.getByLabelText("Benefício 1"), { target: { value: "Acesso à galeria" } });
+    const preview = within(screen.getByRole("region", { name: "Prévia do pacote" }));
+    const previousIcon = preview.getByText("Acesso à galeria").parentElement?.querySelector("svg path")?.getAttribute("d");
     fireEvent.change(screen.getByLabelText("Ícone do benefício 1"), { target: { value: "gallery" } });
+    expect(preview.getByText("Acesso à galeria").parentElement?.querySelector("svg path")?.getAttribute("d")).not.toBe(previousIcon);
+    expect(preview.getByRole("heading", { name: "Pacote de teste" })).toBeTruthy();
+    expect(preview.getByText("Pacote inativo · oculto do catálogo")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar pacote" }));
@@ -497,6 +505,7 @@ describe("carteira de créditos", () => {
     expect(await screen.findByText("Conta bloqueada para revisão financeira")).toBeTruthy();
     expect(screen.queryByText("Saldo insuficiente para novos uploads")).toBeNull();
     expect(screen.getByRole("button", { name: "Compra indisponível" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("region", { name: "Prévia do pacote" })).toBeNull();
   });
 
   it("reabre e limpa a apresentação do pacote mantendo o valor em centavos", async () => {
@@ -527,10 +536,35 @@ describe("carteira de créditos", () => {
     expect(screen.getByLabelText("Ícone do benefício 1")).toHaveProperty("value", "gallery");
     expect(screen.getByLabelText("Selo de destaque (opcional)")).toHaveProperty("value", "Destaque");
     expect(screen.getByLabelText("Texto do botão de compra (opcional)")).toHaveProperty("value", "Escolher");
+
+    const preview = screen.getByRole("region", { name: "Prévia do pacote" });
+    const previewCard = within(preview);
+    expect(previewCard.getByRole("heading", { name: packageItem.name })).toBeTruthy();
+    expect(previewCard.getByText(/R\$\s*10,50/)).toBeTruthy();
+    expect(previewCard.getByText("Destaque")).toBeTruthy();
+    expect(previewCard.getByText("Galerias")).toBeTruthy();
+
+    const demoButton = previewCard.getByRole("button", { name: "Escolher" });
+    expect(demoButton.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(demoButton);
+    expect(requests.some(({ init }) => init?.method === "PUT" || init?.method === "POST")).toBe(false);
+
+    const pageAppearance = { ...document.documentElement.dataset };
+    fireEvent.change(previewCard.getByLabelText("Paleta da prévia"), { target: { value: "ruby" } });
+    fireEvent.change(previewCard.getByLabelText("Modo da prévia"), { target: { value: "dark" } });
+    const previewCanvas = previewCard.getByRole("article").parentElement;
+    expect(previewCanvas?.dataset.appearancePalette).toBe("ruby");
+    expect(previewCanvas?.dataset.theme).toBe("dark");
+    expect({ ...document.documentElement.dataset }).toEqual(pageAppearance);
+
     fireEvent.click(screen.getByRole("button", { name: "Remover benefício 1" }));
     fireEvent.change(screen.getByLabelText("Selo de destaque (opcional)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Texto do botão de compra (opcional)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Quantidade de créditos"), { target: { value: "30" } });
+    expect(previewCard.queryByText("Galerias")).toBeNull();
+    expect(previewCard.queryByText("Destaque")).toBeNull();
+    expect(previewCard.getByRole("button", { name: "Comprar pacote" })).toBeTruthy();
+    expect(previewCard.getByText("30")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
