@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -314,7 +314,7 @@ describe("carteira de créditos", () => {
     expect(screen.getByLabelText("Nome do pacote")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Quantidade de créditos")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Preço (opcional)")).toHaveProperty("value", "");
-    expect(screen.getByLabelText("Moeda ISO (opcional)")).toHaveProperty("value", "");
+    expect(screen.getByLabelText("Moeda ISO (com preço)")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Ativar pacote")).toHaveProperty("checked", false);
     expect(screen.getByText(/A compra usa a conta Mercado Pago configurada pelo proprietário/)).toBeTruthy();
     expect(fetcher.mock.calls.map(([path]) => String(path))).not.toContain("/api/admin/credits/packages");
@@ -351,9 +351,20 @@ describe("carteira de créditos", () => {
   });
 
   it.each([
-    ["", null], ["1,00", 100], ["2,00", 200], ["10,50", 1050],
-    ["0,00", "invalid"], ["-1,00", "invalid"], ["10,501", "invalid"], ["texto", "invalid"],
-  ])("cria pacote com preço em moeda %s e preserva o contrato de centavos", async (inputPrice, expectedPrice) => {
+    ["rascunho sem preço", "", "", false, null],
+    ["um real", "1,00", "BRL", false, 100],
+    ["dois reais", "2,00", "BRL", false, 200],
+    ["oferta ativa com centavos", "10,50", "BRL", true, 1050],
+    ["preço zero", "0,00", "BRL", false, "Informe um preço maior que zero no formato 10,50."],
+    ["preço negativo", "-1,00", "BRL", false, "Informe um preço maior que zero no formato 10,50."],
+    ["precisão inválida", "10,501", "BRL", false, "Informe um preço maior que zero no formato 10,50."],
+    ["preço inválido", "texto", "BRL", false, "Informe um preço maior que zero no formato 10,50."],
+    ["preço sem moeda", "10,50", "", false, "Informe a moeda junto com o preço. Para reais, use BRL."],
+    ["moeda sem preço", "", "BRL", false, "Informe o preço junto com a moeda."],
+    ["moeda inválida", "10,50", "R$", false, "Informe o código da moeda com três letras, como BRL."],
+    ["ativação sem preço", "", "", true, "Informe o preço e a moeda antes de ativar o pacote."],
+    ["preço acima do limite", "21.474.836,48", "BRL", false, "Informe um preço de até 21.474.836,47."],
+  ])("valida a criação com %s", async (_case, inputPrice, inputCurrency, active, expectedPrice) => {
     const requests: Array<{ path: string; init?: RequestInit }> = [];
     let items: typeof packageItem[] = [];
     const fetcher = vi.fn((input: string | URL | Request, init?: RequestInit) => {
@@ -384,17 +395,21 @@ describe("carteira de créditos", () => {
     fireEvent.change(screen.getByLabelText("Nome do pacote"), { target: { value: "Pacote de teste" } });
     fireEvent.change(screen.getByLabelText("Quantidade de créditos"), { target: { value: "25" } });
     fireEvent.change(screen.getByLabelText("Preço (opcional)"), { target: { value: inputPrice } });
+    fireEvent.change(screen.getByLabelText("Moeda ISO (com preço)"), { target: { value: inputCurrency } });
+    if (active) fireEvent.click(screen.getByLabelText("Ativar pacote"));
     fireEvent.change(screen.getByLabelText("Selo de destaque (opcional)"), { target: { value: "Destaque" } });
     fireEvent.change(screen.getByLabelText("Texto do botão de compra (opcional)"), { target: { value: "Escolher" } });
     fireEvent.click(screen.getByRole("button", { name: "Adicionar benefício" }));
     fireEvent.change(screen.getByLabelText("Benefício 1"), { target: { value: "Acesso à galeria" } });
-    fireEvent.change(screen.getByLabelText("Ícone do benefício 1"), { target: { value: "gallery" } });
+    fireEvent.click(screen.getByText("Ícone do benefício 1"));
+    const iconGrid = screen.getByRole("radiogroup", { name: "Ícone do benefício 1" });
+    fireEvent.click(within(iconGrid).getByRole("radio", { name: "Galeria privada" }));
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar pacote" }));
 
-    if (expectedPrice === "invalid") {
-      expect(await screen.findByText("Informe um preço maior que zero no formato 10,50.")).toBeTruthy();
+    if (typeof expectedPrice === "string") {
+      expect(await screen.findByText(expectedPrice)).toBeTruthy();
       expect(requests.some((request) => request.init?.method === "POST")).toBe(false);
       return;
     }
@@ -404,13 +419,13 @@ describe("carteira de créditos", () => {
     expect(JSON.parse(String(createRequest?.init?.body))).toMatchObject({
       name: "Pacote de teste",
       description: null,
-      benefits: [{ label: "Acesso à galeria", icon: "gallery" }],
+      benefits: [{ label: "Acesso à galeria", icon: "lock" }],
       badge_label: "Destaque",
       purchase_button_label: "Escolher",
       credit_quantity: 25,
       price_cents: expectedPrice,
-      currency_code: null,
-      active: false,
+      currency_code: inputCurrency || null,
+      active,
       current_password: "synthetic-owner-password",
       totp_code: "123456",
     });
@@ -524,7 +539,11 @@ describe("carteira de créditos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editar pacote" }));
     expect(screen.getByLabelText("Preço (opcional)")).toHaveProperty("value", "10,50");
     expect(screen.getByLabelText("Benefício 1")).toHaveProperty("value", "Galerias");
-    expect(screen.getByLabelText("Ícone do benefício 1")).toHaveProperty("value", "gallery");
+    fireEvent.click(screen.getByText("Ícone do benefício 1"));
+    const iconGrid = screen.getByRole("radiogroup", { name: "Ícone do benefício 1" });
+    expect(within(iconGrid).getByRole("radio", { name: "Galeria", checked: true })).toBeTruthy();
+    fireEvent.click(within(iconGrid).getByRole("radio", { name: "Padrão" }));
+    expect(within(iconGrid).getByRole("radio", { name: "Padrão", checked: true })).toBeTruthy();
     expect(screen.getByLabelText("Selo de destaque (opcional)")).toHaveProperty("value", "Destaque");
     expect(screen.getByLabelText("Texto do botão de compra (opcional)")).toHaveProperty("value", "Escolher");
     fireEvent.click(screen.getByRole("button", { name: "Remover benefício 1" }));

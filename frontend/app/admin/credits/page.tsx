@@ -65,6 +65,7 @@ type PackageDraft = {
 type JsonRecord = Record<string, unknown>;
 
 const purchaseHistoryLimit = 20;
+const maxPackageInteger = 2_147_483_647;
 
 const blankDraft: PackageDraft = {
   name: "",
@@ -323,25 +324,43 @@ export default function CreditsPage() {
 
   async function savePackage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSavingPackage(true);
     setPackageMessage("");
     const quantity = Number(draft.credit_quantity);
     const hasPrice = Boolean(draft.price.trim());
     const price = hasPrice ? parseBrazilianCurrency(draft.price) : null;
     const currency = draft.currency_code.trim().toUpperCase() || null;
-    if (!Number.isSafeInteger(quantity) || quantity < 1) {
-      setPackageMessage("Informe uma quantidade inteira de créditos maior que zero.");
-      setSavingPackage(false);
+    if (!draft.name.trim()) {
+      setPackageMessage("Informe o nome do pacote.");
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxPackageInteger) {
+      setPackageMessage("Informe uma quantidade inteira de créditos entre 1 e 2.147.483.647.");
       return;
     }
     if (hasPrice && (price === null || price < 1)) {
       setPackageMessage("Informe um preço maior que zero no formato 10,50.");
-      setSavingPackage(false);
+      return;
+    }
+    if (price !== null && price > maxPackageInteger) {
+      setPackageMessage("Informe um preço de até 21.474.836,47.");
+      return;
+    }
+    if (hasPrice !== Boolean(currency)) {
+      setPackageMessage(hasPrice
+        ? "Informe a moeda junto com o preço. Para reais, use BRL."
+        : "Informe o preço junto com a moeda.");
+      return;
+    }
+    if (currency && !/^[A-Z]{3}$/.test(currency)) {
+      setPackageMessage("Informe o código da moeda com três letras, como BRL.");
+      return;
+    }
+    if (draft.active && !hasPrice) {
+      setPackageMessage("Informe o preço e a moeda antes de ativar o pacote.");
       return;
     }
     if (!packagePassword || !/^\d{6}$/.test(packageTotp)) {
       setPackageMessage("Informe sua senha atual e o código de 6 dígitos do autenticador.");
-      setSavingPackage(false);
       return;
     }
     const intent = {
@@ -362,6 +381,7 @@ export default function CreditsPage() {
       requestId = crypto.randomUUID();
       packageRequestIds.current.set(signature, requestId);
     }
+    setSavingPackage(true);
     try {
       const response = await fetch(editingPackageId
         ? `/api/admin/platform/credit-packages/${editingPackageId}`
@@ -623,7 +643,7 @@ export default function CreditsPage() {
                   <label>Nome do pacote<input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
                   <label>Quantidade de créditos<input required type="number" min="1" step="1" value={draft.credit_quantity} onChange={(event) => setDraft({ ...draft, credit_quantity: event.target.value })} /></label>
                   <label>Preço (opcional)<input inputMode="decimal" placeholder="10,50" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
-                  <label>Moeda ISO (opcional)<input maxLength={3} autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
+                  <label>Moeda ISO (com preço)<input maxLength={3} placeholder="BRL" autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
                   <label className={styles.descriptionField}>Descrição (opcional)<textarea maxLength={500} rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
                   <label>Selo de destaque (opcional)<input maxLength={48} value={draft.badge_label} onChange={(event) => setDraft({ ...draft, badge_label: event.target.value })} /></label>
                   <label>Texto do botão de compra (opcional)<input maxLength={40} value={draft.purchase_button_label} onChange={(event) => setDraft({ ...draft, purchase_button_label: event.target.value })} /></label>

@@ -1729,12 +1729,17 @@ def test_credit_package_appearance_is_owner_managed_and_preserves_legacy_updates
 
     fields["request_id"] = uuid4()
     personalized = {
-        **fields, "benefits": [{"label": "  Galerias  ", "icon": "gallery"}, {"label": " "}],
+        **fields,
+        "benefits": [
+            {"label": "  Galerias  ", "icon": "gallery"},
+            {"label": "Busca por foto", "icon": "face_search"},
+            {"label": " "},
+        ],
         "badge_label": "  Destaque  ", "purchase_button_label": "Escolher",
     }
     update = main.PhotographerCreditPackageInput(**personalized)
     saved = main.admin_update_credit_package(package_id, update, request, Response(), client_db)
-    benefits = [{"label": "Galerias", "icon": "gallery"}]
+    benefits = [{"label": "Galerias", "icon": "gallery"}, {"label": "Busca por foto", "icon": "face_search"}]
     assert saved["benefits"] == benefits
     assert saved["badge_label"] == "Destaque"
     assert saved["purchase_button_label"] == "Escolher"
@@ -1767,6 +1772,18 @@ def test_credit_package_appearance_is_owner_managed_and_preserves_legacy_updates
     assert cleared["benefits"] == []
     assert cleared["badge_label"] is None
     assert cleared["purchase_button_label"] is None
+
+
+@pytest.mark.parametrize("icon", [
+    "people", "cash", "credit_card", "pix", "boleto", "lock", "school", "running",
+    "graduation", "face_search", "whatsapp", "trophy", "calendar", "video", "cloud", "gift",
+])
+def test_credit_package_accepts_the_expanded_benefit_icons(icon):
+    from app.main import CreditPackageBenefitInput
+
+    assert CreditPackageBenefitInput(label="Benefício", icon=icon).model_dump() == {
+        "label": "Benefício", "icon": icon,
+    }
 
 
 @pytest.mark.parametrize("presentation", [
