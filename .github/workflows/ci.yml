@@ -131,6 +131,8 @@ jobs:
           ruff check --target-version py310 scripts/facial_concurrency_0135_*.py scripts/test_facial_concurrency_0135.py
           python -m unittest scripts.test_facial_concurrency_0135 -q
       - name: Validar publicação isolada dos interruptores faciais 0136
+        env:
+          PYTHONPATH: backend
         run: |
           ruff check --target-version py310 scripts/tenant_facial_photo_0136_*.py scripts/test_tenant_facial_photo_0136_*.py
           python -m unittest discover -s scripts -t . -p 'test_tenant_facial_photo_0136_*.py' -q
