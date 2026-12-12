@@ -6,7 +6,9 @@ import { mercadoPagoState, paymentMoney } from "../../library/mercadopago";
 import { formatBrazilianCurrency, parseBrazilianCurrency } from "../galleries/pricing-rules";
 import { notifyPhotographerOnboardingGate } from "../../photographer-onboarding-gate";
 import { MarkinaButton, MetricCard, PageHeading, StatusBadge, SurfaceCard, SystemState } from "../../ui-kit";
-import { CreditPackageBenefitFields, CreditPackageIcon, type CreditPackageBenefit } from "./credit-package-presentation";
+import { CreditPackageBenefitFields, type CreditPackageBenefit } from "./credit-package-presentation";
+import { CreditPackageCard, formatPackagePrice, type CreditPackageOffer } from "./credit-package-card";
+import { CreditPackagePreview } from "./credit-package-preview";
 import { CreditShortfallNotice } from "./credit-shortfall-notice";
 import CreditHistory from "./credit-history";
 import CreditPurchaseCheckout, { type CreditPurchase } from "./credit-purchase-checkout";
@@ -35,16 +37,8 @@ type Wallet = {
   as_of: string;
 };
 
-type CreditPackage = {
+type CreditPackage = CreditPackageOffer & {
   id: string;
-  name: string;
-  description: string | null;
-  benefits?: CreditPackageBenefit[];
-  badge_label?: string | null;
-  purchase_button_label?: string | null;
-  credit_quantity: number;
-  price_cents: number | null;
-  currency_code: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -78,6 +72,20 @@ const blankDraft: PackageDraft = {
   active: false,
 };
 
+function packageDraftOffer(draft: PackageDraft): CreditPackageOffer {
+  return {
+    name: draft.name,
+    description: draft.description.trim() || null,
+    benefits: draft.benefits.flatMap(({ label, icon }) =>
+      label.trim() ? [{ label: label.trim(), icon: icon ?? null }] : []),
+    badge_label: draft.badge_label.trim() || null,
+    purchase_button_label: draft.purchase_button_label.trim() || null,
+    credit_quantity: Number(draft.credit_quantity),
+    price_cents: draft.price.trim() ? parseBrazilianCurrency(draft.price) : null,
+    currency_code: draft.currency_code.trim().toUpperCase() || null,
+  };
+}
+
 async function readJson<T>(response: Response): Promise<T> {
   const payload = (await response.json().catch(() => null)) as JsonRecord | null;
   if (!response.ok) {
@@ -91,18 +99,6 @@ async function readJson<T>(response: Response): Promise<T> {
 function formatDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Data indisponível" : date.toLocaleString("pt-BR");
-}
-
-function formatPackagePrice(priceCents: number | null, currencyCode: string | null): string {
-  if (priceCents === null || !currencyCode) return "Preço não configurado";
-  try {
-    return new Intl.NumberFormat("pt-BR", {
-      style: "currency",
-      currency: currencyCode,
-    }).format(priceCents / 100);
-  } catch {
-    return `${priceCents} centavos · ${currencyCode}`;
-  }
 }
 
 function mergePurchaseHistory(purchases: CreditPurchase[]) {
@@ -325,10 +321,10 @@ export default function CreditsPage() {
     event.preventDefault();
     setSavingPackage(true);
     setPackageMessage("");
-    const quantity = Number(draft.credit_quantity);
+    const offer = packageDraftOffer(draft);
+    const quantity = offer.credit_quantity;
+    const price = offer.price_cents;
     const hasPrice = Boolean(draft.price.trim());
-    const price = hasPrice ? parseBrazilianCurrency(draft.price) : null;
-    const currency = draft.currency_code.trim().toUpperCase() || null;
     if (!Number.isSafeInteger(quantity) || quantity < 1) {
       setPackageMessage("Informe uma quantidade inteira de créditos maior que zero.");
       setSavingPackage(false);
@@ -344,18 +340,7 @@ export default function CreditsPage() {
       setSavingPackage(false);
       return;
     }
-    const intent = {
-      name: draft.name,
-      description: draft.description.trim() || null,
-      benefits: draft.benefits.flatMap(({ label, icon }) =>
-        label.trim() ? [{ label: label.trim(), icon: icon ?? null }] : []),
-      badge_label: draft.badge_label.trim() || null,
-      purchase_button_label: draft.purchase_button_label.trim() || null,
-      credit_quantity: quantity,
-      price_cents: price,
-      currency_code: currency,
-      active: draft.active,
-    };
+    const intent = { ...offer, active: draft.active };
     const signature = JSON.stringify([editingPackageId ? "update" : "create", editingPackageId, intent]);
     let requestId = packageRequestIds.current.get(signature);
     if (!requestId) {
@@ -463,45 +448,14 @@ export default function CreditsPage() {
               ) : packages.length ? (
                 <>
                   <div className={styles.catalogGrid}>
-                    {packages.map((item) => {
-                      const preparing = preparingPackageId === item.id;
-                      const unavailable = walletRefreshFailed || wallet.financial_review_hold
-                        || item.currency_code !== "BRL" || item.price_cents === null;
-                      const actionLabel = unavailable
-                        ? item.currency_code !== "BRL" ? "Moeda indisponível para compra" : "Compra indisponível"
-                        : item.purchase_button_label || "Comprar pacote";
-
-                      return (
-                        <article className={styles.catalogPackage} key={item.id}
-                          data-featured={Boolean(item.badge_label)} data-unavailable={unavailable}
-                          data-selected={selectedPurchase?.package_id === item.id}>
-                          {item.badge_label ? <span className={styles.catalogBadge}>{item.badge_label}</span> : null}
-                          <h3>{item.name}</h3>
-                          <strong className={styles.catalogPrice}>{formatPackagePrice(item.price_cents, item.currency_code)}</strong>
-                          <div className={styles.catalogQuantity}>
-                            <CreditPackageIcon icon="credits" />
-                            <span><strong>{new Intl.NumberFormat("pt-BR").format(item.credit_quantity)}</strong> créditos</span>
-                          </div>
-                          {item.description ? <p className={styles.catalogDescription}>{item.description}</p> : null}
-                          {item.benefits?.length ? (
-                            <ul className={styles.catalogBenefits}>
-                              {item.benefits.map((benefit, index) => (
-                                <li key={index}>
-                                  <span className={styles.benefitIcon}><CreditPackageIcon icon={benefit.icon} /></span>
-                                  <span>{benefit.label}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
-                          <MarkinaButton type="button" variant={item.badge_label ? "primary" : "secondary"}
-                            className={styles.catalogAction} aria-haspopup="dialog"
-                            disabled={preparingPackageId !== null || unavailable}
-                            onClick={(event) => void prepareCreditPurchase(item, event.currentTarget)}>
-                            {preparing ? "Preparando checkout…" : actionLabel}
-                          </MarkinaButton>
-                        </article>
-                      );
-                    })}
+                    {packages.map((item) => (
+                      <CreditPackageCard key={item.id} offer={item}
+                        selected={selectedPurchase?.package_id === item.id}
+                        preparing={preparingPackageId === item.id}
+                        purchasePending={preparingPackageId !== null}
+                        accountBlocked={walletRefreshFailed || wallet.financial_review_hold}
+                        onPurchase={(trigger) => void prepareCreditPurchase(item, trigger)} />
+                    ))}
                   </div>
                   <p className={styles.catalogNote}>
                     Pagamento protegido pelo Mercado Pago dentro da plataforma.
@@ -619,18 +573,23 @@ export default function CreditsPage() {
 
               <form className={styles.packageForm} onSubmit={savePackage} aria-label={editingPackageId ? "Editar pacote de créditos" : "Criar pacote de créditos"}>
                 <h3>{editingPackageId ? "Editar pacote" : "Criar pacote"}</h3>
-                <div className={styles.formGrid}>
-                  <label>Nome do pacote<input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-                  <label>Quantidade de créditos<input required type="number" min="1" step="1" value={draft.credit_quantity} onChange={(event) => setDraft({ ...draft, credit_quantity: event.target.value })} /></label>
-                  <label>Preço (opcional)<input inputMode="decimal" placeholder="10,50" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
-                  <label>Moeda ISO (opcional)<input maxLength={3} autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
-                  <label className={styles.descriptionField}>Descrição (opcional)<textarea maxLength={500} rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
-                  <label>Selo de destaque (opcional)<input maxLength={48} value={draft.badge_label} onChange={(event) => setDraft({ ...draft, badge_label: event.target.value })} /></label>
-                  <label>Texto do botão de compra (opcional)<input maxLength={40} value={draft.purchase_button_label} onChange={(event) => setDraft({ ...draft, purchase_button_label: event.target.value })} /></label>
-                  <label className={styles.activeField}><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /> Ativar pacote</label>
+                <div className={styles.packageEditor}>
+                  <div className={styles.packageEditorFields}>
+                    <div className={styles.formGrid}>
+                      <label>Nome do pacote<input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+                      <label>Quantidade de créditos<input required type="number" min="1" step="1" value={draft.credit_quantity} onChange={(event) => setDraft({ ...draft, credit_quantity: event.target.value })} /></label>
+                      <label>Preço (opcional)<input inputMode="decimal" placeholder="10,50" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
+                      <label>Moeda ISO (opcional)<input maxLength={3} autoCapitalize="characters" value={draft.currency_code} onChange={(event) => setDraft({ ...draft, currency_code: event.target.value.toUpperCase() })} /></label>
+                      <label className={styles.descriptionField}>Descrição (opcional)<textarea maxLength={500} rows={3} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
+                      <label>Selo de destaque (opcional)<input maxLength={48} value={draft.badge_label} onChange={(event) => setDraft({ ...draft, badge_label: event.target.value })} /></label>
+                      <label>Texto do botão de compra (opcional)<input maxLength={40} value={draft.purchase_button_label} onChange={(event) => setDraft({ ...draft, purchase_button_label: event.target.value })} /></label>
+                      <label className={styles.activeField}><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /> Ativar pacote</label>
+                    </div>
+                    <CreditPackageBenefitFields benefits={draft.benefits} disabled={savingPackage}
+                      onChange={(benefits) => setDraft({ ...draft, benefits })} />
+                  </div>
+                  <CreditPackagePreview offer={packageDraftOffer(draft)} active={draft.active} />
                 </div>
-                <CreditPackageBenefitFields benefits={draft.benefits} disabled={savingPackage}
-                  onChange={(benefits) => setDraft({ ...draft, benefits })} />
                 <fieldset className={styles.packageConfirmation}>
                   <legend>Confirmação do proprietário</legend>
                   <div className={styles.formGrid}>

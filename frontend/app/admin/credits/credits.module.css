@@ -222,7 +222,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .catalogPackage[data-unavailable="false"]:hover {
+  .catalogPackage[data-preview="false"][data-unavailable="false"]:hover {
     transform: translateY(-3px);
     box-shadow: var(--mk-shadow-md);
   }
@@ -257,6 +257,14 @@
   inset: 0;
   content: "";
   cursor: pointer;
+}
+
+.catalogAction[aria-disabled="true"] {
+  pointer-events: none;
+}
+
+.catalogAction[aria-disabled="true"]::before {
+  content: none;
 }
 
 .catalogAction:disabled::before {
@@ -599,6 +607,39 @@
   border-radius: var(--mk-radius-md);
 }
 
+.packageEditor,
+.packageEditorFields,
+.packagePreview {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: .875rem;
+}
+
+@media (min-width: 72rem) {
+  .packageEditor {
+    grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
+    gap: 1.25rem;
+  }
+}
+
+.packagePreview h4,
+.packagePreview p {
+  margin: 0;
+}
+
+.packagePreview > p {
+  color: var(--mk-ink-muted);
+  font-size: .88rem;
+}
+
+.packagePreviewCanvas {
+  min-width: 0;
+  padding: .75rem;
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-page-gradient);
+}
+
 .packageConfirmation {
   min-width: 0;
   margin: 0;
@@ -629,7 +670,8 @@
 }
 
 .formGrid input:not([type="checkbox"]),
-.formGrid textarea {
+.formGrid textarea,
+.formGrid select {
   width: 100%;
   min-height: 42px;
   padding: 9px 11px;
