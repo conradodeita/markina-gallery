@@ -20,7 +20,10 @@ def historical_graph(tmp_path, monkeypatch):
     config = release._config()
     source = Path(config.get_main_option("script_location"))
     target = tmp_path / "historical-migrations"
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns("20261209_0136_*", "__pycache__"))
+    shutil.copytree(
+        source, target,
+        ignore=shutil.ignore_patterns("20261209_0136_*", "20261211_0137_*", "__pycache__"),
+    )
     config.set_main_option("script_location", str(target))
     monkeypatch.setattr(release, "_config", lambda: config)
 

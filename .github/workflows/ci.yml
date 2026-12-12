@@ -482,12 +482,19 @@ jobs:
 
           config = _config()
           scripts = ScriptDirectory.from_config(config)
-          assert scripts.get_heads() == ["20261209_0136"]
+          assert scripts.get_heads() == ["20261211_0137"]
+          assert scripts.get_revision("20261211_0137").down_revision == "20261209_0136"
           assert scripts.get_revision("20261209_0136").down_revision == "20261207_0135"
           assert scripts.get_revision("20261207_0135").down_revision == "20261204_0134"
           config.output_buffer = StringIO()
           command.upgrade(config, "20261204_0134:20261207_0135", sql=True)
           assert "ALTER TABLE branding_settings ADD COLUMN login_photo_key VARCHAR(512);" in config.output_buffer.getvalue()
+          config.output_buffer = StringIO()
+          command.upgrade(config, "20261209_0136:20261211_0137", sql=True)
+          sql = config.output_buffer.getvalue()
+          assert "ALTER TABLE photographer_credit_package ADD COLUMN benefits JSON;" in sql
+          assert "ALTER TABLE photographer_credit_package ADD COLUMN badge_label VARCHAR(48);" in sql
+          assert "ALTER TABLE photographer_credit_package ADD COLUMN purchase_button_label VARCHAR(40);" in sql
           try:
               verified_config()
           except ReleaseMigrationError as error:

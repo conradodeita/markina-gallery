@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CreditsPage from "./page";
 
@@ -8,6 +8,11 @@ vi.mock("next/script", () => ({ default: function ScriptMock({ onReady }: { onRe
   useEffect(() => { onReady(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 } }));
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -108,6 +113,9 @@ describe("carteira de créditos", () => {
         return Promise.resolve(jsonResponse({ items: [{
           ...packageItem,
           name: "Pacote ativo para fotógrafos",
+          benefits: [{ label: "Galeria integrada", icon: "gallery" }, { label: "<b>Texto simples</b>" }],
+          badge_label: "Destaque",
+          purchase_button_label: "Escolher pacote",
           credit_quantity: 40,
           price_cents: 4900,
           currency_code: "BRL",
@@ -163,7 +171,10 @@ describe("carteira de créditos", () => {
     expect(screen.getByRole("heading", { name: "Pacote ativo para fotógrafos" })).toBeTruthy();
     expect(screen.getByText("40")).toBeTruthy();
     expect(screen.getByText(/49,00/)).toBeTruthy();
-    const buyButton = screen.getByRole("button", { name: "Comprar pacote" });
+    expect(screen.getByText("Destaque")).toBeTruthy();
+    expect(screen.getByText("Galeria integrada")).toBeTruthy();
+    expect(screen.getByText("<b>Texto simples</b>")).toBeTruthy();
+    const buyButton = screen.getByRole("button", { name: "Escolher pacote" });
     expect(buyButton).toHaveProperty("disabled", false);
     expect(screen.queryByRole("heading", { name: "Carteiras dos fotógrafos" })).toBeNull();
     const wallet = screen.getByRole("region", { name: "Resumo da carteira" });
@@ -180,6 +191,7 @@ describe("carteira de créditos", () => {
     fireEvent.click(buyButton);
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Falha temporária");
     fireEvent.click(buyButton);
+    expect(await screen.findByRole("dialog", { name: "Pacote ativo para fotógrafos" })).toBeTruthy();
     expect(await screen.findByText("Checkout transparente · Mercado Pago")).toBeTruthy();
     expect(screen.getByRole("radio", { name: "PIX Mercado Pago" })).toBeTruthy();
     expect(screen.queryByRole("radio", { name: /PIX do sistema/i })).toBeNull();
@@ -196,8 +208,60 @@ describe("carteira de créditos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerar PIX de R$ 49,00" }));
     expect(await screen.findByText("Pagamento confirmado. Os créditos já foram adicionados à carteira.")).toBeTruthy();
     expect(await screen.findByText("Saldo aguardando atualização")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar checkout" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Atualizar saldo" }));
     expect(await screen.findByRole("region", { name: "Resumo da carteira" })).toBeTruthy();
+  });
+
+  it("mantém compras ativas retomáveis pelo histórico sem abrir o checkout ao entrar", async () => {
+    const recentPurchase = {
+      ...preparedCreditPurchase,
+      id: "purchase-recent",
+      package_name: "Pacote recente",
+      method: "pix",
+      state: "pending",
+    };
+    const olderPurchase = {
+      ...preparedCreditPurchase,
+      id: "purchase-older",
+      package_name: "Pacote anterior",
+      created_at: "2026-10-01T12:00:00Z",
+    };
+    const recentHistory = [recentPurchase, ...Array.from({ length: 19 }, (_, index) => ({
+      ...recentPurchase,
+      id: `purchase-confirmed-${index}`,
+      state: "confirmed",
+      active: false,
+    }))];
+    const fetcher = vi.fn((input: string | URL | Request) => {
+      const path = String(input);
+      if (path.startsWith("/api/admin/credits/history?")) return Promise.resolve(jsonResponse({ items: [], has_more: false }));
+      if (path === "/api/admin/credits/wallet") return Promise.resolve(jsonResponse({ wallet: finiteWallet, entries: [] }));
+      if (path === "/api/admin/credits/capabilities") return Promise.resolve(jsonResponse({ manage_packages: false }));
+      if (path === "/api/admin/credits/packages") return Promise.resolve(jsonResponse({ items: [packageItem] }));
+      if (path === "/api/admin/credits/purchases?limit=20") return Promise.resolve(jsonResponse({ items: recentHistory }));
+      if (path === "/api/admin/credits/purchases/active") return Promise.resolve(jsonResponse({ items: [recentPurchase, olderPurchase] }));
+      if (path === "/api/admin/onboarding/checkout-identity") return Promise.resolve(jsonResponse({}, 404));
+      throw new Error(`Rota inesperada: ${path}`);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    render(<CreditsPage />);
+
+    const recent = await screen.findByRole("button", { name: "Ver pagamento" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("region", { name: "Resumo da carteira" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Pacotes disponíveis" })).toBeTruthy();
+    const older = screen.getByRole("button", { name: "Retomar checkout" });
+    expect(recent.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(older);
+    expect(await screen.findByRole("dialog", { name: "Pacote anterior" })).toBeTruthy();
+    expect(fetcher.mock.calls.some(([path]) => /\/purchases\/(prepare|[^/]+\/submit)$/.test(String(path)))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Fechar checkout" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(older));
   });
 
   it("distingue catálogo vazio de falha de leitura", async () => {
@@ -320,6 +384,11 @@ describe("carteira de créditos", () => {
     fireEvent.change(screen.getByLabelText("Nome do pacote"), { target: { value: "Pacote de teste" } });
     fireEvent.change(screen.getByLabelText("Quantidade de créditos"), { target: { value: "25" } });
     fireEvent.change(screen.getByLabelText("Preço (opcional)"), { target: { value: inputPrice } });
+    fireEvent.change(screen.getByLabelText("Selo de destaque (opcional)"), { target: { value: "Destaque" } });
+    fireEvent.change(screen.getByLabelText("Texto do botão de compra (opcional)"), { target: { value: "Escolher" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar benefício" }));
+    fireEvent.change(screen.getByLabelText("Benefício 1"), { target: { value: "Acesso à galeria" } });
+    fireEvent.change(screen.getByLabelText("Ícone do benefício 1"), { target: { value: "gallery" } });
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar pacote" }));
@@ -335,6 +404,9 @@ describe("carteira de créditos", () => {
     expect(JSON.parse(String(createRequest?.init?.body))).toMatchObject({
       name: "Pacote de teste",
       description: null,
+      benefits: [{ label: "Acesso à galeria", icon: "gallery" }],
+      badge_label: "Destaque",
+      purchase_button_label: "Escolher",
       credit_quantity: 25,
       price_cents: expectedPrice,
       currency_code: null,
@@ -424,10 +496,10 @@ describe("carteira de créditos", () => {
 
     expect(await screen.findByText("Conta bloqueada para revisão financeira")).toBeTruthy();
     expect(screen.queryByText("Saldo insuficiente para novos uploads")).toBeNull();
-    expect(screen.getByRole("button", { name: "Comprar pacote" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Compra indisponível" })).toHaveProperty("disabled", true);
   });
 
-  it("permite editar pacote com preço em moeda sem alterar seu valor em centavos", async () => {
+  it("reabre e limpa a apresentação do pacote mantendo o valor em centavos", async () => {
     const requests: Array<{ path: string; init?: RequestInit }> = [];
     const fetcher = vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const path = String(input);
@@ -439,7 +511,10 @@ describe("carteira de créditos", () => {
       if (path === "/api/admin/platform/credit-packages/package-1" && init?.method === "PUT") {
         return Promise.resolve(jsonResponse({ ...packageItem, credit_quantity: 30 }));
       }
-      if (path === "/api/admin/platform/credit-packages") return Promise.resolve(jsonResponse({ items: [{ ...packageItem, price_cents: 1050, currency_code: "BRL" }] }));
+      if (path === "/api/admin/platform/credit-packages") return Promise.resolve(jsonResponse({ items: [{
+        ...packageItem, price_cents: 1050, currency_code: "BRL",
+        benefits: [{ label: "Galerias", icon: "gallery" }], badge_label: "Destaque", purchase_button_label: "Escolher",
+      }] }));
       throw new Error(`Rota inesperada: ${path}`);
     });
     vi.stubGlobal("fetch", fetcher);
@@ -448,6 +523,13 @@ describe("carteira de créditos", () => {
     await screen.findByRole("heading", { name: packageItem.name });
     fireEvent.click(screen.getByRole("button", { name: "Editar pacote" }));
     expect(screen.getByLabelText("Preço (opcional)")).toHaveProperty("value", "10,50");
+    expect(screen.getByLabelText("Benefício 1")).toHaveProperty("value", "Galerias");
+    expect(screen.getByLabelText("Ícone do benefício 1")).toHaveProperty("value", "gallery");
+    expect(screen.getByLabelText("Selo de destaque (opcional)")).toHaveProperty("value", "Destaque");
+    expect(screen.getByLabelText("Texto do botão de compra (opcional)")).toHaveProperty("value", "Escolher");
+    fireEvent.click(screen.getByRole("button", { name: "Remover benefício 1" }));
+    fireEvent.change(screen.getByLabelText("Selo de destaque (opcional)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Texto do botão de compra (opcional)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Quantidade de créditos"), { target: { value: "30" } });
     fireEvent.change(screen.getByLabelText("Senha atual para alterar pacote"), { target: { value: "synthetic-owner-password" } });
     fireEvent.change(screen.getByLabelText("Código do autenticador para alterar pacote"), { target: { value: "123456" } });
@@ -456,6 +538,8 @@ describe("carteira de créditos", () => {
     expect(await screen.findByText("Pacote atualizado.")).toBeTruthy();
     await waitFor(() => expect(requests.some((request) => request.path.endsWith("/package-1") && request.init?.method === "PUT")).toBe(true));
     const update = requests.find((request) => request.init?.method === "PUT");
-    expect(JSON.parse(String(update?.init?.body))).toMatchObject({ price_cents: 1050, currency_code: "BRL" });
+    expect(JSON.parse(String(update?.init?.body))).toMatchObject({
+      price_cents: 1050, currency_code: "BRL", benefits: [], badge_label: null, purchase_button_label: null,
+    });
   });
 });

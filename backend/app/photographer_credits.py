@@ -6,7 +6,7 @@ import re
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -419,6 +419,12 @@ def credit_tenant_detail(
     }
 
 
+class CreditPackagePresentation(TypedDict, total=False):
+    benefits: list[dict[str, str | None]] | None
+    badge_label: str | None
+    purchase_button_label: str | None
+
+
 def create_package(
     db: Session,
     owner_admin_id: UUID,
@@ -429,10 +435,12 @@ def create_package(
     price_cents: int | None,
     currency_code: str | None,
     active: bool,
+    presentation: CreditPackagePresentation | None = None,
 ) -> PhotographerCreditPackage:
     _require_owner(db, owner_admin_id)
     _validate_package(name, credit_quantity, price_cents, currency_code, active)
     package = PhotographerCreditPackage(
+        **(presentation or {}),
         name=name.strip(),
         description=description.strip() if description else None,
         credit_quantity=credit_quantity,
@@ -459,6 +467,7 @@ def update_package(
     price_cents: int | None,
     currency_code: str | None,
     active: bool,
+    presentation: CreditPackagePresentation | None = None,
 ) -> PhotographerCreditPackage:
     _require_owner(db, owner_admin_id)
     _validate_package(name, credit_quantity, price_cents, currency_code, active)
@@ -473,6 +482,10 @@ def update_package(
     package.price_cents = price_cents
     package.currency_code = currency_code
     package.active = active
+    if presentation:
+        package.benefits = presentation.get("benefits", package.benefits)
+        package.badge_label = presentation.get("badge_label", package.badge_label)
+        package.purchase_button_label = presentation.get("purchase_button_label", package.purchase_button_label)
     package.updated_by_admin_id = owner_admin_id
     package.updated_at = now()
     db.flush()
@@ -987,6 +1000,9 @@ def package_payload(package: PhotographerCreditPackage) -> dict[str, object]:
         "id": str(package.id),
         "name": package.name,
         "description": package.description,
+        "benefits": package.benefits or [],
+        "badge_label": package.badge_label,
+        "purchase_button_label": package.purchase_button_label,
         "credit_quantity": package.credit_quantity,
         "price_cents": package.price_cents,
         "currency_code": package.currency_code,

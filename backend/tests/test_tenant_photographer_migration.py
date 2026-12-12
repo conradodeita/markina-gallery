@@ -29,7 +29,7 @@ FOUNDATION = "20260929_0069"
 TRANSITION = "20260930_0070"
 # Head corrente usado nos cenários de catálogo; as revisões históricas abaixo
 # continuam explicitamente pinadas às versões que estão testando.
-CURRENT_SCHEMA = "20261209_0136"
+CURRENT_SCHEMA = "20261211_0137"
 POST_TRANSITION_TABLES = frozenset({
     "platform_admin_event", "photographer_signup", "google_drive_connection", "google_drive_oauth_attempt",
     "installation_operator", "platform_owner", "system_monitor_grant",

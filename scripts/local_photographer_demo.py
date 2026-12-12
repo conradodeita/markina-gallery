@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 ORIGIN = "http://127.0.0.1:3039"
 TARGET = ("postgresql", "127.0.0.1", 15472, "pyp_ui_demo")
-REVISION = "20261209_0136"
+REVISION = "20261211_0137"
 
 
 def reject_postgres_routing_overrides(environment: dict[str, str]) -> None:
