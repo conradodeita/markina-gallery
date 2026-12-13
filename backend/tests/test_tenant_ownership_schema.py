@@ -137,6 +137,7 @@ def test_catalogo_postgresql_conserva_owner_e_constraints(client_db):
     assert all(attributes[name] for name in owned - CONTEXTUAL_TABLES)
     assert GLOBAL_OWNER_TABLES == {
         "photographer_credit_package", "platform_admin_event", "google_drive_connection",
+        "platform_tenant_signup_setting",
         "photographer_terms_draft", "photographer_terms_version", "media_archive_recovery_pricing",
         "global_postgresql_backup_run", "global_postgresql_backup_operation", "photographer_access_recovery",
     }

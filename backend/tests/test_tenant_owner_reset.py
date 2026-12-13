@@ -232,7 +232,7 @@ def test_reset_five_accounts_preserves_owner_settings_credentials_and_brand(grap
         started_at=auth.now(),
         error_code="snapshot_readback_failed",
     )
-    db.add(backup_run)
+    db.add_all([backup_run, auth.PlatformTenantSignupSetting(id=1, enabled=True)])
     db.commit()
     report = reset.inventory(db, OWNER_EMAIL)
     assert report["delete"]["tenant"] == 4
@@ -262,6 +262,7 @@ def test_reset_five_accounts_preserves_owner_settings_credentials_and_brand(grap
     assert db.scalar(select(auth.TenantCreditWallet.mode)) == "unmetered"
     assert count(db, auth.PhotographerCreditPackage) == 1
     assert count(db, auth.GlobalPostgreSQLBackupRun) == 1
+    assert db.get(auth.PlatformTenantSignupSetting, 1).enabled is True
     assert count(db, auth.AdminTotpRecoveryCode) == 1
     assert db.scalar(select(auth.AdminTotpRecoveryCode.code_hash)) == "synthetic-recovery-hash-0"
     account = db.scalar(select(auth.MercadoPagoAccount))

@@ -32,6 +32,9 @@ def test_current_model_graph_is_fully_classified_but_shared_policy_stays_open() 
         GLOBAL_RELATIONS_REQUIRING_POLICY
     )
     assert SHARED_FK_TARGETS == set(inventory.shared_fk_targets)
+    assert "platform_tenant_signup_setting" in inventory.global_relations_requiring_policy
+    with pytest.raises(TenantRecoveryInventoryError, match="relation_requires_shared_row_policy"):
+        tenant_row_scope(Base.metadata.tables["platform_tenant_signup_setting"], uuid.uuid4())
 
 
 def test_unrecognized_model_inventory_fails_closed() -> None:

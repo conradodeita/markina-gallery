@@ -14,9 +14,9 @@ from sqlalchemy.sql.elements import ColumnElement
 
 TENANT_ROOT_TABLE = "tenant"
 EXPECTED_TENANT_SCOPED_TABLES = 116
-EXPECTED_MODEL_TABLES = 140
+EXPECTED_MODEL_TABLES = 141
 EXPECTED_MODEL_TABLES_SHA256 = (
-    "57e69fa44dbe9b36d28d70e808958af80620bf396cb25edeb7c9de8a331f8d89"
+    "fab0ddfc017587c33cc7a8da72591b8a0836b2ddf2e0807598ad18f7667c7849"
 )
 EXPECTED_FOREIGN_KEYS = 501
 EXPECTED_FOREIGN_KEYS_SHA256 = (
@@ -46,6 +46,7 @@ GLOBAL_RELATIONS_REQUIRING_POLICY = frozenset(
         "photographer_signup",
         "photographer_terms_draft",
         "photographer_terms_version",
+        "platform_tenant_signup_setting",
         "system_monitor_activity",
         "system_monitor_bucket",
         "system_monitor_grant",

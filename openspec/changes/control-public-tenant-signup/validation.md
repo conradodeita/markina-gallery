@@ -7,6 +7,12 @@
 - **Frontend** — 60 regressões focadas aprovadas em Configurações, cadastro e entrada, incluindo visibilidade, confirmação, gravação, recarga e fechamento. Build de produção, typecheck e lint dos arquivos alterados aprovados. A execução global de lint observou avisos preexistentes fora deste recorte.
 - **Escopo** — OpenSpec estrito e Ruff nos arquivos modificados aprovados. A revisão reaproveitou as provas existentes de tenant e não exigiu reexecução do ensaio ARM64 do catálogo, exercício histórico do Workspace aposentado ou ensaio de backup amplo.
 
+## Compatibilidade encontrada pela CI
+
+A execução [49115559146](https://github.com/conradodeita/markina-gallery/actions/runs/49115559146) aprovou frontend, lint do backend, OpenSpec, Gitleaks e imagens AMD64/ARM64. Os shards de backend apontaram inventários explícitos que precisavam incluir o singleton global e fixtures que ainda tratavam 0137 como head. A correção preserva a configuração na limpeza e no reset, classifica a relação como global para recuperação seletiva e atualiza a revisão dos demos locais. As provas históricas montam apenas os ancestrais da revisão aprovada para cada executor. As travas dos publicadores históricos continuam rejeitando o grafo atual.
+
+As regressões direcionadas do ajuste passaram em PostgreSQL descartável, incluindo limpeza, reset do proprietário, contratos de migração 0135–0137, promoção para 0138 e continuidade de buscas faciais já reivindicadas. A prova facial usa NumPy na mesma versão da CI. Os skips condicionais locais não foram contados como aprovações.
+
 ## Prontidão operacional observada em 13/12/2026
 
 Leitura da produção existente no Oracle, sem escrita. O esquema ativo era 0137. O proxy do projeto continuava em 127.0.0.1:8080 e a API em markina estava saudável. A interface do portal respondeu 200 em `markina.pickyourpic.com.br/photographer-signup` e 404 no domínio raiz. A API pública de configuração retornou 404 em markina. A leitura da configuração reportou SMTP pronto, com Turnstile, envio do OTP e retenção do cadastro desligados. O domínio raiz ainda não estava na lista de origens adicionais da API. O status configuracional do SMTP não comprova entrega de e-mail.
