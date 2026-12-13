@@ -45,15 +45,16 @@ def _hostname(value: str) -> str:
     return normalized
 
 
+def configured_hostname() -> str:
+    return _hostname(os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_HOSTNAME", "pickyourpic.com.br"))
+
+
 def settings_from_environment() -> TurnstileSettings | None:
     """Retorna None quando a integração está fechada; nunca usa modo permissivo."""
     if os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_ENABLED", "false").strip().lower() != "true":
         return None
     site_key = os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SITE_KEY", "").strip()
     secret_key = os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY", "").strip()
-    expected_hostname = os.getenv(
-        "PHOTOGRAPHER_SIGNUP_TURNSTILE_HOSTNAME", "pickyourpic.com.br"
-    )
     if (
         not site_key
         or len(site_key) > 512
@@ -66,7 +67,7 @@ def settings_from_environment() -> TurnstileSettings | None:
     return TurnstileSettings(
         site_key=site_key,
         secret_key=secret_key,
-        expected_hostname=_hostname(expected_hostname),
+        expected_hostname=configured_hostname(),
     )
 
 

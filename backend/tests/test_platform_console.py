@@ -8,7 +8,7 @@ import pyotp
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import global_postgresql_backup_scheduler as backup_scheduler
@@ -29,6 +29,7 @@ from app.auth import (
     PhotoFolder,
     PhotographerTermsAcceptance,
     PlatformAdminEvent,
+    PlatformTenantSignupSetting,
     Tenant,
     TenantAdmin,
     TenantClosureRecoveryBatch,
@@ -1582,3 +1583,132 @@ def test_selective_backup_approval_is_bound_and_not_claimed_by_global_worker(
         **body, "selective_restore": {**approval, "workflow_sha": "d" * 40},
     }).status_code == 409
     assert _claim_next_backup_operation(lambda: client_db, instant=saved.created_at) is None
+
+
+TENANT_SIGNUP = "/admin/platform/console/tenant-signup"
+SIGNUP_ORIGIN = "https://markina.pickyourpic.com.br"
+SIGNUP_OWNER_PASSWORD = "SyntheticSignupOwner!2026"
+SIGNUP_OWNER_TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+@pytest.fixture
+def signup_owner(http, client_db, monkeypatch):
+    client, session, tenant_id, photographer_id = http
+    owner = client_db.get(AdminUser, session.subject_id)
+    owner.password_hash = password_hasher.hash(SIGNUP_OWNER_PASSWORD)
+    owner.totp_secret = SIGNUP_OWNER_TOTP
+    client_db.add(PlatformTenantSignupSetting(id=1))
+    client_db.commit()
+    monkeypatch.setenv("PUBLIC_APP_ORIGIN", SIGNUP_ORIGIN)
+    monkeypatch.delenv("PUBLIC_APP_ORIGINS", raising=False)
+    monkeypatch.setattr(console, "signup_blocker", lambda _db: None)
+    return client, session, tenant_id, photographer_id
+
+
+def signup_update(client, enabled, *, code_offset=0, password=SIGNUP_OWNER_PASSWORD,
+                  origin=SIGNUP_ORIGIN):
+    code = pyotp.TOTP(SIGNUP_OWNER_TOTP).at(datetime.now(UTC) + timedelta(seconds=30 * code_offset))
+    return client.put(
+        TENANT_SIGNUP, headers={"Origin": origin} if origin else {},
+        json={"enabled": enabled, "current_password": password, "totp_code": code},
+    )
+
+
+def test_tenant_signup_owner_changes_global_state_and_audits_only_changes(signup_owner, client_db):
+    client, session, _, _ = signup_owner
+    first = client.get(TENANT_SIGNUP)
+    assert first.json() == {"enabled": False, "accepting_signups": False, "blocker": None}
+    assert "no-store" in first.headers["cache-control"]
+
+    opened = signup_update(client, True, code_offset=-1)
+    assert opened.json() == {"enabled": True, "accepting_signups": True, "blocker": None}
+    assert signup_update(client, True, code_offset=-1).status_code == 403
+    assert signup_update(client, True).status_code == 200
+    assert signup_update(client, False, code_offset=1).status_code == 200
+    assert not client.get(TENANT_SIGNUP).json()["enabled"]
+
+    transitions = list(client_db.execute(select(
+        PlatformAdminEvent.previous_status, PlatformAdminEvent.next_status,
+        PlatformAdminEvent.actor_admin_id, PlatformAdminEvent.tenant_id,
+    ).where(PlatformAdminEvent.action == "tenant_signup.updated").order_by(
+        PlatformAdminEvent.created_at,
+    )))
+    assert transitions == [
+        ("closed", "open", session.subject_id, None), ("open", "closed", session.subject_id, None),
+    ]
+
+
+def test_tenant_signup_denies_untrusted_origin_invalid_password_and_non_owner(
+    signup_owner, client_db, monkeypatch,
+):
+    client, session, tenant_id, photographer_id = signup_owner
+    assert signup_update(client, True, origin="https://other.invalid").status_code == 403
+    assert signup_update(client, True, origin=None).status_code == 403
+    assert signup_update(client, True, password="wrong").status_code == 403
+    session.subject_id, session.tenant_id = photographer_id, tenant_id
+    assert client.get(TENANT_SIGNUP).status_code == 403
+    assert signup_update(client, True).status_code == 403
+    client_db.add(InstallationOperator(
+        admin_user_id=photographer_id, active=True, authorization_reference="synthetic",
+        granted_at=now(), updated_at=now(),
+    ))
+    client_db.commit()
+    assert client.get(TENANT_SIGNUP).status_code == 403
+    assert signup_update(client, True).status_code == 403
+
+    def revoked(*_args, **_kwargs):
+        raise HTTPException(403)
+
+    monkeypatch.setattr(console, "current_session", revoked)
+    assert client.get(TENANT_SIGNUP).status_code == 403
+    assert not client_db.get(PlatformTenantSignupSetting, 1).enabled
+
+
+def test_tenant_signup_rejects_opening_when_unready_and_allows_closing(
+    signup_owner, client_db, monkeypatch,
+):
+    client, _, _, _ = signup_owner
+    monkeypatch.setattr(console, "signup_blocker", lambda _db: "email_delivery")
+    assert signup_update(client, True).status_code == 409
+
+    setting = client_db.get(PlatformTenantSignupSetting, 1)
+    setting.enabled = True
+    client_db.commit()
+    assert client.get(TENANT_SIGNUP).json() == {
+        "enabled": True, "accepting_signups": False, "blocker": "email_delivery",
+    }
+    assert signup_update(client, False).status_code == 200
+
+    client_db.delete(client_db.get(PlatformTenantSignupSetting, 1))
+    client_db.commit()
+    assert client.get(TENANT_SIGNUP).status_code == 503
+    assert signup_update(client, False).status_code == 503
+
+
+def test_tenant_signup_state_is_rolled_back_if_audit_or_revalidation_fails(
+    signup_owner, client_db, monkeypatch,
+):
+    client, _, _, _ = signup_owner
+
+    def fail_audit(db, *_args):
+        if any(isinstance(item, PlatformAdminEvent) and item.action == "tenant_signup.updated"
+               for item in db.new):
+            raise SQLAlchemyError("private database detail")
+
+    event.listen(client_db, "before_flush", fail_audit)
+    try:
+        failure = signup_update(client, True)
+        assert failure.status_code == 503
+        assert "private database detail" not in failure.text
+    finally:
+        event.remove(client_db, "before_flush", fail_audit)
+
+    def revoked_before_commit(*_args, **_kwargs):
+        raise HTTPException(403)
+
+    monkeypatch.setattr(console, "revalidate_owner_before_commit", revoked_before_commit)
+    assert signup_update(client, True).status_code == 403
+    assert not client_db.get(PlatformTenantSignupSetting, 1).enabled
+    assert client_db.scalar(select(PlatformAdminEvent).where(
+        PlatformAdminEvent.action == "tenant_signup.updated",
+    )) is None

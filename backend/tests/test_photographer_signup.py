@@ -8,8 +8,9 @@ from datetime import timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
+import pyotp
 import pytest
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -28,6 +29,7 @@ from app.auth import (
     PhotographerCreditEntry,
     PhotographerSignup,
     PhotographerTermsVersion,
+    PlatformTenantSignupSetting,
     Role,
     Tenant,
     TenantAdmin,
@@ -44,6 +46,7 @@ from app.photographer_cpf import (
 )
 from app.system_monitor.models import MonitorGrant, PlatformOwner
 from app.worker import validate_email_origin
+from tests.test_photographer_credits import create_accounts
 from tests.test_tenant_client_isolation import client_db as _client_db
 
 client_db = _client_db
@@ -830,3 +833,227 @@ def test_signup_retention_can_run_only_when_explicitly_enabled_in_production(pro
 
     monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_RETENTION_ENABLED", "false")
     assert signup.process_signup_expiry(session_factory=never_connect) is False
+
+
+PRODUCTION_ORIGIN = "https://pickyourpic.com.br"
+OWNER_CONTROL = "/api/admin/platform/console/tenant-signup"
+OWNER_PASSWORD = "SyntheticSignupProduction!2026"
+OWNER_TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+@pytest.fixture
+def production_signup(proof, client_db, monkeypatch):
+    client, messages = proof
+    values = {
+        "APP_ENV": "production",
+        "ADMIN_TOTP_SECRET_ENV": "production",
+        "ADMIN_TOTP_ACTIVE_KEY_ID": "synthetic",
+        "ADMIN_TOTP_KEYS": json.dumps({"synthetic": base64.b64encode(b"s" * 32).decode()}),
+        "PUBLIC_APP_ORIGIN": "https://markina.pickyourpic.com.br",
+        "PUBLIC_APP_ORIGINS": PRODUCTION_ORIGIN,
+        "PHOTOGRAPHER_SIGNUP_PRODUCTION_ENABLED": "true",
+        "PHOTOGRAPHER_EMAIL_RECOVERY_PRODUCTION_ENABLED": "true",
+        "PHOTOGRAPHER_SIGNUP_TURNSTILE_ENABLED": "true",
+        "PHOTOGRAPHER_SIGNUP_TURNSTILE_SITE_KEY": "synthetic-site",
+        "PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY": "synthetic-secret",
+        "PHOTOGRAPHER_SIGNUP_TURNSTILE_HOSTNAME": "pickyourpic.com.br",
+        "PHOTOGRAPHER_SIGNUP_EMAIL_DELIVERY_ENABLED": "true",
+        "PHOTOGRAPHER_SIGNUP_RETENTION_ENABLED": "true",
+        "EMAIL_PROVIDER": "smtp",
+        "EMAIL_CREDENTIAL_ENV": "production",
+        "SMTP_HOST": "localhost",
+        "SMTP_USER": "synthetic",
+        "SMTP_PASSWORD": "synthetic-test-only",
+        "SMTP_FROM_ADDRESS": "test@pickyourpic.com.br",
+        "EMAIL_PAYLOAD_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"t" * 32).decode(),
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    owner_tenant, _, owner, _ = create_accounts(client_db)
+    owner_tenant.canonical_host = "markina.pickyourpic.com.br"
+    owner_tenant.canonical_host_status = "ready"
+    owner_id = owner.id
+    owner.password_hash = auth.password_hasher.hash(OWNER_PASSWORD)
+    owner.totp_secret = OWNER_TOTP
+    client_db.add(PlatformTenantSignupSetting(id=1))
+    client_db.commit()
+    admin_cookie = auth.create_session(client_db, Response(), Role.ADMIN, owner_id, platform_scope=True)
+    headers = {"Origin": PRODUCTION_ORIGIN}
+    with (
+        TestClient(client.app, base_url=PRODUCTION_ORIGIN, headers=headers) as visitor,
+        TestClient(client.app, base_url=PRODUCTION_ORIGIN, headers=headers,
+                   cookies={"markina_session": admin_cookie}) as operator,
+    ):
+        yield visitor, operator, messages
+
+
+def set_signup(operator, enabled, offset=0):
+    return operator.put(OWNER_CONTROL, json={
+        "enabled": enabled, "current_password": OWNER_PASSWORD,
+        "totp_code": pyotp.TOTP(OWNER_TOTP).at(now() + timedelta(seconds=30 * offset)),
+    })
+
+
+def test_production_signup_requires_explicit_readiness_and_canonical_ingress(
+    production_signup, client_db, monkeypatch,
+):
+    visitor, operator, messages = production_signup
+    assert visitor.get(ROOT + "/config").status_code == 404
+
+    for flag, blocker in [
+        ("PHOTOGRAPHER_SIGNUP_PRODUCTION_ENABLED", "release"),
+        ("PHOTOGRAPHER_SIGNUP_TURNSTILE_ENABLED", "turnstile"),
+        ("PHOTOGRAPHER_SIGNUP_EMAIL_DELIVERY_ENABLED", "email_delivery"),
+        ("PHOTOGRAPHER_SIGNUP_RETENTION_ENABLED", "retention"),
+        ("PHOTOGRAPHER_EMAIL_RECOVERY_PRODUCTION_ENABLED", "recovery"),
+    ]:
+        with monkeypatch.context() as environment:
+            environment.setenv(flag, "false")
+            assert operator.get(OWNER_CONTROL).json()["blocker"] == blocker
+            assert set_signup(operator, True).status_code == 409
+            assert visitor.get(ROOT + "/config").status_code == 404
+
+    with monkeypatch.context() as environment:
+        environment.setenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_HOSTNAME", "unlisted.pickyourpic.com.br")
+        assert operator.get(OWNER_CONTROL).json()["blocker"] == "canonical_host"
+        assert set_signup(operator, True).status_code == 409
+
+    owner_tenant = client_db.scalar(select(Tenant).where(Tenant.canonical_host == "markina.pickyourpic.com.br"))
+    owner_tenant.canonical_host_status = "reserved"
+    client_db.commit()
+    assert operator.get(OWNER_CONTROL).json()["blocker"] == "owner_hostname"
+    assert set_signup(operator, True).status_code == 409
+    owner_tenant.canonical_host_status = "ready"
+    client_db.commit()
+
+    assert set_signup(operator, True).status_code == 200
+    assert visitor.get(ROOT + "/config").json() == {
+        "turnstile_enabled": True, "turnstile_site_key": "synthetic-site",
+    }
+    assert visitor.get(ROOT + "/config", headers={"Host": "markina.pickyourpic.com.br"}).status_code == 404
+    assert visitor.post(ROOT, headers={"Origin": "https://markina.pickyourpic.com.br"}, json={
+        "photographer_name": "synthetic", "email": "origin@example.test",
+        "adult_attested": True, "anti_bot_proof": "synthetic-proof",
+    }).status_code == 403
+    assert messages == []
+    assert client_db.scalar(select(PhotographerSignup)) is None
+
+    owner_tenant.canonical_host_status = "reserved"
+    client_db.commit()
+    assert visitor.get(ROOT + "/config").status_code == 404
+    assert operator.get(OWNER_CONTROL).json()["accepting_signups"] is False
+
+    client_db.delete(client_db.get(PlatformTenantSignupSetting, 1))
+    client_db.commit()
+    assert visitor.get(ROOT + "/config").status_code == 404
+
+
+def test_closing_preserves_pending_expiry_accounts_and_independent_email_recovery(
+    production_signup, client_db, monkeypatch,
+):
+    visitor, operator, messages = production_signup
+    assert set_signup(operator, True, -1).status_code == 200
+    active_email = "active-tenant@example.test"
+    assert finish(visitor, verify(visitor, messages, start(visitor, email=active_email))).status_code == 200
+    assert visitor.get("/api/probe-admin").status_code == 200
+    pending_email = "pending-tenant@example.test"
+    verify(visitor, messages, start(visitor, email=pending_email))
+    pending = client_db.scalar(select(PhotographerSignup).where(PhotographerSignup.email == pending_email))
+    expiry = pending.setup_expires_at
+    assert set_signup(operator, False).status_code == 200
+    assert visitor.get(ROOT + "/setup").status_code == 404
+    assert finish(visitor, None).status_code == 404
+    assert visitor.get("/api/probe-admin").status_code == 200
+    client_db.refresh(pending)
+    assert pending.setup_expires_at == expiry
+    assert pending.state == "credentials_pending"
+    assert client_db.scalar(select(AdminUser).where(AdminUser.email == pending_email)) is None
+
+    with TestClient(visitor.app, base_url="https://markina.pickyourpic.com.br",
+                    headers={"Origin": "https://markina.pickyourpic.com.br"}) as recovery:
+        path = ROOT + "/recovery/email-link"
+        assert recovery.post(path, json={"email": active_email},
+                             headers={"Host": "unknown.pickyourpic.com.br"}).status_code == 404
+        known = recovery.post(path, json={"email": active_email})
+        unknown = recovery.post(path, json={"email": "unknown@example.test"})
+        assert known.status_code == unknown.status_code == 202
+        assert known.json() == unknown.json()
+        assert not recovery.cookies
+        delivery = client_db.scalar(select(EmailDelivery).where(EmailDelivery.kind == "password_recovery"))
+        assert delivery and active_email not in delivery.encrypted_payload
+
+    assert set_signup(operator, True, 1).status_code == 200
+    assert visitor.get(ROOT + "/setup").status_code == 200
+    client_db.refresh(pending)
+    assert pending.setup_expires_at == expiry
+    monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_PRODUCTION_ENABLED", "false")
+    assert visitor.get(ROOT + "/config").status_code == 404
+    assert visitor.post(ROOT + "/cancel").status_code == 200
+    client_db.refresh(pending)
+    assert pending.state == "cancelled"
+    assert pending.setup_digest is None
+
+
+@pytest.mark.parametrize("close_first", [True, False])
+def test_production_signup_lock_orders_closing_and_provisioning(
+    production_signup, client_db, monkeypatch, close_first,
+):
+    if client_db.bind.dialect.name != "postgresql":
+        pytest.skip("O ordenamento de locks exige PostgreSQL")
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    visitor, operator, messages = production_signup
+    assert set_signup(operator, True, -1).status_code == 200
+    verify(visitor, messages, start(visitor))
+
+    paused = Event()
+    resume = Event()
+    lock_requested = Event()
+    load_state = signup.load_signup_setting
+    create_session = signup.create_session
+
+    def load_in_signup(*args, lock=None):
+        if close_first and lock == "shared":
+            paused.set()
+            assert resume.wait(timeout=10)
+        return load_state(*args, lock=lock)
+
+    def create_in_signup(*args, **kwargs):
+        if not close_first:
+            paused.set()
+            assert resume.wait(timeout=10)
+        return create_session(*args, **kwargs)
+
+    def load_in_console(*args, lock=None):
+        if lock == "exclusive":
+            lock_requested.set()
+        return load_state(*args, lock=lock)
+
+    monkeypatch.setattr(signup, "load_signup_setting", load_in_signup)
+    monkeypatch.setattr(signup, "create_session", create_in_signup)
+    monkeypatch.setattr(platform_console, "load_signup_setting", load_in_console)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        activation = pool.submit(finish, visitor, None)
+        try:
+            assert paused.wait(timeout=10)
+            closing = pool.submit(set_signup, operator, False)
+            if close_first:
+                assert closing.result(timeout=10).status_code == 200
+            else:
+                assert lock_requested.wait(timeout=10)
+        finally:
+            resume.set()
+        assert closing.result(timeout=10).status_code == 200
+        outcome = activation.result(timeout=10)
+        assert outcome.status_code == (404 if close_first else 200)
+
+    client_db.expire_all()
+    application = client_db.scalar(select(PhotographerSignup))
+    assert application.state == ("credentials_pending" if close_first else "active")
+    assert visitor.get("/api/probe-admin").status_code == (403 if close_first else 200)
+    admin = client_db.get(AdminUser, application.reserved_admin_id)
+    assert (admin is None) == close_first
+    assert (application.activated_tenant_id is None) == close_first
+    assert visitor.get(ROOT + "/config").status_code == 404

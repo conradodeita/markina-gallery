@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -41,6 +41,7 @@ from app.system_monitor.access import is_owner
 from app.system_monitor.store import bounded
 from app.tenancy import TenantContextError, require_admin_tenant
 from app.tenant_hosts import CanonicalHostError, normalize_canonical_host
+from app.tenant_signup_control import load_signup_setting, signup_blocker
 from app.totp_crypto import TotpSecretError
 from app.totp_verification import matching_unused_totp_step
 
@@ -1057,6 +1058,73 @@ def request_global_postgresql_backup_operation(
         revalidate_owner_before_commit(db, request, session)
         db.commit()
         return {**operation_payload(operation), "replayed": False}
+
+
+class TenantSignupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+    current_password: SecretStr
+    totp_code: SecretStr
+
+
+def _tenant_signup_payload(setting, blocker):
+    return {"enabled": setting.enabled, "accepting_signups": setting.enabled and blocker is None,
+            "blocker": blocker}
+
+
+@router.get("/tenant-signup")
+def read_tenant_signup(request: Request, response: Response):
+    response.headers.update(HEADERS)
+    with authorized(request) as (db, _session):
+        setting = load_signup_setting(db)
+        if setting is None:
+            raise HTTPException(503, "Configuração de cadastro indisponível.", headers=HEADERS)
+        return _tenant_signup_payload(setting, signup_blocker(db))
+
+
+@router.put("/tenant-signup")
+def update_tenant_signup(payload: TenantSignupInput, request: Request, response: Response):
+    from app.main import require_same_origin
+
+    if not request.headers.get("origin"):
+        raise HTTPException(403, "Origem da operação não autorizada.", headers=HEADERS)
+    require_same_origin(request)
+
+    response.headers.update(HEADERS)
+    with authorized(request) as (db, session):
+        setting = load_signup_setting(db, lock="exclusive")
+        if setting is None:
+            raise HTTPException(503, "Configuração de cadastro indisponível.", headers=HEADERS)
+        blocker = signup_blocker(db)
+        if payload.enabled and blocker is not None:
+            raise HTTPException(409, "A preparação do cadastro público ainda está incompleta.", headers=HEADERS)
+
+        admin = db.scalar(select(AdminUser).where(AdminUser.id == session.subject_id).with_for_update())
+        if admin is None:
+            raise HTTPException(403, "Acesso não autorizado.", headers=HEADERS)
+        enforce_rate_limit(db, "platform_tenant_signup", str(session.subject_id),
+                           request.client.host if request.client else "unknown")
+        try:
+            step = reauthenticate_console_owner(admin, payload)
+        except AdminAccountError:
+            _status_event(db, session.subject_id, None, action="console.access_denied", result="denied")
+            db.commit()
+            raise HTTPException(403, "Não foi possível confirmar a operação.", headers=HEADERS) from None
+        except TotpSecretError:
+            db.rollback()
+            raise HTTPException(503, "Autenticador temporariamente indisponível.", headers=HEADERS) from None
+
+        if setting.enabled != payload.enabled:
+            _status_event(db, session.subject_id, None, action="tenant_signup.updated", result="success",
+                          previous_status="open" if setting.enabled else "closed",
+                          next_status="open" if payload.enabled else "closed")
+            setting.enabled = payload.enabled
+        admin.totp_last_used_step = step
+        result = _tenant_signup_payload(setting, blocker)
+        revalidate_owner_before_commit(db, request, session)
+        db.commit()
+        return result
 
 
 class StatusInput(BaseModel):
