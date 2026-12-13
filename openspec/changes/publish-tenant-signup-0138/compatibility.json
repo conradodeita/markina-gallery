@@ -1,0 +1,14 @@
+{
+  "product": "4bb78032e04232f29687b976841d4d5c2b8f3c67",
+  "manifest": "1d3c3447352879266528c290e94199786de660288cdca1669ee6c7e24517023e",
+  "architecture": "arm64",
+  "receipt": "cbf939639ff060e2cde3d5734492317a335a8a0ba5baf3dd6c73a6c2c74a7330",
+  "checks": {
+    "expand_closed": true,
+    "previous_api_reads_expanded": true,
+    "previous_workers_resume_expanded": true,
+    "candidate_api_then_web": true,
+    "recover_expanded": true,
+    "owner_binding_preserves_routes": true
+  }
+}

@@ -8,7 +8,7 @@
 
 ## 2. Preparação local
 
-- [ ] 2.1 Implementar o perfil de publicação usando as primitivas protegidas existentes e um escopo exato. Provar recusa com SHA, revisão, artefato, fingerprint ou autorização divergentes. Aprovar em banco isolado a sequência 0137 → 0138, cadastro fechado, saúde e recuperação para binários compatíveis. Perfil e provas locais implementados. A confirmação das imagens ARM64 exatas depende de inventário e preparo operacionais autorizados, conforme validation.md.
+- [x] 2.1 Implementar o perfil de publicação usando as primitivas protegidas existentes e um escopo exato. Provar recusa com SHA, revisão, artefato, fingerprint ou autorização divergentes. Aprovar em banco isolado a sequência 0137 → 0138, cadastro fechado, saúde e recuperação para binários compatíveis. Perfil e provas locais implementados. As nove imagens ARM64 exatas passaram no ensaio isolado descrito em validation.md. O contrato da prova foi registrado em compatibility.json.
 - [x] 2.2 Implementar o vínculo autorizado do hostname legado. Provar operação atômica, idempotência, recusa de endereço e tenant divergentes, ausência de efeitos parciais em falha de auditoria e preservação dos links com mais de um tenant.
 - [ ] 2.3 Registrar o inventário e plano de impacto estritamente limitados ao projeto após CI do SHA integrado. Documentar o campo de reversão, imagens anteriores e resultados dos ensaios que continuam válidos. Evitar reconstrução de ensaios históricos de crédito, biometria e backup. Há inventário preliminar read-only em validation.md. O fingerprint protegido exige SHA integrado e a execução própria do novo perfil.
 
