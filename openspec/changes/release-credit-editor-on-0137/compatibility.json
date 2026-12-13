@@ -1,0 +1,14 @@
+{
+  "architecture": "arm64",
+  "checks": {
+    "api_first_with_previous_web": true,
+    "owner_create_edit_and_authorization": true,
+    "recover_before_web_exposure": true,
+    "recover_web_with_new_icons": true,
+    "tenant_catalog_and_purchase_snapshot": true
+  },
+  "manifest": "2d00993841d253e0958d1aef7ffc31147c12cdacc09960b469bda0d4b1e49b41",
+  "product": "477e0c3b6acb444b2808e12d845fb95f1e777717",
+  "receipt_sha256": "a2b97257feddc0384568bfb7244df68a8b2bc36e316403ecd181f01f64f754b8",
+  "schema": "20261211_0137"
+}
