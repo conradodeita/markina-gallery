@@ -2,10 +2,12 @@
 
 import sys
 from pathlib import Path
+from shutil import copy2
 
 import pytest
 from sqlalchemy.exc import OperationalError
 
+from tests.migration_test_support import copy_migration_graph
 from tests.test_tenant_credit_purchase_postgres import postgres_schema as _postgres_schema
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +17,21 @@ if str(ROOT) not in sys.path:
 from scripts import credit_catalog_0137_migration as migration
 
 postgres_schema = _postgres_schema
+
+
+@pytest.fixture
+def config_0137(tmp_path):
+    """Use the pinned release graph without weakening the deployed runner's head check."""
+    source = ROOT / "backend"
+    destination = tmp_path / "backend"
+    copy_migration_graph(source / "migrations", destination / "migrations", migration.FINAL)
+    copy2(source / "alembic.ini", destination / "alembic.ini")
+    return migration.verified_config(destination)
+
+
+def test_0137_runner_refuses_the_newer_checkout():
+    with pytest.raises(migration.MigrationRefused, match="credit_catalog_0137_graph_changed"):
+        migration.verified_config(ROOT / "backend")
 
 
 @pytest.fixture
@@ -29,10 +46,9 @@ def catalog_0136(postgres_schema):
     return postgres_schema
 
 
-def test_legacy_catalog_queries_remain_compatible_after_expansion(catalog_0136):
-    config = migration.verified_config(ROOT / "backend")
+def test_legacy_catalog_queries_remain_compatible_after_expansion(catalog_0136, config_0137):
     with catalog_0136.begin() as connection:
-        migration.apply(config, connection)
+        migration.apply(config_0137, connection)
 
     with catalog_0136.begin() as connection:
         connection.exec_driver_sql(
@@ -48,15 +64,14 @@ def test_legacy_catalog_queries_remain_compatible_after_expansion(catalog_0136):
         assert rows == [(1, 3990, [{"label": "Galeria"}]), (2, 4900, None)]
 
     with pytest.raises(migration.MigrationRefused, match="initial_schema_invalid"), catalog_0136.begin() as connection:
-        migration.apply(config, connection)
+        migration.apply(config_0137, connection)
 
 
-def test_contention_preserves_catalog_and_revision(catalog_0136):
-    config = migration.verified_config(ROOT / "backend")
+def test_contention_preserves_catalog_and_revision(catalog_0136, config_0137):
     with catalog_0136.begin() as writer:
         writer.exec_driver_sql("UPDATE photographer_credit_package SET price_cents = 3990 WHERE id = 1")
         with pytest.raises(OperationalError) as refusal, catalog_0136.begin() as connection:
-            migration.apply(config, connection)
+            migration.apply(config_0137, connection)
         assert refusal.value.orig.sqlstate == "55P03"
         assert writer.exec_driver_sql("SELECT price_cents FROM photographer_credit_package").scalar_one() == 3990
 
@@ -65,9 +80,7 @@ def test_contention_preserves_catalog_and_revision(catalog_0136):
         assert migration.new_columns(connection) == {}
 
 
-def test_failure_after_first_column_rolls_back_expansion(catalog_0136, monkeypatch):
-    config = migration.verified_config(ROOT / "backend")
-
+def test_failure_after_first_column_rolls_back_expansion(catalog_0136, config_0137, monkeypatch):
     def fail_after_first_column(config, revision):
         assert revision == migration.FINAL
         connection = config.attributes["connection"]
@@ -78,9 +91,9 @@ def test_failure_after_first_column_rolls_back_expansion(catalog_0136, monkeypat
 
     monkeypatch.setattr(migration.command, "upgrade", fail_after_first_column)
     with pytest.raises(DataError), catalog_0136.begin() as connection:
-        migration.apply(config, connection)
+        migration.apply(config_0137, connection)
 
-    assert "connection" not in config.attributes
+    assert "connection" not in config_0137.attributes
     with catalog_0136.connect() as connection:
         assert migration.revision_at(connection) == (migration.START,)
         assert migration.new_columns(connection) == {}

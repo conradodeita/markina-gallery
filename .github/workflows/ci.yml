@@ -492,7 +492,8 @@ jobs:
 
           config = _config()
           scripts = ScriptDirectory.from_config(config)
-          assert scripts.get_heads() == ["20261211_0137"]
+          assert scripts.get_heads() == ["20261213_0138"]
+          assert scripts.get_revision("20261213_0138").down_revision == "20261211_0137"
           assert scripts.get_revision("20261211_0137").down_revision == "20261209_0136"
           assert scripts.get_revision("20261209_0136").down_revision == "20261207_0135"
           assert scripts.get_revision("20261207_0135").down_revision == "20261204_0134"
@@ -505,6 +506,12 @@ jobs:
           assert "ALTER TABLE photographer_credit_package ADD COLUMN benefits JSON;" in sql
           assert "ALTER TABLE photographer_credit_package ADD COLUMN badge_label VARCHAR(48);" in sql
           assert "ALTER TABLE photographer_credit_package ADD COLUMN purchase_button_label VARCHAR(40);" in sql
+          config.output_buffer = StringIO()
+          command.upgrade(config, "20261211_0137:20261213_0138", sql=True)
+          sql = config.output_buffer.getvalue()
+          assert "CREATE TABLE platform_tenant_signup_setting" in sql
+          assert "VALUES (1, false)" in sql
+          assert "tenant_signup.updated" in sql
           try:
               verified_config()
           except ReleaseMigrationError as error:

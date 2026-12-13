@@ -74,6 +74,7 @@ PRESERVED_TABLES = MONITOR_PRESERVED_TABLES | SAAS_RETAINED_HISTORY_TABLES | fro
     "admin_action_token", "admin_security_challenge", "admin_totp_recovery_code",
     "admin_totp_enrollment",
     "admin_user", "installation_operator", "platform_admin_event", "photographer_signup",
+    "platform_tenant_signup_setting",
     "google_drive_connection", "google_drive_oauth_attempt",
     "tenant_credit_wallet", "photographer_credit_package", "photographer_credit_entry",
     "photo_credit_operation", "photo_credit_operation_event", "photographer_credit_allocation_event",

@@ -1,4 +1,4 @@
-"""Cadastro automatizado; prova isolada local, publicação pública permanece fechada."""
+"""Cadastro e recuperação de fotógrafos, com habilitação produtiva explícita."""
 
 import hmac
 import os
@@ -50,6 +50,16 @@ from app.photographer_turnstile import (
     settings_from_environment as turnstile_settings_from_environment,
 )
 from app.system_monitor.store import bounded
+from app.tenant_hosts import CanonicalHostError, request_hostname
+from app.tenant_signup_control import (
+    load_signup_setting,
+    owner_hostname_ready,
+    recovery_hosts,
+    signup_blocker,
+    signup_hostname,
+    signup_otp_enabled,
+    signup_retention_enabled,
+)
 from app.totp_crypto import TotpSecretError
 
 HEADERS = {"Cache-Control": "private, no-store"}
@@ -113,7 +123,7 @@ def signup_services() -> SignupServices:
         raise HTTPException(503, "Cadastro temporariamente indisponível.", headers=HEADERS) from None
     if (
         settings is None
-        or os.getenv("PHOTOGRAPHER_SIGNUP_EMAIL_DELIVERY_ENABLED", "false").strip().lower() != "true"
+        or not signup_otp_enabled()
         or email_channel_payload()["status"] != "ready"
     ):
         raise HTTPException(503, "Cadastro temporariamente indisponível.", headers=HEADERS)
@@ -130,10 +140,81 @@ def database():
             raise HTTPException(503, "Cadastro temporariamente indisponível.", headers=HEADERS) from None
 
 
-router = APIRouter(prefix="/auth/photographer-signup", route_class=SensitiveRoute,
-                   dependencies=[Depends(local_proof_gate)])
+router = APIRouter(prefix="/auth/photographer-signup", route_class=SensitiveRoute)
 Database = Annotated[Session, Depends(database)]
 Services = Annotated[SignupServices, Depends(signup_services)]
+
+
+def _closed():
+    return HTTPException(404, "Recurso indisponível.", headers=HEADERS)
+
+
+def _production() -> bool:
+    return os.getenv("APP_ENV") == "production"
+
+
+def _local_origin(request: Request) -> None:
+    from app.main import require_same_origin
+
+    local_proof_gate()
+    if request.method == "POST":
+        require_same_origin(request)
+
+
+def _require_origin(request: Request, allowed_hosts: set[str]) -> None:
+    # O TLS termina no ingresso. O proxy preserva Host e pode repassar por HTTP interno.
+    try:
+        host = request_hostname(request.headers.get("host"))
+    except CanonicalHostError:
+        raise _closed() from None
+    if host not in allowed_hosts:
+        raise _closed()
+    if request.method == "POST" and request.headers.get("origin", "").lower() != f"https://{host}":
+        raise HTTPException(403, "Origem da operação não autorizada.", headers=HEADERS)
+
+
+def _canonical_signup_host() -> str:
+    host = signup_hostname()
+    if host is None:
+        raise _closed()
+    return host
+
+
+def signup_environment(request: Request) -> None:
+    if not _production():
+        _local_origin(request)
+        return
+    if signup_blocker() is not None:
+        raise _closed()
+    _require_origin(request, {_canonical_signup_host()})
+
+
+def recovery_environment(request: Request) -> None:
+    if not _production():
+        _local_origin(request)
+        return
+    _require_origin(request, recovery_hosts())
+
+
+def cancel_environment(request: Request) -> None:
+    if not _production():
+        _local_origin(request)
+        return
+    _require_origin(request, {_canonical_signup_host()})
+
+
+def _require_open_signup(db: Session, *, lock: bool) -> None:
+    if _production():
+        setting = load_signup_setting(db, lock="shared" if lock else None)
+        if setting is None or not setting.enabled or not owner_hostname_ready(db):
+            raise _closed()
+
+
+def open_signup(db: Database) -> None:
+    _require_open_signup(db, lock=False)
+
+
+SIGNUP_DEPENDENCIES = [Depends(signup_environment), Depends(open_signup)]
 
 
 class StartInput(BaseModel):
@@ -160,7 +241,7 @@ class RecoveryInput(BaseModel):
     email: str = Field(min_length=3, max_length=320)
 
 
-@router.get("/config")
+@router.get("/config", dependencies=SIGNUP_DEPENDENCIES)
 def signup_public_config(response: Response):
     response.headers.update(HEADERS)
     try:
@@ -169,7 +250,7 @@ def signup_public_config(response: Response):
         raise HTTPException(503, "Cadastro temporariamente indisponível.", headers=HEADERS) from None
     enabled = bool(
         settings
-        and os.getenv("PHOTOGRAPHER_SIGNUP_EMAIL_DELIVERY_ENABLED", "false").strip().lower() == "true"
+        and signup_otp_enabled()
         and email_channel_payload()["status"] == "ready"
     )
     return {
@@ -186,11 +267,6 @@ def _ip(request):
     return request.client.host if request.client else "unknown"
 
 
-def _origin(request):
-    from app.main import require_same_origin
-    require_same_origin(request)
-
-
 def _otp_digest(signup_id, code):
     return pii_fingerprint(f"photographer-signup:{signup_id}:{code}")
 
@@ -204,9 +280,8 @@ def _lock_signup_identities(db):
         db.execute(text("LOCK TABLE " + ", ".join(prefix + quote.quote(name) for name in ("admin_user", "photographer_signup")) + " IN SHARE ROW EXCLUSIVE MODE"))
 
 
-@router.post("/recovery/email-link", status_code=202)
+@router.post("/recovery/email-link", status_code=202, dependencies=[Depends(recovery_environment)])
 def request_email_recovery(payload: RecoveryInput, request: Request, db: Database):
-    _origin(request)
     try:
         email = normalize_admin_email(payload.email)
     except AdminAccountError:
@@ -230,9 +305,8 @@ def request_email_recovery(payload: RecoveryInput, request: Request, db: Databas
     return {"message": "Se a conta estiver apta, enviaremos um link de uso único ao e-mail informado."}
 
 
-@router.post("", status_code=202)
+@router.post("", status_code=202, dependencies=SIGNUP_DEPENDENCIES)
 def start(payload: StartInput, request: Request, response: Response, db: Database, services: Services):
-    _origin(request)
     response.headers.update(HEADERS)
     if not payload.adult_attested:
         raise _error()
@@ -249,6 +323,7 @@ def start(payload: StartInput, request: Request, response: Response, db: Databas
         raise HTTPException(503, "Cadastro temporariamente indisponível.", headers=HEADERS) from None
     if not verified_bot:
         raise _error()
+    _require_open_signup(db, lock=True)
     enforce_rate_limit(db, "signup_start", "public", _ip(request))
     enforce_rate_limit(db, "signup_email", pii_fingerprint(email), _ip(request))
     # Locks de tabela evitam corrida entre criação pública e provisionamento CLI.
@@ -279,10 +354,10 @@ def start(payload: StartInput, request: Request, response: Response, db: Databas
     return {"request_id": str(identity), "message": "Se o cadastro puder prosseguir, enviaremos um código ao e-mail informado."}
 
 
-@router.post("/verify-email")
+@router.post("/verify-email", dependencies=SIGNUP_DEPENDENCIES)
 def verify_email(payload: EmailInput, request: Request, response: Response, db: Database):
-    _origin(request)
     response.headers.update(HEADERS)
+    _require_open_signup(db, lock=True)
     enforce_rate_limit(db, "signup_verify", "public", _ip(request))
     row = db.scalar(select(PhotographerSignup).where(PhotographerSignup.public_request_id == payload.request_id).with_for_update())
     code = payload.code.get_secret_value()
@@ -301,7 +376,7 @@ def verify_email(payload: EmailInput, request: Request, response: Response, db: 
     row.totp_envelope = None
     audit(db, "photographer_signup.email_verified", str(row.id))
     db.commit()
-    response.set_cookie(SETUP_COOKIE, token, httponly=True, secure=request.url.scheme == "https",
+    response.set_cookie(SETUP_COOKIE, token, httponly=True, secure=_production() or request.url.scheme == "https",
                         samesite="strict", max_age=900, path="/api/auth/photographer-signup")
     return {"state": "credentials_pending"}
 
@@ -320,17 +395,18 @@ def _setup(db, request):
     return row
 
 
-@router.get("/setup")
+@router.get("/setup", dependencies=SIGNUP_DEPENDENCIES)
 def setup(request: Request, response: Response, db: Database):
     response.headers.update(HEADERS)
+    _require_open_signup(db, lock=True)
     row = _setup(db, request)
     return {"photographer_name": row.photographer_name, "email": row.email}
 
 
-@router.post("/complete")
+@router.post("/complete", dependencies=SIGNUP_DEPENDENCIES)
 def complete(payload: CompleteInput, request: Request, response: Response, db: Database):
-    _origin(request)
     response.headers.update(HEADERS)
+    _require_open_signup(db, lock=True)
     enforce_rate_limit(db, "signup_complete", "public", _ip(request))
     _lock_signup_identities(db)
     row = _setup(db, request)
@@ -354,9 +430,9 @@ def complete(payload: CompleteInput, request: Request, response: Response, db: D
         db.flush()
         row.state, row.activated_at, row.activated_tenant_id = "active", now(), tenant.id
         row.totp_envelope, row.setup_digest = None, None
-        create_session(db, response, Role.ADMIN, admin.id, tenant_id=tenant.id)
         audit(db, "photographer_signup.activated", str(row.id), tenant_id=tenant.id)
-        db.commit()
+        # create_session confirma também o provisionamento e a auditoria na mesma transação.
+        create_session(db, response, Role.ADMIN, admin.id, tenant_id=tenant.id)
     except IntegrityError:
         db.rollback()
         raise _error() from None
@@ -364,9 +440,8 @@ def complete(payload: CompleteInput, request: Request, response: Response, db: D
     return {"state": "active", "redirect_to": "/admin"}
 
 
-@router.post("/cancel")
+@router.post("/cancel", dependencies=[Depends(cancel_environment)])
 def cancel(request: Request, response: Response, db: Database):
-    _origin(request)
     row = _setup(db, request)
     row.state, row.totp_envelope, row.setup_digest, row.otp_digest = "cancelled", None, None, None
     audit(db, "photographer_signup.cancelled", str(row.id))
@@ -419,8 +494,7 @@ def expire_signup_material(db: Session) -> bool:
 def process_signup_expiry(*, session_factory=None) -> bool:
     local_proof = (os.getenv("APP_ENV", "development") in {"development", "test"}
                    and os.getenv("PHOTOGRAPHER_SIGNUP_LOCAL_PROOF_ENABLED") == "true")
-    retention_enabled = os.getenv("PHOTOGRAPHER_SIGNUP_RETENTION_ENABLED", "false").strip().lower() == "true"
-    if not local_proof and not retention_enabled:
+    if not local_proof and not signup_retention_enabled():
         return False
     with (session_factory or SessionLocal)() as db:
         bounded(db)

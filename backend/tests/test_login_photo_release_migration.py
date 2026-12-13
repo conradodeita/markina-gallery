@@ -1,7 +1,6 @@
 """Exercise the approved expansion against an isolated PostgreSQL schema."""
 
 import os
-import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,6 +10,7 @@ from sqlalchemy.engine import make_url
 
 from app import login_photo_release_migration as release
 from app.global_postgresql_backup_release_migration import ReleaseMigrationError
+from tests.migration_test_support import copy_migration_graph
 
 
 @pytest.fixture
@@ -20,10 +20,7 @@ def historical_graph(tmp_path, monkeypatch):
     config = release._config()
     source = Path(config.get_main_option("script_location"))
     target = tmp_path / "historical-migrations"
-    shutil.copytree(
-        source, target,
-        ignore=shutil.ignore_patterns("20261209_0136_*", "20261211_0137_*", "__pycache__"),
-    )
+    copy_migration_graph(source, target, release.FINAL)
     config.set_main_option("script_location", str(target))
     monkeypatch.setattr(release, "_config", lambda: config)
 

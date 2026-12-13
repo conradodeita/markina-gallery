@@ -1,16 +1,17 @@
 """Real PostgreSQL locks/atomicity; legacy SQL and current ORM contracts."""
 
 import os
-import shutil
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from shutil import copy2
 from uuid import uuid4
 
 import sqlalchemy as sa
 
+from backend.tests.migration_test_support import copy_migration_graph
 from scripts import tenant_facial_photo_0136_migration as migration
 from scripts.tenant_facial_photo_0136_contract import FINAL, LOCK_MS, START, Refusal
 
@@ -19,11 +20,8 @@ BACKEND = Path(__file__).resolve().parents[1] / "backend"
 
 
 def historical_0136_backend(destination):
-    shutil.copytree(
-        BACKEND / "migrations", destination / "migrations",
-        ignore=shutil.ignore_patterns("20261211_0137_*", "__pycache__"),
-    )
-    shutil.copy2(BACKEND / "alembic.ini", destination / "alembic.ini")
+    copy_migration_graph(BACKEND / "migrations", destination / "migrations", FINAL)
+    copy2(BACKEND / "alembic.ini", destination / "alembic.ini")
     return destination
 
 

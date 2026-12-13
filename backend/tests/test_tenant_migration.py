@@ -179,6 +179,7 @@ def test_limpeza_preserva_admin_conta_sessao_e_canal(migration_database, monkeyp
             singleton=1, enabled=True, enabled_since=auth.now(),
             updated_by_admin_id=admin.id,
         )
+        db.get(auth.PlatformTenantSignupSetting, 1).enabled = True
         db.add_all([session, channel, parent, experiment])
         db.commit()
         expected_activation = experiment.enabled_since
@@ -196,4 +197,5 @@ def test_limpeza_preserva_admin_conta_sessao_e_canal(migration_database, monkeyp
         assert preserved_experiment.enabled is True
         assert preserved_experiment.enabled_since == expected_activation
         assert preserved_experiment.updated_by_admin_id == admin.id
+        assert db.get(auth.PlatformTenantSignupSetting, 1).enabled is True
     engine.dispose()

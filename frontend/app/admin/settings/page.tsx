@@ -12,6 +12,7 @@ import PaymentProvidersPanel from "./payment-providers-panel";
 import WhatsAppPanel from "./whatsapp-panel";
 import SecurityPanel from "./security-panel";
 import { FeaturesPanel } from "./features-panel";
+import { TenantSignupControl } from "./tenant-signup-control";
 import { OnboardingPanel } from "./onboarding-panel";
 import { TenantAddressPanel } from "./tenant-address-panel";
 import { PhotographerClosurePanel } from "./tenant-closure-panel";
@@ -452,6 +453,7 @@ export default function AdminSettingsPage() {
 
       <SettingsGroup id="settings-features" icon="settings" title="Funcionalidades" description="Defina as opções disponíveis para os clientes nas suas galerias.">
         <FeaturesPanel />
+        <TenantSignupControl />
       </SettingsGroup>
 
       <SettingsGroup id="settings-closure" icon="folder_open" title="Encerramento da conta" description="Consulte prazos, pendências e consequências antes de solicitar o encerramento.">

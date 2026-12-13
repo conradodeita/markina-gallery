@@ -38,6 +38,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    false,
     func,
     select,
     text,
@@ -4529,13 +4530,23 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class PlatformTenantSignupSetting(Base):
+    """Controle único da plataforma, inicializado pela migration como fechado."""
+
+    __tablename__ = "platform_tenant_signup_setting"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_platform_tenant_signup_singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false())
+
+
 class PlatformAdminEvent(Base):
     """Auditoria global sanitizada, sem payload livre nem retenção automática."""
     __tablename__ = "platform_admin_event"
     __table_args__ = (
         CheckConstraint("result IN ('success','denied')", name="ck_platform_admin_result"),
         CheckConstraint("origin = 'web_console'", name="ck_platform_admin_origin"),
-        CheckConstraint("action IN ('tenant.activate','tenant.suspend','console.access_denied','tenant.status_denied','photographer.totp_revoked','photographer.totp_revoke_denied','tenant.host_ready','tenant.host_activation_denied','media_archive.recovery_pricing_updated','tenant.reopened','tenant.media_deletion_requested','tenant.media_deletion_retry','tenant.profile_reduced','credit.granted','credit.revoked','credit.package_created','credit.package_updated','credit.purchase_reviewed','global_backup.operation_requested')", name="ck_platform_admin_action"),
+        CheckConstraint("action IN ('tenant.activate','tenant.suspend','console.access_denied','tenant.status_denied','photographer.totp_revoked','photographer.totp_revoke_denied','tenant.host_ready','tenant.host_activation_denied','media_archive.recovery_pricing_updated','tenant.reopened','tenant.media_deletion_requested','tenant.media_deletion_retry','tenant.profile_reduced','credit.granted','credit.revoked','credit.package_created','credit.package_updated','credit.purchase_reviewed','global_backup.operation_requested','tenant_signup.updated')", name="ck_platform_admin_action"),
         CheckConstraint(
             "action != 'tenant.profile_reduced' OR (result = 'success' AND tenant_id IS NOT NULL "
             "AND object_id IS NOT NULL AND previous_status IS NOT NULL AND next_status IS NOT NULL "
@@ -4554,6 +4565,14 @@ class PlatformAdminEvent(Base):
         CheckConstraint("reason_code IS NULL OR reason_code IN ('lost_device','authenticator_unavailable','assisted_recovery')", name="ck_platform_admin_reason"),
         CheckConstraint("target_version IS NULL OR length(target_version) = 64", name="ck_platform_admin_support_version"),
         CheckConstraint("action NOT IN ('photographer.totp_revoked','photographer.totp_revoke_denied') OR (reason_code IS NOT NULL AND target_version IS NOT NULL AND object_id IS NOT NULL AND (action != 'photographer.totp_revoked' OR tenant_id IS NOT NULL))", name="ck_platform_admin_support_context"),
+        CheckConstraint(
+            "action != 'tenant_signup.updated' OR "
+            "(result = 'success' AND tenant_id IS NULL AND object_id IS NULL "
+            "AND previous_status IS NOT NULL AND next_status IS NOT NULL "
+            "AND previous_status IN ('open','closed') AND next_status IN ('open','closed') "
+            "AND previous_status <> next_status)",
+            name="ck_platform_admin_tenant_signup_context",
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     request_id: Mapped[UUID | None] = mapped_column(unique=True, nullable=True)

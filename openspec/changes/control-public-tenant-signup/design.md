@@ -1,0 +1,42 @@
+# Design
+
+## Context
+
+`backend/app/photographer_signup.py` aplica `local_proof_gate` no roteador inteiro, inclusive à solicitação de link de recuperação. O fluxo de ingresso já verifica e-mail, define senha e provisiona tenant, administrador, vínculo próprio, carteira finita sem saldo, sessão e auditoria em uma transação. O card **Funcionalidades** usa `FeaturesPanel` e a API `/api/admin/settings/facial-photo-options` para preferências de cada tenant. O console global já tem autorização de proprietário, reautenticação com senha/TOTP, revalidação antes do commit e auditoria.
+
+## Goals / Non-Goals
+
+- Entregar ao proprietário um controle de escopo plataforma, com estado persistido e fechamento efetivo no backend.
+- Manter os contratos existentes de ingresso, login, recuperação, permissões, carteira e configuração de galerias. Usar os mesmos fluxos para comprovar a operação de um novo tenant.
+- Reaproveitar as evidências ainda válidas do piloto e dos ensaios de recuperação e release. Manter os pré-requisitos operacionais das changes aprovadas.
+
+## Decisions
+
+### Configuração global e interface
+
+- Adicionar um panel no card **Funcionalidades** com formulário próprio e acesso derivado de `useConsoleAccess`. Usar `GET` e `PUT` em `/api/admin/platform/console/tenant-signup`, protegidos por `platform_console.authorized`, sessões de escopo plataforma e `Cache-Control: private, no-store`. Permissões de operador de instalação e de administrador de tenant seguem seus contratos atuais. A API aplica a autorização independentemente do que a interface exibe.
+- Persistir um registro de escopo plataforma com chave fixa e controle de unicidade por constraint. A migration inicializa o valor fechado. A leitura trata ausência da linha, schema incompatível ou erro de acesso como portal fechado. Uma ausência inesperada na API administrativa gera erro sanitizado e impede alteração até a infraestrutura ser corrigida.
+- Classificar o controle como configuração global preservada nas rotinas de limpeza e reset de homologação. O inventário de recuperação seletiva reconhece essa relação como global e não a inclui em operações de um tenant.
+- Mostrar a seleção salva, a disponibilidade efetiva e o motivo categorizado de impedimento ao proprietário. O formulário usa o padrão existente de confirmação de senha/TOTP, descarte dos fatores após submissão e feedback acessível sobre gravação. A abertura depende de prontidão. Quando o portal está indisponível por configuração de provedor, o proprietário ainda pode salvar o fechamento.
+- No `PUT`, reaproveitar validação de origem, limites de reautenticação, `reauthenticate_console_owner`, `revalidate_owner_before_commit` e o modelo `PlatformAdminEvent`. A gravação serializa alterações globais e registra uma única mudança efetiva por transação. Consultas e respostas da API retornam o valor gravado e motivos operacionais sanitizados.
+
+### Entrada pública, recuperação e concorrência
+
+- O gate de provas continua exclusivo de `development` e `test`. O caminho produtivo usa uma autorização explícita de implantação, `PHOTOGRAPHER_SIGNUP_PRODUCTION_ENABLED`, desligada por padrão, e restringe o cadastro ao ingresso HTTPS canônico aprovado. Exigir que o hostname exato do Turnstile esteja entre as origens HTTPS aprovadas pelo runtime. O host do cadastro pode ser uma origem adicional explícita, preservando a origem principal do proprietário. O TLS é comprovado na borda antes de habilitar o ingresso. Preservar validação de origem nas operações públicas de escrita e os cookies host-only existentes.
+- Centralizar a prontidão da solicitação pública usando as verificações configuracionais existentes de Turnstile e envio OTP/SMTP, além de retenção ativa e prontidão da recuperação de e-mail. A configuração produz estado efetivo para o portal e para o proprietário. A verificação externa do desafio continua no início do cadastro. A recuperação e a entrega SMTP real são confirmadas no ensaio operacional, sem chamadas externas de diagnóstico a cada consulta do checkbox.
+- Exigir endereço canônico explícito e ativo para o tenant do proprietário. A leitura de produção confirmou resolução pelo fallback de conta única, que cessa com um segundo tenant ativo. O ingresso fica fechado até preservar as rotas públicas do proprietário com o vínculo canônico.
+- Proteger `GET /config`, início, confirmação de e-mail, `GET /setup` e conclusão. Nas escritas do ingresso, reler a linha de controle com lock compartilhado PostgreSQL na mesma transação da alteração. Manter ordem consistente com a linha de controle antes dos locks de identidade/candidatura. O `PUT` usa lock exclusivo nessa linha. A validação externa de Turnstile fica antes da aquisição do lock. Quem confirmar primeiro define a ordem observável. Uma conclusão que perde a corrida para o fechamento reverte qualquer alteração e fica sem tenant ou sessão.
+- O fechamento preserva os prazos originais de código e setup e a retenção. O cancelamento canônico usa o mesmo cookie restrito e a mesma validação de origem para limpar material temporário. A reabertura só admite credenciais de setup ou códigos ainda válidos pelo comportamento existente. Um envio já enfileirado antes do fechamento segue o contrato atual de expiração da outbox.
+- Usar `PHOTOGRAPHER_EMAIL_RECOVERY_PRODUCTION_ENABLED`, desligada por padrão, para liberar de forma independente o `POST /recovery/email-link` já aprovado em `add-photographer-signup-portal`. Reutilizar as origens canônicas aprovadas para os acessos públicos de recuperação, a verificação de canal de e-mail pronto em produção, os limites e a resposta neutra. Preservar elegibilidade, token opaco de uso único, condição de TOTP ou código de recuperação, ausência de sessão após redefinição e revogação de sessões conforme o contrato já implementado. A decisão do checkbox afeta somente o ingresso.
+
+### Evidência e publicação
+
+- Reutilizar `add-small-multi-photographer-pilot/tasks.md` 7.2 e 8.2c para regressões de multitenancy, carteira, isolamento e upload. Usar `add-photographer-signup-portal/validation.md` para aproveitar a prova local de OTP, Turnstile, expiração, retenção e recuperação, registrando os casos pulados. Reaproveitar evidências de ensaios de release que cubram o contrato, a revisão e as condições aplicáveis.
+- Reconciliar a evidência de pré-tenants R14 em `add-small-multi-photographer-pilot/tasks.md` 8.3 e a prontidão em `add-photographer-signup-portal/tasks.md` 5.1–5.3. Verificar recibos por ambiente, alvo, contrato, SHA/schema e prova executada. Para ingresso e DNS/TLS, conferir a rota canônica do portal e as evidências de `enable-tenant-subdomain-ingress`. Para recuperação externa, conferir Workspace, backup/cópia, readback/restauração e arquivo frio de mídia sintética do proprietário, além da restauração seletiva do tenant no gate comercial aplicável. Marcar somente o que a evidência cobre.
+- Usar a CI obrigatória do SHA integrado e, quando autorizada, uma janela protegida para as provas operacionais faltantes. Publicar com o checkbox fechado. Após comprovar prontidão e obter aprovação de abertura, usar conta sintética para validar OTP real, criação e login no tenant, acesso às Configurações, recuperação e fechamento. Conferir saúde das rotas existentes. Registrar resultado, riscos observados e elegibilidade para a abertura de uso geral.
+
+## Risks / Trade-offs
+
+- Falhas de leitura, divergência de host e preparação incompleta mantêm a API fechada. A interface distingue o valor desejado do estado efetivo para o proprietário.
+- O encerramento pode aguardar a transação local de um cadastro já em andamento. A transação de cadastro mantém a confirmação e os efeitos juntos. O timeout usa o padrão limitado do serviço e a interface só confirma o fechamento após o commit.
+- A migration aditiva deve manter a imagem anterior compatível. Em caso de regressão, o procedimento protegido fecha o ingresso e restaura o serviço com o plano de rollback aprovado, preservando o estado e as contas já criadas.
