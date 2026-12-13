@@ -7,8 +7,8 @@
 
 ## 2. Prova integrada
 
-- [ ] 2.1 Provar em ambiente ARM64 isolado sobre PostgreSQL 0137 sintético o cadastro e a edição do proprietário, recusa a outras contas, catálogo do tenant, preparação da compra e preservação do snapshot. Usar os binários vinculados ao manifesto e simular pagamentos externos.
-- [ ] 2.2 Ensaiar recuperação antes e depois de gravar os novos ícones, verificar leitura e edição após recuperação compatível e revisar diff, escopo, testes e CI.
+- [x] 2.1 Provar em ambiente ARM64 isolado sobre PostgreSQL 0137 sintético o cadastro e a edição do proprietário, recusa a outras contas, catálogo do tenant, preparação da compra e preservação do snapshot. Usar os binários vinculados ao manifesto e simular pagamentos externos.
+- [x] 2.2 Ensaiar recuperação antes e depois de gravar os novos ícones, verificar leitura e edição após recuperação compatível e revisar diff, escopo, testes e CI.
 
 ## 3. Publicação protegida
 
