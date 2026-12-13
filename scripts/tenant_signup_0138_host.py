@@ -19,6 +19,7 @@ from scripts.owner_wallet_release_stage import image
 from scripts.tenant_signup_0138_artifacts import build_native
 from scripts.tenant_signup_0138_contract import (
     FINAL,
+    PREPARED_SUPPORT,
     PRODUCT,
     Refusal,
     digest,
@@ -92,11 +93,18 @@ def _binding(request, runtime):
 def dispatch(request, runtime):
     op = request["operation"]
     runtime.manifest = _read_manifest(runtime)
+    if op == "resume-inventory":
+        require(runtime.manifest is not None, "manifest_missing")
+        runtime.require_exact_image_evidence(runtime.manifest)
+        plan, _, activity = runtime.collect_resume(runtime.manifest, request["release"])
+        return {"status": "resume_inventory_verified", "inventory": plan, "activity": activity,
+                "fingerprint": digest(plan)}
     if op == "inventory":
         plan, _, activity = runtime.collect(runtime.manifest)
         return {"status": "inventory_verified", "inventory": plan, "activity": activity,
                 "fingerprint": digest(plan)}
     if op == "prepare":
+        require(runtime.support == PREPARED_SUPPORT, "prepare_revision_retired")
         require(runtime.manifest is None, "manifest_already_prepared")
         runtime.assert_no_pending_journal()
         plan, _, activity = runtime.collect()
@@ -111,6 +119,11 @@ def dispatch(request, runtime):
     require(runtime.manifest is not None, "manifest_missing")
     if op in {"binding-inventory", "bind-owner-host"}:
         return _binding(request, runtime)
+    if op == "resume":
+        journal = ReleaseJournal(STATE, request["approval"])
+        require(not journal.path.exists(), "previous_attempt_requires_reconciliation")
+        return publish(runtime, runtime.manifest, request["approval"], journal,
+                       previous_release=request["release"])
     journal = ReleaseJournal(STATE, request["release"])
     if op == "publish":
         require(not journal.path.exists(), "previous_attempt_requires_reconciliation")

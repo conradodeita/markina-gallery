@@ -4,6 +4,8 @@ from scripts.credit_catalog_0137_contract import HEX, IMAGE, ROLES, SHA, digest,
 
 BASE = "477e0c3b6acb444b2808e12d845fb95f1e777717"
 PRODUCT = "4bb78032e04232f29687b976841d4d5c2b8f3c67"
+PREPARED_SUPPORT = "b13a0af8570e6011768693ccc41aa33fe26e02c1"
+PREPARED_MANIFEST = "1d3c3447352879266528c290e94199786de660288cdca1669ee6c7e24517023e"
 START = "20261211_0137"
 FINAL = "20261213_0138"
 HOST = "markina.pickyourpic.com.br"
@@ -25,8 +27,8 @@ WEB_FILES = frozenset({
     "frontend/app/admin/settings/tenant-signup-control.test.tsx",
 })
 
-READ_ONLY = frozenset({"inventory", "recovery-inventory", "binding-inventory"})
-OPERATIONS = READ_ONLY | {"prepare", "publish", "recover", "bind-owner-host"}
+READ_ONLY = frozenset({"inventory", "recovery-inventory", "binding-inventory", "resume-inventory"})
+OPERATIONS = READ_ONLY | {"prepare", "publish", "recover", "bind-owner-host", "resume"}
 
 
 class Refusal(RuntimeError):
@@ -62,9 +64,9 @@ def validate_request(request, support):
             and isinstance(release, str) and isinstance(approval, str), "request_invalid")
     if operation in {"inventory", "binding-inventory"}:
         require(release == approval == "none", "operation_approval_invalid")
-    elif operation == "recovery-inventory":
+    elif operation in {"recovery-inventory", "resume-inventory"}:
         require(HEX.fullmatch(release) and approval == "none", "operation_approval_invalid")
-    elif operation == "recover":
+    elif operation in {"recover", "resume"}:
         require(HEX.fullmatch(release) and HEX.fullmatch(approval) and release != approval,
                 "operation_approval_invalid")
     else:
@@ -93,9 +95,9 @@ def validate_manifest(value, builder):
     return value
 
 
-def validate_release_inventory(plan, manifest, approval):
+def validate_release_inventory(plan, manifest, approval, *, expected_schema=START):
     require(plan["product"] == PRODUCT
-            and plan["schema"] == START and plan["manifest"] == digest(manifest)
+            and plan["schema"] == expected_schema and plan["manifest"] == digest(manifest)
             and digest(plan) == approval, "release_inventory_changed")
     require({role: item["image"] for role, item in plan["roles"].items()} == BASE_IMAGES,
             "baseline_image_changed")

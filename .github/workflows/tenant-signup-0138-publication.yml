@@ -7,17 +7,17 @@ on:
       operation:
         type: choice
         required: true
-        options: [prepare, inventory, publish, recovery-inventory, recover, binding-inventory, bind-owner-host]
+        options: [prepare, inventory, publish, resume-inventory, resume, recovery-inventory, recover, binding-inventory, bind-owner-host]
       release:
         type: string
         required: true
         default: none
-        description: Fingerprint do inventário de publicação ou none
+        description: Fingerprint da publicação ou da execução recuperada, conforme a operação
       approval:
         type: string
         required: true
         default: none
-        description: Mesmo fingerprint em prepare, publish e bind-owner-host; próprio em recover; none nos inventários
+        description: Mesmo fingerprint em prepare, publish e bind-owner-host; próprio em recover e resume; none nos inventários
 
 permissions: {}
 concurrency:

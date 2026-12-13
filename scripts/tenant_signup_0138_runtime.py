@@ -4,7 +4,7 @@ import json
 import shutil
 import time
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from scripts.credit_catalog_0137_execute import valid_backup
@@ -19,7 +19,7 @@ from scripts.credit_catalog_0137_inventory import (
     sql,
 )
 from scripts.credit_catalog_0137_runtime import Runtime as CatalogRuntime
-from scripts.credit_catalog_0137_runtime import networks
+from scripts.credit_catalog_0137_runtime import name, networks
 from scripts.facial_concurrency_0135_runtime import state_fingerprint
 from scripts.login_photo_release_oneoff import (
     backup_source,
@@ -28,11 +28,14 @@ from scripts.login_photo_release_oneoff import (
     owned,
 )
 from scripts.owner_wallet_release_docker import reload_existing_proxy
+from scripts.owner_wallet_release_journal import ReleaseJournal
 from scripts.tenant_signup_0138_contract import (
     BASE_IMAGES,
     FINAL,
     HEX,
     HOST,
+    PREPARED_MANIFEST,
+    PREPARED_SUPPORT,
     PRODUCT,
     ROLES,
     START,
@@ -104,6 +107,31 @@ def _oneoff_body(kind, image_id, plan, fingerprint):
     return body
 
 
+def verify_http(url, expected, deadline, label, *, exact=False):
+    while True:
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "probe_timeout_" + label)
+        try:
+            with urlopen(url, timeout=min(5, remaining)) as response:
+                require(response.status == expected and not exact
+                        and response.geturl() == url, "probe_unexpected_" + label)
+                return
+        except HTTPError as error:
+            try:
+                if error.code == expected and error.geturl() == url:
+                    return
+                require(error.code in {502, 503, 504} and error.geturl() == url,
+                        "probe_unexpected_" + label)
+            finally:
+                error.close()
+        except URLError as error:
+            require(isinstance(error.reason, (TimeoutError, ConnectionError)),
+                    "probe_transport_" + label)
+        except (TimeoutError, ConnectionError):
+            pass
+        time.sleep(min(1, max(0, deadline - time.monotonic())))
+
+
 class Runtime(CatalogRuntime):
     product = PRODUCT
 
@@ -111,16 +139,21 @@ class Runtime(CatalogRuntime):
         super().__init__(approval, support, directory=STATE)
 
     def validate_manifest(self, manifest):
-        return validate_manifest(manifest, builder_binding(self.support))
+        require(digest(manifest) == PREPARED_MANIFEST, "prepared_manifest_changed")
+        git("merge-base", "--is-ancestor", PREPARED_SUPPORT, self.support)
+        return validate_manifest(manifest, builder_binding(PREPARED_SUPPORT))
 
-    def collect(self, manifest=None, exclude=()):
+    def collect(self, manifest=None, exclude=(), *, resume=None):
         if manifest is not None:
             self.validate_manifest(manifest)
         http_health()
         items = self.items()
         selected = selected_runtime(items)
         self.database = selected["db"]
-        require(self.schema() == START, "initial_schema_invalid")
+        expected_schema = FINAL if resume is not None else START
+        require(self.schema() == expected_schema, "initial_schema_invalid")
+        if resume is not None:
+            self.assert_signup_closed()
         _flags_closed(selected["api"])
         require({role: selected[role]["Image"] for role in ROLES} == BASE_IMAGES, "baseline_image_changed")
         require(selected["nginx"]["HostConfig"].get("PortBindings") == {
@@ -133,11 +166,50 @@ class Runtime(CatalogRuntime):
         workers = {role: binding(selected[role]) for role in WORKERS}
         omitted = {selected[role]["Id"] for role in (*ROLES, *WORKERS)} | set(exclude)
         return ({
-            "support": self.support, "product": PRODUCT, "schema": START, "manifest": digest(manifest),
+            "support": self.support, "product": PRODUCT, "schema": expected_schema, "manifest": digest(manifest),
+            **({"resume": resume} if resume is not None else {}),
             "roles": roles, "workers": workers, "database": self.database["Id"], "proxy": selected["nginx"]["Id"],
             "networks": {role: networks(selected[role]) for role in ROLES},
             "peers": peers_digest(items, omitted), "backup": backup_source(items),
         }, selected, {"disk_free_bytes": shutil.disk_usage(self.directory.parent).free})
+
+    def verified_expansion(self, release):
+        journal = ReleaseJournal(self.directory, release)
+        require(journal.path.exists(), "previous_release_missing")
+        rows = journal.read()
+        previous = rows[0]["detail"]
+        require(digest(previous) == release and previous["product"] == PRODUCT
+                and previous["schema"] == START and previous["manifest"] == digest(self.manifest)
+                and rows[-1]["event"] == "recovered_verified"
+                and rows[-1]["detail"] == {"status": "recovered_verified", "product": PRODUCT, "schema": FINAL}
+                and any(row["event"] == "migration_verified" and row["detail"] == {"schema": FINAL}
+                        for row in rows)
+                and any(row["event"] == "backup_verified" and valid_backup(row["detail"]) for row in rows),
+                "previous_expansion_unverified")
+        return {"release": release, "journal": digest(rows)}, previous
+
+    def collect_resume(self, manifest, release):
+        self.assert_no_pending_journal()
+        resume, previous = self.verified_expansion(release)
+        plan, selected, activity = self.collect(manifest, resume=resume)
+        require(plan["database"] == previous["database"] and plan["proxy"] == previous["proxy"]
+                and plan["networks"] == previous["networks"]
+                and all(plan[group][role][key] == previous[group][role][key]
+                        for group in ("roles", "workers") for role in plan[group]
+                        for key in ("image", "id", "configuration")), "recovered_runtime_changed")
+        return plan, selected, activity
+
+    def revalidate(self, plan, candidates=()):
+        if "resume" not in plan:
+            return super().revalidate(plan, candidates)
+        candidates = tuple(candidates)
+        require(len(candidates) == len(ROLES) and len(set(candidates)) == len(ROLES),
+                "candidate_scope_invalid")
+        release = self.approval.selection["approval"]
+        for role, identity in zip(ROLES, candidates, strict=True):
+            self.verify_candidate(role, identity, plan, release, {name(role, release, "staged")}, created=True)
+        actual, _, _ = self.collect(self.manifest, candidates, resume=plan["resume"])
+        require(actual == plan, "resume_inventory_changed")
 
     def schema(self):
         value = sql(self.run, self.database, SCHEMA_SQL)
@@ -257,7 +329,7 @@ class Runtime(CatalogRuntime):
         require(state["Status"] == "exited" and state["ExitCode"] == 0 and not state["Running"], "oneoff_failed")
         result = json.loads(output)
         if kind == "backup":
-            require(valid_backup(result) and self.schema() == START, "backup_unverified")
+            require(valid_backup(result) and self.schema() == plan["schema"], "backup_unverified")
         else:
             require(result == {"schema": FINAL} and self.schema() == FINAL, "migration_unverified")
         journal.record(kind + "_verified", result)
@@ -315,6 +387,12 @@ class Runtime(CatalogRuntime):
             transient.append(identity)
             observations[kind] = state_fingerprint(found[0])
         if revision == FINAL:
+            self.assert_signup_closed()
+        if "resume" in plan:
+            original, previous = self.verified_expansion(plan["resume"]["release"])
+            require(revision == FINAL and original == plan["resume"]
+                    and previous["database"] == plan["database"], "expansion_provenance_missing")
+        elif revision == FINAL:
             require(any(row["event"] == "backup_verified" and valid_backup(row["detail"]) for row in rows)
                     and ddl_confirmed, "expansion_provenance_missing")
         return observations, transient, {}
@@ -324,13 +402,12 @@ class Runtime(CatalogRuntime):
         if revision == FINAL:
             self.assert_signup_closed()
         reload_existing_proxy(plan["proxy"], run=self.run)
-        http_health()
-        url = "https://" + HOST + "/api/auth/photographer-signup/config"
-        try:
-            with urlopen(url, timeout=12):
-                require(False, "public_signup_open")
-        except HTTPError as error:
-            require(error.code == 404 and error.geturl() == url, "public_signup_state_unverified")
+        deadline = time.monotonic() + 45
+        for base, label in (("http://127.0.0.1:8080", "local"), ("https://" + HOST, "public")):
+            for path, endpoint in (("/", "web"), ("/api/health", "api")):
+                verify_http(base + path, 200, deadline, label + "_" + endpoint)
+        verify_http("https://" + HOST + "/api/auth/photographer-signup/config", 404,
+                    deadline, "signup", exact=True)
 
     def binding_inventory(self, manifest):
         http_health()

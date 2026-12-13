@@ -12,9 +12,14 @@ from scripts.tenant_signup_0138_contract import (
 )
 
 
-def publish(runtime, manifest, approval, journal):
-    plan, selected, _activity = runtime.collect(manifest)
-    validate_release_inventory(plan, manifest, approval)
+def publish(runtime, manifest, approval, journal, *, previous_release=None):
+    if previous_release is None:
+        plan, selected, _activity = runtime.collect(manifest)
+        expected_schema = START
+    else:
+        plan, selected, _activity = runtime.collect_resume(manifest, previous_release)
+        expected_schema = FINAL
+    validate_release_inventory(plan, manifest, approval, expected_schema=expected_schema)
     runtime.require_exact_image_evidence(manifest)
     runtime.assert_no_pending_journal()
     journal.begin(plan)
@@ -30,7 +35,8 @@ def publish(runtime, manifest, approval, journal):
 
     runtime.drain_writers(plan, journal)
     runtime.assert_drained(plan)
-    runtime.migrate(selected, manifest, journal)
+    if expected_schema == START:
+        runtime.migrate(selected, manifest, journal)
     runtime.assert_signup_closed()
     journal.record("expansion_verified", {"schema": FINAL})
 
