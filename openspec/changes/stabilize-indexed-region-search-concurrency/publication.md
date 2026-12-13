@@ -13,7 +13,11 @@ O proprietário aprovou o [inventário de publicação](https://github.com/conra
 | face-maintenance-worker | `88493681996e` | `f9e4370a3e2e` |
 | face-index-worker | `dcaf8538e66d` | `601775631297` |
 
-A conferência somente leitura confirmou os quatro candidatos saudáveis, com zero reinícios e limites originais. O worker de ajuste manteve contêiner `9a2bcc92e6f5`, imagem `0d32ad3b30ea`, zero reinícios, 0,5 CPU e 768 MiB. A ajuda do binário confirmou RawTherapee 5.13. A web permaneceu no contêiner `97c3377098a6`. A página inicial, `/api/health` e `/api/branding/login-photo` retornaram HTTP 200. A foto de login manteve SHA-256 `35557fb830997f3ea49c758646ca32f030991755ea45a1cc6ae5e1889a892307` e cache `private, no-store`. O banco confirmou schema `20261207_0135` e a consulta agregada não encontrou buscas faciais criadas nos 15 minutos anteriores à conferência. A aceitação operacional cobre o runtime publicado. Ainda não houve amostra de busca real para medir latência ou taxa de conclusão em produção, nem teste de upload real nesta janela.
+A conferência somente leitura confirmou os quatro candidatos saudáveis, com zero reinícios e limites originais. O worker de ajuste manteve contêiner `9a2bcc92e6f5`, imagem `0d32ad3b30ea`, zero reinícios, 0,5 CPU e 768 MiB. A ajuda do binário confirmou RawTherapee 5.13. A web permaneceu no contêiner `97c3377098a6`. A página inicial, `/api/health` e `/api/branding/login-photo` retornaram HTTP 200. A foto de login manteve SHA-256 `35557fb830997f3ea49c758646ca32f030991755ea45a1cc6ae5e1889a892307` e cache `private, no-store`. O banco confirmou schema `20261207_0135` e a consulta agregada não encontrou buscas faciais criadas nos 15 minutos anteriores à conferência. Essa verificação operacional cobriu o runtime publicado.
+
+## Aceite funcional em produção
+
+Em 09/12/2026, após a publicação, o proprietário testou a busca facial em produção e confirmou que o recurso estava saudável. O aceite cobre o funcionamento observado no teste manual relatado pelo proprietário. O relato não incluiu medições de latência, taxa de conclusão ou concorrência, nem detalhes sobre a origem da busca testada.
 
 ## Incidente da publicação 48308619265 e recuperação
 
