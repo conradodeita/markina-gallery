@@ -15,9 +15,16 @@ A preparação usa os binários ARM64 atuais como base, aplica somente o código
 
 O vínculo legado tem fingerprint e approval próprios. O operador vincula somente a origem já atendida e identifica o proprietário persistido com uma transação auditada. DNS/TLS e origem pública não exigem modificação para esse vínculo. A abertura pública permanece separada.
 
+## Ensaio com imagens ARM64 exatas
+
+- O PR #554 foi integrado no SHA `b13a0af8570e6011768693ccc41aa33fe26e02c1`. O CI integrado `49126854245`, o inventário protegido `49129460163` e o preparo protegido `49130550288` passaram. O hash canônico do manifesto preparado foi conferido com o fingerprint do preparo.
+- O ensaio executou as duas imagens candidatas e as sete imagens anteriores por ID em uma VM ARM64 isolada com PostgreSQL 17.12 e dados sintéticos. A expansão 0137 → 0138 manteve o cadastro fechado. A API candidata respondeu HTTP 200 em `/health` e 404 na configuração do cadastro. A web candidata respondeu 200 na raiz e em `/admin/settings`.
+- A API anterior leu o schema expandido. Os cinco workers anteriores leram o schema e completaram um ciclo com filas vazias. O ensaio cobre inicialização e compatibilidade com o schema, dentro desse cenário sintético sem tarefas de clientes.
+- A API candidata respondeu com a web anterior. A recuperação recolocou API e web anteriores mantendo o schema 0138. O vínculo explícito preservou o roteamento sintético do proprietário com um segundo tenant.
+- `compatibility.json` vincula as seis verificações ao SHA do produto e ao manifesto exato. O recibo sanitizado e os logs ficam no ambiente de ensaio. Preservar a VM, o ambiente e os artefatos após o deploy até instrução expressa do proprietário.
+
 ## Pendências do perfil
 
-1. Obter CI e revisão do perfil integrado. Abrir inventário protegido usando esse SHA e confrontar a revisão, portas, configuração do host e imagens originais. O inventário preliminar não autoriza build, escrita, migração ou deploy.
-2. Com aprovação de preparo vinculada ao inventário, construir as imagens exatas e isolar a prova no ambiente ARM64 autorizado. Reutilizar a evidência funcional do #553 e a prova local de migração. Na prova exata, cobrir expansão fechada, API anterior no schema novo, retorno dos workers anteriores, API nova com web anterior, recuperação no schema expandido e preservação do roteamento pelo vínculo.
-3. Persistir `compatibility.json` desta change com `product`, hash da forma canônica do `manifest`, `architecture` com valor `arm64`, SHA-256 do recibo sanitizado em `receipt` e as seis confirmações de `CHECKS` do perfil. A apresentação desse recibo depende da execução real. Integrar sem mudar o perfil nem os blobs que identificam os artefatos.
-4. Apresentar inventário atualizado, duração, risco e recuperação ao proprietário. A autorização de publicação deve corresponder ao fingerprint vigente. O vínculo tem seu próprio recibo e aprovação. Nenhuma operação produtiva foi disparada durante esta implementação.
+1. Integrar a evidência após revisão, mantendo os blobs que identificam os artefatos.
+2. Após o CI integrado, obter inventário protegido atualizado e comparar imagens, portas, estado e revisão. Apresentar fingerprint, risco, duração estimada e recuperação ao proprietário.
+3. Obter autorização de publicação vinculada ao fingerprint vigente. O vínculo tem recibo e aprovação próprios.
