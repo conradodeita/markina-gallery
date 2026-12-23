@@ -33,3 +33,9 @@
 
 - Revisar artefatos e evidências antes de sincronizar specs e arquivar a change.
 - A arquitetura DNS-only foi aprovada, mas essa decisão não autoriza mutação Cloudflare/NPM, publicação, migration remota ou ação no servidor; cada escrita exige inventário e autorização próprios.
+
+## 5. Publicação protegida da correção da origem
+
+- [x] 5.1 Inventariar runtime 0138 e preparar a imagem ARM64 exata sem exportação pública. Verificar a equivalência dos quatro módulos de base e ensaiar candidato e configuração TLS com dados sintéticos. Evidência no perfil de publicação protegida.
+- [ ] 5.2 Apresentar fingerprint, portas, plano de corte e retorno. Publicar somente a API pelo canal protegido e verificar novamente portal, markina e cadastro desativado.
+- [ ] 5.3 Validar TLS, negativas de ingresso e a precedência das rotas explícitas antes de ingressar tenants reais. Preservar o cadastro público fechado e o laboratório anterior.

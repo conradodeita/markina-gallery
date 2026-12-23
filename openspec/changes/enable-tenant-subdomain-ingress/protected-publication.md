@@ -1,0 +1,22 @@
+## Publicação protegida do ingresso após a correção do HTTP 403
+
+O caminho automático para API/web não classifica a alteração como um release menor. O publicador do cadastro fixa a transição para 0138, o manifesto anterior e o conjunto antigo de alterações. A correção SHALL usar um perfil próprio vinculado à CI da main e ao runtime 0138 saudável. O perfil MUST NOT ampliar os escopos dos publicadores existentes ou exportar imagens de produção para artefatos públicos.
+
+A primeira fase SHALL confirmar a imagem API ativa e os quatro blobs originais, preparar localmente no Oracle uma imagem ARM64 sobre essa base e verificar a alteração apenas dos quatro módulos Python. O candidato SHALL passar por ensaio com banco sintético isolado, incluindo a operação protegida no Host correto, rejeição cruzada e cadastro fechado. O relatório SHALL vincular a prova à imagem exata.
+
+Após aprovação do fingerprint operacional, a fase da API SHALL usar o lock comum e preservar o container e a imagem originais para recuperação. A troca SHALL preservar o PostgreSQL e os workers, manter a expansão 0138 existente e não alterar web, variáveis, credenciais ou DNS. O proxy interno SHALL validar a configuração e recarregar graciosamente para resolver o destino atualizado. O portal, markina, saúde local e HTTPS e o fechamento do cadastro SHALL ser verificados antes e depois.
+
+A fase da rota HTTPS SHALL exigir uma verificação do candidato com TLS no ambiente isolado e só instalar a configuração comercial depois de validar a API publicada. O NPM SHALL continuar atendendo os hosts explícitos na porta 443. A rota dos tenants encaminha apenas ao ingresso atual na porta 80 da rede npm-network. A reversão da rota SHALL retirar somente o arquivo novo e recarregar o proxy após nginx -t. Nenhum tenant real será promovido como parte desta operação.
+
+### Sequência protegida
+
+O workflow `tenant-wildcard-api-publication.yml` vincula o executor à main, à CI verde do produto d940445c e à aprovação do ambiente production. Primeiro executar `inventory`. Depois executar `prepare` com o fingerprint retornado. A preparação confirma a sobreposição de quatro módulos, camadas, dependências e permissões, e relê a prova exata de TLS e isolamento da API candidata no Oracle. A imagem fica no Oracle. Os containers, a configuração e a rede do ensaio ficam preservados para diagnóstico.
+
+Depois do preparo, executar novo `inventory` e vincular a aprovação de `publish` ao novo fingerprint, que inclui a prova da imagem. Uma troca malsucedida tenta restaurar a API anterior sob a mesma trava e registra a verificação. Em caso de interrupção do processo, consultar o journal privado antes de repetir a operação.
+
+A rota comercial é uma operação posterior. O OpenResty ativo inclui `/data/nginx/custom/http_top.conf` e esse arquivo estava ausente no inventário. A instalação pode usar esse ponto de inclusão dedicado sem sobrescrever o vhost da sonda ou a configuração do portal. Conferir novamente o caminho e o certificado imediatamente antes da escrita.
+
+
+### Evidência do candidato
+
+A CI 51343806805 da main concluiu verde para d940445cca11045e2fc16136ce5f6bd6c57a7f86. A preparação nativa no Oracle confirmou a imagem ARM64 sha256:3c5de3036b08be654e6a37a3077ed6b6f267b8191cee2c7a58d665717e87625f e isolou a mudança aos quatro módulos. O ensaio executou essa imagem exata, a web vigente e o mesmo OpenResty de produção, em rede interna e com tenants e banco sintéticos. Passaram TLS, precedência das rotas explícitas, rejeição dos hosts indisponíveis, sessão host-only, negativa cruzada A/B, operação administrativa na própria origem e cadastro fechado. O recibo no Oracle tem SHA-256 b409c02d4497466a0e771f92688bdd6515ab0f406c204f7f144d21e730c3d5b1. O perfil relê o recibo privado e a imagem exata para reutilizar a prova sem repetir o ensaio.
