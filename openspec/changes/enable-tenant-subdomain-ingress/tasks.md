@@ -6,6 +6,8 @@
 - [x] 1.2 Implementar somente lacunas na resolução estrita do hostname, propagação de `Host` confiável e cookies host-only; verificar hostname exato, profundo, desconhecido, reservado, inativo e suspenso. **Nenhuma lacuna de runtime foi identificada**; os contratos existentes e o cookie host-only passaram nos testes focados de `tests/test_tenant_host_reservation.py` e `tests/test_tenant_hosts.py`.
 - [x] 1.3 Cobrir dois tenants sintéticos em sessões, galerias, compras, URLs e workers; verificar acesso cruzado negado e ausência de fallback para o proprietário. Evidência: sessões A/B e spoof de `X-Forwarded-Host`, links canônicos por tenant, autenticação de compra entre hosts, entrega de notificação e worker após mudança de host; 21 testes direcionados passaram em 2026-11-07.
 
+- [x] 1.4 Corrigir o HTTP 403 de origem no wildcard e validar admissão e isolamento A/B pelo proxy em ambiente sintético antes da liberação.
+
 ## 2. Ativação segura no console do proprietário
 
 - [x] 2.1 Estender `PlatformAdminEvent` de forma aditiva com ações de ativação/recusa de hostname e `evidence_sha256` (64 caracteres hexadecimais); verificar DDL, append-only e downgrade que preserve eventos novos. Upgrade/downgrade, hash/contexto obrigatório, proteção dos eventos novos e cadeia real `0090→0107` passaram em PostgreSQL sintético local; ver `validation.md`.

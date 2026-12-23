@@ -482,7 +482,12 @@ from app.tenant_facial_photo_options import (
     read_photo_options,
     require_photo_source,
 )
-from app.tenant_hosts import tenant_for_host
+from app.tenant_hosts import (
+    admin_host_matches,
+    ready_wildcard_tenant,
+    tenant_for_host,
+    wildcard_request_hostname,
+)
 from app.totp_crypto import TotpSecretError
 from app.totp_recovery import (
     create_recovery_codes,
@@ -1190,6 +1195,14 @@ def require_same_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if not origin:
         return
+    host = request.headers.get("host")
+    wildcard_host = wildcard_request_hostname(host)
+    if wildcard_host:
+        if origin == f"https://{wildcard_host}":
+            with SessionLocal() as db:
+                if ready_wildcard_tenant(db, host) is not None:
+                    return
+        raise HTTPException(status_code=403, detail="Origem da operação não autorizada.")
     try:
         expected = public_app_origin()
     except EmailConfigurationError:
@@ -1375,6 +1388,12 @@ def _client_journey_destination(db: Session, client_id: UUID, *, tenant_id: UUID
 
 
 
+
+
+@app.get("/_tenant-ingress/check", include_in_schema=False)
+def tenant_ingress_check(request: Request, db: Session = Depends(db_session)) -> Response:
+    allowed = ready_wildcard_tenant(db, request.headers.get("host")) is not None
+    return Response(status_code=204 if allowed else 403, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")
@@ -2186,6 +2205,8 @@ def admin_password(
         raise neutral_error()
     try:
         tenant = require_admin_tenant(db, admin.id, platform_scope=True)
+        if not admin_host_matches(db, request.headers.get("host"), tenant):
+            raise TenantContextError("Acesso negado.")
     except TenantContextError as exc:
         audit(db, "admin_password.context_rejected", str(admin.id))
         db.commit()
@@ -2221,7 +2242,7 @@ def admin_totp(
     try:
         admin_id = UUID(challenge.subject)
         tenant = require_admin_tenant(db, admin_id, platform_scope=True)
-        if challenge.tenant_id != tenant.id:
+        if challenge.tenant_id != tenant.id or not admin_host_matches(db, request.headers.get("host"), tenant):
             raise TenantContextError("Acesso negado.")
     except (ValueError, TenantContextError) as exc:
         audit(db, "admin_totp.context_rejected", str(challenge.id))

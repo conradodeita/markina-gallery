@@ -5559,6 +5559,7 @@ def current_session(
     platform_scope: bool = False,
 ) -> AuthSession:
     from app.tenancy import TenantContextError, require_admin_tenant
+    from app.tenant_hosts import admin_host_matches
 
     token = request.cookies.get(os.getenv("SESSION_COOKIE_NAME", "markina_session"))
     if not token:
@@ -5580,6 +5581,8 @@ def current_session(
                 if not admin or not admin.email_verified:
                     raise TenantContextError("Acesso negado.")
                 if session.tenant_id != tenant.id or session.admin_subject_id != session.subject_id:
+                    raise TenantContextError("Acesso negado.")
+                if not admin_host_matches(db, request.headers.get("host"), tenant):
                     raise TenantContextError("Acesso negado.")
             elif session.role == Role.CLIENT.value:
                 require_client_auth_tenant(db, session.tenant_id)

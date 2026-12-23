@@ -78,6 +78,45 @@ def tenant_for_host(db: Session, host: str | None) -> Tenant | None:
     return active_tenants[0]
 
 
+def wildcard_request_hostname(host: str | None) -> str | None:
+    """Identify hosts covered by the commercial ingress, apart from the legacy owner host."""
+    from app.photographer_subdomain import BASE_DOMAIN
+
+    try:
+        hostname = request_hostname(host)
+    except CanonicalHostError:
+        return None
+    if hostname.endswith(f".{BASE_DOMAIN}") and hostname != f"markina.{BASE_DOMAIN}":
+        return hostname
+    return None
+
+
+def ready_wildcard_tenant(db: Session, host: str | None) -> Tenant | None:
+    from fastapi import HTTPException
+
+    from app.photographer_subdomain import BASE_DOMAIN, normalize_prefix
+
+    hostname = wildcard_request_hostname(host)
+    if not hostname:
+        return None
+    prefix = hostname.removesuffix(f".{BASE_DOMAIN}")
+    try:
+        normalize_prefix(prefix)
+    except HTTPException:
+        return None
+    tenant = tenant_for_host(db, hostname)
+    if tenant and tenant.canonical_host == hostname and tenant.canonical_host_status == "ready":
+        return tenant
+    return None
+
+
+def admin_host_matches(db: Session, host: str | None, tenant: Tenant) -> bool:
+    if wildcard_request_hostname(host) is None:
+        return True
+    addressed = ready_wildcard_tenant(db, host)
+    return addressed is not None and addressed.id == tenant.id
+
+
 def closed_tenant_for_host(db: Session, host: str | None) -> Tenant | None:
     """Resolve somente o host exato usado pelo fluxo de identidade de conta encerrada."""
     try:
