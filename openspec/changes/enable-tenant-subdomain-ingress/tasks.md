@@ -24,7 +24,7 @@
 
 ## 4. Validação integrada e ativação controlada
 
-- [ ] 4.1 Validar DNS, DNSSEC, TLS e rota com probes externos; verificar raiz e `markina` saudáveis, host desconhecido/reservado fechado e ausência de fallback ao proprietário. DNS, TLS e negativa para host desconhecido verificados em produção. Falta a sonda de hostname reservado.
+- [x] 4.1 Validar DNS, DNSSEC, TLS e rota com probes externos; verificar raiz e `markina` saudáveis, host desconhecido/reservado fechado e ausência de fallback ao proprietário. DNS, TLS e negativas para host desconhecido e reservado verificados em produção.
 - [ ] 4.2 Validar contrato de tenant em API/web/workers com fluxo sintético de login/OTP, sessões host-only, links de compra/galeria e tentativas A/B; registrar relatório operacional sem segredos e calcular SHA-256. O ensaio isolado comprovou autenticação administrativa e isolamento de origem A/B. Falta o relatório operacional completo de OTP, links e workers.
 - [x] 4.3 Revisar código afetado por obsolescência, duplicação e regressões; executar testes, lint, typecheck, build e `openspec validate --strict`; registrar evidências e limites. Validações focadas passaram; a execução ampliada PostgreSQL revelou um defeito preexistente do campo de estado Drive, registrado como bloqueio do release em `validation.md` e na change Drive.
 - [ ] 4.4 Após autorização de publicação específica e revisão do relatório, ativar hostname individual pelo console; verificar auditoria/hash, URL canônica e recuperação sem impacto nos serviços existentes.
