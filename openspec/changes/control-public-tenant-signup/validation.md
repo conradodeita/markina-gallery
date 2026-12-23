@@ -33,3 +33,19 @@ A conta proprietária não tinha host canônico explícito. Seu endereço atual 
 2. Manter as autorizações de cadastro e recuperação desligadas e o checkbox desmarcado durante a atualização. Aplicar somente a expansão 0138 e validar saúde, rotas do proprietário e configuração fechada. Se houver regressão, fechar o ingresso no runtime, se aplicável, e restaurar os artefatos anteriores pelo fluxo protegido, preservando a expansão 0138, o histórico e todas as contas existentes.
 3. Com autorização operacional separada, preservar o endereço canônico do proprietário, comprovar a rota HTTPS escolhida e configurar Turnstile, SMTP, recuperação e retenção. Reaproveitar os recibos aceitos para as demais dependências da abertura. Confirmar o próprio endereço do proprietário com mais de um tenant em ambiente sintético antes de admitir tráfego público.
 4. Após revisão do inventário e autorização específica, executar a prova sintética mínima, fechar o cadastro após a prova e pedir aceite explícito do estado para abertura geral. Nenhum deploy, cadastro, DNS, segredo ou dado de produção foi alterado por esta change durante a implementação local.
+
+## Revalidação após o ingresso wildcard
+
+Produção no schema 20261213_0138. O banco mantém o cadastro desativado e o runtime retorna bloqueio de release. A vinculação canônica do proprietário está pronta. O wildcard, TLS e isolamento foram verificados com tenant sintético, posteriormente suspenso, conforme a change de ingresso e o PR #559.
+
+A API informa SMTP configurado. A origem do cadastro continua indefinida para o runtime, sem origem HTTPS adicional configurada. As flags de liberação, Turnstile, OTP por e-mail, recuperação de fotógrafo e retenção estão desligadas. O SMTP configurado ainda requer comprovação de entrega e recuperação em ensaio autorizado. A próxima verificação de configuração deve manter o singleton fechado e usar a origem pública do portal com as configurações correspondentes de Turnstile.
+
+A restauração seletiva protegida 3.7c e a recuperação de mídia fria operacional 8.3 continuam pendentes de recibo aceito. Reutilizar as provas de publicação e ingresso sem reconstruir a VM. Preservar a VM e as evidências.
+
+### Pré-configuração do portal e canais
+
+A API e o worker geral estão saudáveis e usam snapshots Compose distintos, de operações anteriores. O checkout do Oracle não tem o arquivo .env esperado pelo Compose canônico. As chaves Turnstile do portal estão ausentes do runtime. Configurar a origem adicional exata https://pickyourpic.com.br e vincular o Turnstile a pickyourpic.com.br, usando credenciais provisionadas por canal seguro. Manter o singleton desativado durante a troca e verificar HTTP 404 no endpoint de configuração antes e depois. Preservar os snapshots ativos, os mounts, o hostname do proprietário e a versão 0138. Usar o inventário do publicador protegido para preparar a troca da configuração da API e verificar separadamente o processo que executa a retenção. Os testes de e-mail devem usar somente um destinatário de ensaio autorizado e manter o cadastro geral fechado.
+
+### Custódia do Turnstile
+
+O painel Cloudflare confirmou o widget do cadastro para pickyourpic.com.br, modo Managed e sem Pre-clearance. O proprietário guardou a chave no Bitwarden e a transferiu ao Oracle por SSH interativo com entrada oculta. A verificação no Oracle confirmou arquivo regular, proprietário root, modo 0600 e formato esperado, sem registrar seu conteúdo. O controle global permanece desativado no banco. O segredo está em custódia operacional e a integração com a API ainda depende da troca protegida da configuração.

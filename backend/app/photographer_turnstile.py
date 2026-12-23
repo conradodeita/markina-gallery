@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -49,12 +50,34 @@ def configured_hostname() -> str:
     return _hostname(os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_HOSTNAME", "pickyourpic.com.br"))
 
 
+def _secret_key() -> str:
+    value = os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY", "").strip()
+    path = os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY_FILE", "").strip()
+    if not path:
+        return value
+    try:
+        if value or not os.path.isabs(path):
+            raise ValueError()
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            metadata = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(metadata.st_mode)
+                    or (os.name == "posix" and stat.S_IMODE(metadata.st_mode) not in {0o400, 0o600})):
+                raise ValueError()
+            data = stream.read(4097)
+            if len(data) > 4096:
+                raise ValueError()
+        return data.decode("ascii").strip()
+    except (OSError, ValueError):
+        raise TurnstileConfigurationError("Arquivo da chave do Turnstile inválido.") from None
+
+
 def settings_from_environment() -> TurnstileSettings | None:
     """Retorna None quando a integração está fechada; nunca usa modo permissivo."""
     if os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_ENABLED", "false").strip().lower() != "true":
         return None
     site_key = os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SITE_KEY", "").strip()
-    secret_key = os.getenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY", "").strip()
+    secret_key = _secret_key()
     if (
         not site_key
         or len(site_key) > 512
