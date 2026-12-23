@@ -28,3 +28,8 @@ Nenhuma.
 ## Impact
 
 Afeta a zona `pickyourpic.com.br` no Cloudflare, o Nginx Proxy Manager compartilhado, a renovação Let's Encrypt, a ação do PlatformOwner e a resolução de `Host` do runtime Pick-your-Pic. O plano preserva os apontamentos e o caminho atual de `pickyourpic.com.br` e `markina.pickyourpic.com.br`, não altera recursos de outros projetos e não muda o ambiente externo nesta etapa. Um emissor operacional separado do NPM foi implementado e validado localmente em `archive/2026-11-08-prepare-operational-wildcard-certificate-issuer`; isso não comprova instalação no Oracle, custódia real, emissão pública, renovação operacional ou rota. A instalação no host, o token real, o upstream, portas, rede, consumidores de host e compatibilidade do runtime ainda precisam de inventário e autorização específicos.
+
+
+## Correção de compatibilidade identificada em produção
+
+A validação de origem do runtime 0138 aceita uma lista estática e retorna 403 em operações protegidas de subdomínios novos, mesmo quando Origin e Host correspondem. Corrigir a validação e provar o ingresso com tenants sintéticos antes de qualquer habilitação pública. Preservar o cadastro fechado e os caminhos existentes do portal e de markina.

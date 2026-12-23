@@ -40,3 +40,18 @@ O runtime SHALL associar requisições ao hostname canônico exato de um tenant 
 
 - **WHEN** a requisição usa o hostname exato previamente configurado para a conta proprietária com estado legado nulo
 - **THEN** o acesso mantém o comportamento anterior e não é alterado pela rota wildcard de tenants
+
+
+### Requirement: Origem e identidade isoladas no wildcard
+
+O ingresso wildcard SHALL admitir somente o Host de um tenant ativo e pronto. A API SHALL aceitar uma Origin HTTPS fornecida em operações protegidas nesses hosts somente quando corresponder ao Host do tenant ativo e pronto. Autenticação e sessão administrativa no wildcard SHALL exigir vínculo com o tenant do Host. Os endereços explícitos preexistentes SHALL preservar seu contrato.
+
+#### Scenario: Operação no próprio subdomínio
+
+- **WHEN** o Host é o endereço canônico de um tenant ativo e pronto e a Origin HTTPS corresponde a esse Host
+- **THEN** a verificação de origem permite a operação, sujeita à autorização normal
+
+#### Scenario: Origem diferente ou host indisponível
+
+- **WHEN** a Origin diverge do Host, o tenant do endereço está indisponível, ou o vínculo administrativo pertence a outro tenant
+- **THEN** o ingresso ou a API rejeita a requisição, sem usar cabeçalhos encaminhados do cliente para trocar de tenant

@@ -44,3 +44,10 @@ Ver `proposal.md` e os três deltas de especificação. Hoje a escolha self-serv
 - Corpo: `request_id`, `expected_hostname`, `expected_status="reserved"`, `evidence_sha256` em 64 hexadecimais minúsculos, `confirm_readiness=true`, `current_password` e `totp_code`. O servidor compara hostname/estado com o tenant persistido; o UUID do path não concede autoridade.
 - A resposta contém tenant, hostname, `canonical_host_status="ready"` e `replayed`; não devolve credenciais. A auditoria registra `tenant.host_ready` ou `tenant.host_activation_denied`; sucesso guarda hash e transição, sem alterar `Tenant.status`.
 - O console exibe a conta selecionada e o hostname. A troca de consulta limpa hash, atestação e credenciais. O hash identifica o relatório que o proprietário afirma ter revisado; não valida automaticamente seu conteúdo.
+
+
+## Origem e admissão de tenants no wildcard
+
+- Para o wildcard comercial, consultar o tenant ativo e pronto pelo Host exato antes de encaminhar pelo Nginx. Usar uma subrequisição interna sem cookies, corpo ou cabeçalhos de host encaminhado do cliente. Validar o primeiro rótulo conforme a reserva de hostname e negar prefixos reservados, endereços profundos e hosts sem tenant pronto. A raiz e markina mantêm precedência por nomes explícitos.
+- As operações protegidas em hosts do wildcard só aceitam Origin HTTPS correspondente ao Host canônico quando o tenant está pronto. A allowlist existente é mantida nos endereços fora do wildcard comercial, incluindo markina. A validação não usa X-Forwarded-Host e preserva o contrato existente para requisições sem Origin, sujeito à admissão no proxy e à autorização da operação.
+- No wildcard comercial, a autenticação administrativa e a leitura de sessão também exigem que o tenant do vínculo seja o mesmo do Host. A identificação existente e os cookies host-only são preservados. A raiz e markina não mudam de contrato.

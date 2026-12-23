@@ -20,7 +20,7 @@ RESERVED_PREFIXES = frozenset({
     "mail", "smtp", "imap", "pop", "pop3", "support", "suporte", "status",
     "static", "cdn", "assets", "media", "files", "storage", "drive", "webhook",
     "webhooks", "billing", "payments", "pagamentos", "dev", "test", "staging",
-    "homolog", "localhost",
+    "homolog", "localhost", "certificate-check",
 })
 
 

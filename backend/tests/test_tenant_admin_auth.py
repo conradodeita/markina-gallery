@@ -184,3 +184,45 @@ def test_recuperacao_sem_canal_nao_invalida_desafios_A_B(client_db, accounts, mo
         client_db.refresh(challenge)
         assert challenge.used_at is None
     assert client_db.scalar(select(func.count()).select_from(WhatsAppDelivery)) == 0
+
+
+def test_wildcard_admin_password_totp_and_session_stay_with_host(client_db, accounts):
+    from starlette.requests import Request
+
+    first = accounts[0]
+    second = accounts[1]
+    for record, prefix in ((first, "studio-a"), (second, "studio-b")):
+        record["tenant"].canonical_host = f"{prefix}.pickyourpic.com.br"
+        record["tenant"].canonical_host_status = "ready"
+    client_db.commit()
+
+    def on_host(record, cookie=None):
+        legacy = request()
+        host = record["tenant"].canonical_host
+        headers = [(b"host", host.encode())]
+        if cookie:
+            headers.append((b"cookie", f"markina_session={cookie}".encode()))
+        return Request({**legacy.scope, "headers": headers})
+
+    admin = first["admin"]
+    credentials = auth.AdminPasswordInput(email=admin.email, password=PASSWORD)
+    with pytest.raises(HTTPException) as wrong_password_host:
+        main.admin_password(credentials, on_host(second), Response(), client_db)
+    assert wrong_password_host.value.status_code == 401
+
+    login = main.admin_password(credentials, on_host(first), Response(), client_db)
+    challenge = auth.ChallengeVerification(challenge_id=UUID(login["challenge_id"]),
+                                           code=pyotp.TOTP(admin.totp_secret).now())
+    with pytest.raises(HTTPException) as wrong_totp_host:
+        main.admin_totp(challenge, on_host(second), Response(), client_db)
+    assert wrong_totp_host.value.status_code == 401
+
+    response = Response()
+    assert main.admin_totp(challenge, on_host(first), response, client_db) == {"destination": "/admin"}
+    header = response.headers["set-cookie"]
+    assert "domain=" not in header.lower()
+    cookie = header.split(";", 1)[0].split("=", 1)[1]
+    assert auth.current_session(on_host(first, cookie), Role.ADMIN).tenant_id == first["tenant"].id
+    with pytest.raises(HTTPException) as wrong_session_host:
+        auth.current_session(on_host(second, cookie), Role.ADMIN)
+    assert wrong_session_host.value.status_code == 403
