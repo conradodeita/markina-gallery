@@ -30,3 +30,7 @@ Após a ativação, a sonda desconhecida negociou TLS com o wildcard e retornou 
 ### Sonda de hostname reservado
 
 Com autorização do proprietário, o provisionador offline criou a conta sintética `ab25556d-3ab1-4c76-ab7a-d276c758df2a`, com carteira finita e sem créditos adicionados pela operação. O serviço de reserva registrou `wildcard-acceptance-20261223.pickyourpic.com.br` como `reserved`. A consulta somente leitura confirmou a negativa no resolvedor de ingresso, e a sonda HTTPS retornou HTTP 403. Portal e saúde de markina retornaram HTTP 200. A configuração pública respondeu HTTP 404 e o controle de cadastro permaneceu desativado. Essa evidência cobre a negativa de ingresso para hostname reservado. A promoção individual e o aceite operacional completo permanecem pendentes.
+
+### Aceite após a promoção individual
+
+A promoção de `wildcard-acceptance-20261223.pickyourpic.com.br` foi confirmada no banco com o tenant ativo, estado `ready` e resolução exata no ingresso. A auditoria `tenant.host_ready` registrou sucesso em 23/12/2026 às 16h55 UTC e o SHA-256 versionado `529859187ed3ba541782af4487f4074938c88c8f8d99a89a7e147df6cc5904d2`. O endereço e seu endpoint de saúde retornaram HTTP 200 com TLS válido. O host desconhecido retornou HTTP 403. O portal e markina retornaram HTTP 200, e o cadastro público continuou desativado no banco e com HTTP 404 na configuração pública. O tenant e o laboratório foram preservados. A checagem pública pós-promoção não incluiu login autenticado nem retorno individual.
