@@ -20,3 +20,9 @@ A rota comercial é uma operação posterior. O OpenResty ativo inclui `/data/ng
 ### Evidência do candidato
 
 A CI 51343806805 da main concluiu verde para d940445cca11045e2fc16136ce5f6bd6c57a7f86. A preparação nativa no Oracle confirmou a imagem ARM64 sha256:3c5de3036b08be654e6a37a3077ed6b6f267b8191cee2c7a58d665717e87625f e isolou a mudança aos quatro módulos. O ensaio executou essa imagem exata, a web vigente e o mesmo OpenResty de produção, em rede interna e com tenants e banco sintéticos. Passaram TLS, precedência das rotas explícitas, rejeição dos hosts indisponíveis, sessão host-only, negativa cruzada A/B, operação administrativa na própria origem e cadastro fechado. O recibo no Oracle tem SHA-256 b409c02d4497466a0e771f92688bdd6515ab0f406c204f7f144d21e730c3d5b1. O perfil relê o recibo privado e a imagem exata para reutilizar a prova sem repetir o ensaio.
+
+### Ativação operacional
+
+A publicação protegida 51365011483 confirmou a API ARM64 3c5de3036b08 e reteve a API anterior. A configuração comercial foi instalada somente em `/data/nginx/custom/http_top.conf`, SHA-256 `8ceb0cc4279c939ad92abadf4afaa0a4c5c913f4df871802847454637ff1c26a`. A validação e o reload gracioso do Nginx passaram. A reversão retira esse arquivo exclusivo, valida a configuração e recarrega o mesmo proxy.
+
+Após a ativação, a sonda desconhecida negociou TLS com o wildcard e retornou HTTP 403. O portal e o healthcheck de markina retornaram HTTP 200, e os certificados dos hosts explícitos foram preservados. O endpoint de configuração pública retornou HTTP 404 e o singleton de cadastro no banco estava desativado. A leitura operacional encontrou somente o tenant ativo e pronto já existente em markina, sem hostname reservado elegível para teste individual. O ensaio com dois tenants sintéticos permanece como evidência de isolamento, sem promoção de hostname real.
