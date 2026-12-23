@@ -34,3 +34,7 @@ Com autorização do proprietário, o provisionador offline criou a conta sinté
 ### Aceite após a promoção individual
 
 A promoção de `wildcard-acceptance-20261223.pickyourpic.com.br` foi confirmada no banco com o tenant ativo, estado `ready` e resolução exata no ingresso. A auditoria `tenant.host_ready` registrou sucesso em 23/12/2026 às 16h55 UTC e o SHA-256 versionado `529859187ed3ba541782af4487f4074938c88c8f8d99a89a7e147df6cc5904d2`. O endereço e seu endpoint de saúde retornaram HTTP 200 com TLS válido. O host desconhecido retornou HTTP 403. O portal e markina retornaram HTTP 200, e o cadastro público continuou desativado no banco e com HTTP 404 na configuração pública. O tenant e o laboratório foram preservados. A checagem pública pós-promoção não incluiu login autenticado nem retorno individual.
+
+### Suspensão e limpeza autorizada
+
+A auditoria do Console do Proprietário registrou a suspensão do tenant sintético com sucesso às 17h15 UTC de 23/12/2026. Após a suspensão, o hostname respondeu HTTP 403 com TLS válido. Portal e saúde de markina responderam HTTP 200. O cadastro permaneceu desativado no banco e a configuração pública respondeu HTTP 404. Foram removidos somente os seis contêineres parados e as duas redes identificadas pelo rótulo do ensaio. A conta suspensa, a VM, os recibos e a auditoria foram preservados.
