@@ -20,3 +20,21 @@ A rota comercial é uma operação posterior. O OpenResty ativo inclui `/data/ng
 ### Evidência do candidato
 
 A CI 51343806805 da main concluiu verde para d940445cca11045e2fc16136ce5f6bd6c57a7f86. A preparação nativa no Oracle confirmou a imagem ARM64 sha256:3c5de3036b08be654e6a37a3077ed6b6f267b8191cee2c7a58d665717e87625f e isolou a mudança aos quatro módulos. O ensaio executou essa imagem exata, a web vigente e o mesmo OpenResty de produção, em rede interna e com tenants e banco sintéticos. Passaram TLS, precedência das rotas explícitas, rejeição dos hosts indisponíveis, sessão host-only, negativa cruzada A/B, operação administrativa na própria origem e cadastro fechado. O recibo no Oracle tem SHA-256 b409c02d4497466a0e771f92688bdd6515ab0f406c204f7f144d21e730c3d5b1. O perfil relê o recibo privado e a imagem exata para reutilizar a prova sem repetir o ensaio.
+
+### Ativação operacional
+
+A publicação protegida 51365011483 confirmou a API ARM64 3c5de3036b08 e reteve a API anterior. A configuração comercial foi instalada somente em `/data/nginx/custom/http_top.conf`, SHA-256 `8ceb0cc4279c939ad92abadf4afaa0a4c5c913f4df871802847454637ff1c26a`. A validação e o reload gracioso do Nginx passaram. A reversão retira esse arquivo exclusivo, valida a configuração e recarrega o mesmo proxy.
+
+Após a ativação, a sonda desconhecida negociou TLS com o wildcard e retornou HTTP 403. O portal e o healthcheck de markina retornaram HTTP 200, e os certificados dos hosts explícitos foram preservados. O endpoint de configuração pública retornou HTTP 404 e o singleton de cadastro no banco estava desativado. A leitura operacional encontrou somente o tenant ativo e pronto já existente em markina, sem hostname reservado elegível para teste individual. O ensaio com dois tenants sintéticos permanece como evidência de isolamento, sem promoção de hostname real.
+
+### Sonda de hostname reservado
+
+Com autorização do proprietário, o provisionador offline criou a conta sintética `ab25556d-3ab1-4c76-ab7a-d276c758df2a`, com carteira finita e sem créditos adicionados pela operação. O serviço de reserva registrou `wildcard-acceptance-20261223.pickyourpic.com.br` como `reserved`. A consulta somente leitura confirmou a negativa no resolvedor de ingresso, e a sonda HTTPS retornou HTTP 403. Portal e saúde de markina retornaram HTTP 200. A configuração pública respondeu HTTP 404 e o controle de cadastro permaneceu desativado. Essa evidência cobre a negativa de ingresso para hostname reservado. A promoção individual e o aceite operacional completo permanecem pendentes.
+
+### Aceite após a promoção individual
+
+A promoção de `wildcard-acceptance-20261223.pickyourpic.com.br` foi confirmada no banco com o tenant ativo, estado `ready` e resolução exata no ingresso. A auditoria `tenant.host_ready` registrou sucesso em 23/12/2026 às 16h55 UTC e o SHA-256 versionado `529859187ed3ba541782af4487f4074938c88c8f8d99a89a7e147df6cc5904d2`. O endereço e seu endpoint de saúde retornaram HTTP 200 com TLS válido. O host desconhecido retornou HTTP 403. O portal e markina retornaram HTTP 200, e o cadastro público continuou desativado no banco e com HTTP 404 na configuração pública. O tenant e o laboratório foram preservados. A checagem pública pós-promoção não incluiu login autenticado nem retorno individual.
+
+### Suspensão e limpeza autorizada
+
+A auditoria do Console do Proprietário registrou a suspensão do tenant sintético com sucesso às 17h15 UTC de 23/12/2026. Após a suspensão, o hostname respondeu HTTP 403 com TLS válido. Portal e saúde de markina responderam HTTP 200. O cadastro permaneceu desativado no banco e a configuração pública respondeu HTTP 404. Foram removidos somente os seis contêineres parados e as duas redes identificadas pelo rótulo do ensaio. A conta suspensa, a VM, os recibos e a auditoria foram preservados.
