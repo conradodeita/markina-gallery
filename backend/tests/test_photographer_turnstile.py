@@ -114,3 +114,21 @@ def test_turnstile_http_failure_and_invalid_token_fail_closed_without_retry():
     with pytest.raises(TurnstileUnavailable):
         verifier.verify("synthetic-token")
     assert len(requests) == 1
+
+
+def test_turnstile_reads_private_file_and_rejects_dual_configuration(monkeypatch, tmp_path):
+    key_file = tmp_path / "turnstile"
+    key_file.write_text("synthetic-file-secret", encoding="ascii")
+    key_file.chmod(0o600)
+    monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_ENABLED", "true")
+    monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SITE_KEY", "synthetic-site-key")
+    monkeypatch.delenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY", raising=False)
+    monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY_FILE", str(key_file))
+    assert settings_from_environment().secret_key == "synthetic-file-secret"
+    monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY", "another-synthetic-value")
+    with pytest.raises(TurnstileConfigurationError):
+        settings_from_environment()
+    monkeypatch.delenv("PHOTOGRAPHER_SIGNUP_TURNSTILE_SECRET_KEY")
+    key_file.unlink()
+    with pytest.raises(TurnstileConfigurationError):
+        settings_from_environment()

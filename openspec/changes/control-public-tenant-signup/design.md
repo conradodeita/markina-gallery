@@ -40,3 +40,7 @@
 - Falhas de leitura, divergência de host e preparação incompleta mantêm a API fechada. A interface distingue o valor desejado do estado efetivo para o proprietário.
 - O encerramento pode aguardar a transação local de um cadastro já em andamento. A transação de cadastro mantém a confirmação e os efeitos juntos. O timeout usa o padrão limitado do serviço e a interface só confirma o fechamento após o commit.
 - A migration aditiva deve manter a imagem anterior compatível. Em caso de regressão, o procedimento protegido fecha o ingresso e restaura o serviço com o plano de rollback aprovado, preservando o estado e as contas já criadas.
+
+### Integração protegida da chave
+
+A API SHALL aceitar a chave do Turnstile por arquivo privado montado somente para leitura. O valor MUST permanecer fora dos metadados de ambiente do Docker. Preservar a variável legada para as instalações existentes e recusar configuração ambígua ao informar ambos os canais. Validar o artefato antes da troca, preservar a API anterior e confirmar que o controle global permanece fechado.
