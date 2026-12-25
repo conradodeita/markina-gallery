@@ -36,7 +36,7 @@ _BATCH_SIZE = 250
 _ALLOWED_EXTRA_TABLES = frozenset({"alembic_version"})
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _MIGRATED_SCHEMA_REVISIONS = {
-    ("20261130_0131",), ("20261130_0132",), ("20261201_0133",), ("20261204_0134",),
+    ("20261130_0131",), ("20261130_0132",), ("20261201_0133",), ("20261204_0134",), ("20261213_0138",),
 }
 _MIGRATED_MISSING_FKS = (
     (

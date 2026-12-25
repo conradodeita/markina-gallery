@@ -392,3 +392,7 @@ O primeiro restore protegido46903733380 criou o alvo corretamente, mas docker co
 ### Timestamp RFC3339Nano no Python3.10 do host — 02/12/2026
 
 Verificação readonly com string sintética no Python3.10.12 real do host comprovou que datetime.fromisoformat rejeita fração Restic de8dígitos. A engine na imagem Python3.13 já aceitava esse timestamp; o restore carregado pelo host precisa compatibilidade explícita. Normalizar somente a fração dos segundos RFC3339 com timezone para6dígitos (completar zeros ou truncar), preservando o instante na precisão de microssegundos que datetime já usa em3.13 e a conversão UTC. Manter rejeição de data inválida/sem timezone. Essa alteração não muda snapshot, cifra, archive, hashes ou formato do marcador; reutilizar a cópia validada de62f0dde7, sem nova cópia/rebuild de worker para o restore. A engine de parsing muda, mas o contrato de cópia/releitura permanece idêntico.
+
+### Compatibilidade da recuperação seletiva com o schema 0138
+
+A recuperação de um snapshot no schema 20261213_0138 SHALL aceitar a mesma diferença exata de chaves estrangeiras compostas que as revisões já suportadas. A prova sintética confirmou 498 chaves físicas para 501 relações do ORM, com as três relações suplementares já conhecidas e nenhuma chave física extra. O verificador SHALL continuar recusando qualquer diferença adicional e validando as três relações no conteúdo restaurado.
