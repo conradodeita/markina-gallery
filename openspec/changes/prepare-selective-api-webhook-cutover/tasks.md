@@ -18,3 +18,5 @@ O bundle foi gerado a partir dos três arquivos revisados. O ensaio com dois pro
 - [ ] 3.2 Conectar a preparação dos contêineres ao publicador protegido e validar o handshake no ambiente autorizado.
 
 A projeção somente leitura sobre o estado do Oracle preservou os binds da API, mudou as três URLs esperadas e não atribuiu portas aos candidatos. Sete testes verificaram os modelos da API e do proxy, a ordem da preparação e as recusas por deriva ou exposição indevida. A integração operacional do journal e do guard com o publicador permanece pendente.
+
+O adaptador de staging reutiliza o lock, journal, criação protegida do Docker e verificação de aprovação. Antes de qualquer criação, o workflow exige a revisão humana do ambiente, confere a CI no SHA de suporte, o fingerprint do inventário e os hashes do edge. Depois da criação, compara a identidade e a saúde dos candidatos e exige que o fingerprint dos serviços ativos permaneça igual. O diagnostico de deriva foi testado em Linux sem criar recursos. A execução operacional permanece pendente.

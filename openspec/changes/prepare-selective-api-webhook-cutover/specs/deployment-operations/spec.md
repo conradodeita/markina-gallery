@@ -24,3 +24,10 @@ A configuração do proxy candidato SHALL ser preparada em um bundle versionado 
 #### Scenario: Alteração limitada ao roteamento aprovado
 - **WHEN** os arquivos de origem e seus hashes correspondem ao inventário
 - **THEN** o bundle SHALL preservar as configurações comuns e alterar somente os upstreams da API e os roteamentos de domínio aprovados.
+
+### Requirement: Candidatos sem exposição de tráfego na preparação
+O publicador SHALL modelar a API e o proxy candidatos com aliases exclusivos, sem publicar portas nem substituir os serviços ativos antes da aprovação de corte.
+
+#### Scenario: Configuração da API e do proxy preservada
+- **WHEN** o runtime observado corresponde ao inventário aprovado
+- **THEN** a API candidata SHALL preservar os mounts e as configurações fora das URLs de webhook conhecidas e o proxy SHALL montar somente o bundle versionado de leitura.
