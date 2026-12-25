@@ -11,3 +11,10 @@ Sete testes direcionados verificaram escopo, preservação de configuração, le
 - [x] 2.2 Ensaiar a troca e a reversão com dois proxies e a fronteira de ingresso sintética.
 
 O bundle foi gerado a partir dos três arquivos revisados. O ensaio com dois proxies e um edge sintético confirmou Markina, wildcard autorizado, recusa de hostname inválido, bloqueio das rotas privadas e reversão. Uma requisição em andamento terminou no proxy original e o host de controle permaneceu estável. A integração dos efeitos reais ao publicador segue aberta na task 1.2.
+
+## 3. Preparação dos contêineres candidatos
+
+- [x] 3.1 Projetar as definições de API e proxy a partir do runtime revisado, sem publicar portas nem anunciar aliases ativos.
+- [ ] 3.2 Conectar a preparação dos contêineres ao publicador protegido e validar o handshake no ambiente autorizado.
+
+A projeção somente leitura sobre o estado do Oracle preservou os binds da API, mudou as três URLs esperadas e não atribuiu portas aos candidatos. Sete testes verificaram os modelos da API e do proxy, a ordem da preparação e as recusas por deriva ou exposição indevida. A integração operacional do journal e do guard com o publicador permanece pendente.
