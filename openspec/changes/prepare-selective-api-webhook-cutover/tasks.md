@@ -20,3 +20,10 @@ O bundle foi gerado a partir dos três arquivos revisados. O ensaio com dois pro
 A projeção somente leitura sobre o estado do Oracle preservou os binds da API, mudou as três URLs esperadas e não atribuiu portas aos candidatos. Sete testes verificaram os modelos da API e do proxy, a ordem da preparação e as recusas por deriva ou exposição indevida. A integração operacional do journal e do guard com o publicador permanece pendente.
 
 O adaptador de staging reutiliza o lock, journal, criação protegida do Docker e verificação de aprovação. Antes de qualquer criação, o workflow exige a revisão humana do ambiente, confere a CI no SHA de suporte, o fingerprint do inventário e os hashes do edge. Depois da criação, compara a identidade e a saúde dos candidatos e exige que o fingerprint dos serviços ativos permaneça igual. O diagnostico de deriva foi testado em Linux sem criar recursos. A execução operacional permanece pendente.
+
+## 4. Persistência do roteamento do edge
+
+- [x] 4.1 Validar a atualização reversível do host Markina pelo contrato do NPM 2.15.1, preservando os demais campos.
+- [ ] 4.2 Conectar o acesso administrativo autorizado, o arquivo wildcard e a aprovação ao supervisor de publicação.
+
+Seis testes verificaram a atualização exclusiva de forward_host, a leitura posterior, reversão em resposta ambígua, recusa de deriva ou domínio alheio e coordenação com o arquivo wildcard. O token administrativo deverá ser entregue por meio protegido quando o publicador for integrado. Nenhuma chamada autenticada foi feita ao NPM de produção.
