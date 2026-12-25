@@ -10,3 +10,10 @@ O publicador da API SHALL preservar a autenticação dos webhooks e o conjunto d
 #### Scenario: Falha, resposta ambígua ou deriva
 - **WHEN** uma tentativa de alteração falha ou a publicação não é confirmada
 - **THEN** o publicador SHALL restaurar os canais alterados em ordem inversa, confirmar a reversão e recusar sobrescrever um estado externo divergente.
+
+### Requirement: Composição reversível da troca da API
+O publicador SHALL validar a candidata antes de migrar os webhooks e alterar o upstream público. A API original SHALL permanecer disponível para reversão.
+
+#### Scenario: Falha após iniciar a troca pública
+- **WHEN** uma verificação final ou o recarregamento falha
+- **THEN** o publicador SHALL restaurar o upstream anterior e os webhooks antes de declarar a restauração verificada.
