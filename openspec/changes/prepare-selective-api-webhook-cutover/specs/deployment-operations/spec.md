@@ -31,3 +31,10 @@ O publicador SHALL modelar a API e o proxy candidatos com aliases exclusivos, se
 #### Scenario: Configuração da API e do proxy preservada
 - **WHEN** o runtime observado corresponde ao inventário aprovado
 - **THEN** a API candidata SHALL preservar os mounts e as configurações fora das URLs de webhook conhecidas e o proxy SHALL montar somente o bundle versionado de leitura.
+
+### Requirement: Persistência do destino Markina no edge
+A troca do destino do host Markina SHALL usar o contrato de atualização do Nginx Proxy Manager e SHALL preservar seus demais campos de configuração.
+
+#### Scenario: Alteração de host aprovada
+- **WHEN** a identidade do host 3 e o destino original correspondem à revisão preparada
+- **THEN** o publicador SHALL atualizar somente forward_host e conferir o host por leitura posterior.
