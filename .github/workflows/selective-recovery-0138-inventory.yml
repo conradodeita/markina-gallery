@@ -1,0 +1,55 @@
+name: Inventário protegido da recuperação seletiva 0138
+on: workflow_dispatch
+permissions: {}
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == '1' }}
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Conferir CI do suporte e do produto
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          candidate=31b8396decc86cacef1947eb267b90f5d3828260
+          git merge-base --is-ancestor "$candidate" "$GITHUB_SHA"
+          git diff --quiet "$candidate" "$GITHUB_SHA" -- backend frontend docker
+          GH_TOKEN="$GITHUB_TOKEN" gh api repos/conradodeita/markina-gallery/actions/runs/51765083414 |
+            jq -e --arg sha "$candidate" '.head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success"' >/dev/null
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+      - name: Coletar metadados e checar rotas públicas
+        env:
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          umask 077
+          tmp="$(mktemp -d)"
+          trap 'rm -f -- "$tmp/key" "$tmp/hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$tmp/hosts"
+          ssh -T -i "$tmp/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" "/usr/bin/python3 -I -B - '$GITHUB_SHA'" \
+            < scripts/selective_recovery_0138_inventory.py | tee -a "$GITHUB_STEP_SUMMARY"
