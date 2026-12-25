@@ -17,3 +17,10 @@ O publicador SHALL validar a candidata antes de migrar os webhooks e alterar o u
 #### Scenario: Falha após iniciar a troca pública
 - **WHEN** uma verificação final ou o recarregamento falha
 - **THEN** o publicador SHALL restaurar o upstream anterior e os webhooks antes de declarar a restauração verificada.
+
+### Requirement: Separação da configuração operacional do proxy candidato
+A configuração do proxy candidato SHALL ser preparada em um bundle versionado fora do checkout e SHALL manter o proxy original disponível durante a verificação e a reversão.
+
+#### Scenario: Alteração limitada ao roteamento aprovado
+- **WHEN** os arquivos de origem e seus hashes correspondem ao inventário
+- **THEN** o bundle SHALL preservar as configurações comuns e alterar somente os upstreams da API e os roteamentos de domínio aprovados.

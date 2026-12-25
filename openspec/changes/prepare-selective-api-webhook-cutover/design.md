@@ -19,3 +19,9 @@ O supervisor coordenou o Nginx com a transação simulada do Evolution. O ensaio
 ### Bloqueio de materialização no Oracle
 
 O arquivo /etc/nginx/conf.d/default.conf do proxy está montado somente leitura a partir de docker/nginx/nginx.conf no checkout de produção. A leitura confirmou que o arquivo rastreado está limpo e que o arquivo de configuração principal depende do recibo de proveniência do proxy. Alterar a origem do bind diretamente deixaria o checkout divergente. A atualização do catálogo de publicação exige uma materialização operacional suportada do proxy e uma prova de reversão. Este PR mantém a execução em produção pendente.
+
+### Materialização operacional do proxy
+
+O proxy candidato SHALL usar um bundle privado imutável fora do checkout, com os três arquivos de configuração vinculados a hashes. O bundle SHALL preservar nginx.conf e mime.types e alterar somente os dois upstreams da API no default.conf. O candidato tem alias próprio, sem portas no host. O proxy antigo permanece disponível para reversão.
+
+O roteamento do edge SHALL limitar a troca aos arquivos da Markina e do wildcard que foram inventariados. Alterações de origem, configuração ou domínio SHALL recusar o corte. A operação não altera certificados nem outros hosts do NPM. O ensaio SHALL verificar a troca e a reversão com a instância original em execução.
