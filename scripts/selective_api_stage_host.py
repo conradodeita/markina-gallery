@@ -1,0 +1,64 @@
+"""Authorize the non-routing stage of the selective recovery API release."""
+
+import json
+import os
+import re
+import sys
+
+from scripts import global_postgresql_publication_caller as transport
+from scripts.credit_catalog_0137_approval import matches_run
+from scripts.selective_api_oracle_stage import prepare_candidates
+from scripts.selective_api_stage_models import require
+from scripts.selective_recovery_0138_inventory import SOURCE_SHA
+
+WORKFLOW = ".github/workflows/selective-api-0138-stage.yml"
+PRODUCT_CI = 51765083414
+
+
+class Approval(transport.GitHubApproval):
+    def __init__(self, request, support):
+        require(isinstance(request, dict) and set(request) == {"sha", "fingerprint", "run_id", "token"},
+                "stage_request_invalid")
+        require(request["sha"] == support and type(request["run_id"]) is int and request["run_id"] > 0
+                and isinstance(request["token"], str) and bool(request["token"])
+                and isinstance(request["fingerprint"], str)
+                and re.fullmatch(r"[0-9a-f]{64}", request["fingerprint"]), "stage_request_invalid")
+        super().__init__({**request, "program": request["fingerprint"]})
+        self.selection = request
+
+    def validate(self):
+        request = self.selection
+        self._ci.verify_remote(self._sha, request["token"])
+        source = self.get(f"/actions/runs/{PRODUCT_CI}")
+        require(source.get("head_sha") == SOURCE_SHA and source.get("head_branch") == "main"
+                and source.get("event") == "push" and source.get("conclusion") == "success",
+                "stage_product_ci_unverified")
+        transport.git("merge-base", "--is-ancestor", SOURCE_SHA, self._sha)
+        require(not transport.git("diff", "--name-only", SOURCE_SHA, self._sha, "--",
+                                  "backend", "frontend", "docker").strip(), "stage_product_changed")
+        title = "Selective API 0138 stage " + request["fingerprint"]
+        require(matches_run(self.get(f"/actions/runs/{request['run_id']}"), self._sha,
+                            WORKFLOW, "in_progress", title), "stage_run_unverified")
+        self._review(request["run_id"], "production")
+        self._fingerprints = {"stage": request["fingerprint"]}
+        self._validated = True
+        self.check()
+
+    def check(self):
+        self.authorize("stage", self._sha, self.selection["fingerprint"])
+
+
+def main(support):
+    try:
+        os.umask(0o077)
+        line = sys.stdin.buffer.readline(16385)
+        require(line.endswith(b"\n") and len(line) <= 16384 and not sys.stdin.buffer.read(1),
+                "stage_request_invalid")
+        request = json.loads(line)
+        approval = Approval(request, support)
+        approval.validate()
+        print(json.dumps(prepare_candidates(approval, request["fingerprint"]), sort_keys=True))
+        return 0
+    except Exception:  # noqa: BLE001 - host details and credentials are private.
+        print('{"status":"refused","error":"selective_api_stage_failed"}')
+        return 1

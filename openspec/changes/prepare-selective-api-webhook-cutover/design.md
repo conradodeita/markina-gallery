@@ -1,0 +1,29 @@
+## Context
+
+A leitura de produção confirmou os dois canais habilitados, as mesmas opções dos ensaios sintéticos e o destino interno api. O Evolution retorna webhookByEvents e webhookBase64 na leitura e recebe byEvents e base64 na gravação.
+
+## Decisions
+
+O componente SHALL tratar somente LEGACY_A e PILOT_B. O destino SHALL passar do alias api ao alias interno api-31b8396d na mesma porta e rota. O componente recebe o transporte autenticado, a verificação do guard e o journal do publicador. Ele SHALL registrar intenção antes de escrever, preservar headers e eventos e exigir leitura posterior. O journal não recebe headers nem credenciais.
+
+A API antiga SHALL permanecer acessível enquanto o publicador revisa a confirmação final. Uma falha depois de uma tentativa de escrita SHALL iniciar a reversão em ordem inversa. O componente só poderá reescrever um canal quando o estado observado corresponder ao original ou ao estado esperado da transição. Se houver divergência externa, o publicador SHALL preservar as duas APIs e pedir recuperação supervisionada.
+
+Este componente não dispõe de entrada executável de produção. O fluxo final ainda exige transporte e journal operacionais, validação da candidata, troca pública, aprovação separada e ensaio da composição.
+
+O supervisor SHALL iniciar a candidata em um alias exclusivo, manter a API anterior acessível e conferir sua identidade antes de cada efeito. Depois de validar a saúde da candidata, SHALL operar a migração dos webhooks e a mudança das duas rotas públicas como uma transação com reversão. O supervisor registra a intenção antes de recarregar o proxy, restaura o proxy se a verificação pública falhar e preserva ambas as APIs se o estado do proxy ou do provedor ficar incerto. O procedimento de retirada da API anterior permanece sujeito à confirmação das conexões e do estado observado.
+
+### Evidência da composição no laboratório
+
+O supervisor coordenou o Nginx com a transação simulada do Evolution. O ensaio usou os bytes da configuração ativa, confirmou a publicação e provocou uma falha para verificar a reversão do proxy e dos dois webhooks. O alvo original permaneceu disponível e o proxy continuou bloqueando a rota interna ao público. A escrita local em Linux preservou o inode e recusou deriva. Evidência operacional: publication-composition.json no acervo privado.
+
+### Bloqueio de materialização no Oracle
+
+O arquivo /etc/nginx/conf.d/default.conf do proxy está montado somente leitura a partir de docker/nginx/nginx.conf no checkout de produção. A leitura confirmou que o arquivo rastreado está limpo e que o arquivo de configuração principal depende do recibo de proveniência do proxy. Alterar a origem do bind diretamente deixaria o checkout divergente. A atualização do catálogo de publicação exige uma materialização operacional suportada do proxy e uma prova de reversão. Este PR mantém a execução em produção pendente.
+
+### Materialização operacional do proxy
+
+O proxy candidato SHALL usar um bundle privado imutável fora do checkout, com os três arquivos de configuração vinculados a hashes. O bundle SHALL preservar nginx.conf e mime.types e alterar somente os dois upstreams da API no default.conf. O candidato tem alias próprio, sem portas no host. O proxy antigo permanece disponível para reversão.
+
+O roteamento do edge SHALL limitar a troca aos arquivos da Markina e do wildcard que foram inventariados. Alterações de origem, configuração ou domínio SHALL recusar o corte. A operação não altera certificados nem outros hosts do NPM. O ensaio SHALL verificar a troca e a reversão com a instância original em execução.
+
+O modelo da API candidata SHALL preservar a configuração ativa e os volumes, alterar apenas as três URLs de webhook previstas e remover aliases do serviço ativo. O modelo do proxy SHALL montar exclusivamente os três arquivos versionados, no modo somente leitura. As duas instâncias SHALL ficar sem portas publicadas e sem os rótulos de serviço do Compose ativo. O publicador deverá vincular seus IDs ao journal e confirmar a identidade sob o mesmo lock do inventário.
