@@ -9,6 +9,8 @@ from scripts.selective_api_oracle_stage import INVENTORY_SUPPORT_SHA, STATE, ins
 from scripts.selective_api_stage_models import require
 from scripts.selective_recovery_0138_inventory import HTTP, capture, inventory, status
 
+WILDCARD_DENIAL = "https://wildcard-acceptance-20261223.pickyourpic.com.br/api/health"
+
 
 def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_transport, webhook_secrets,
                       verify_ingress):
@@ -36,7 +38,7 @@ def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_transport, we
 
         def check_ingress(candidate):
             guard()
-            require(all(status(url) == expected for url, expected in HTTP.items()),
+            require(all(status(url) == expected for url, expected in {**HTTP, WILDCARD_DENIAL: 403}.items()),
                     "selective_publish_public_contract_changed")
             verify_ingress(candidate)
             require(capture(inspect) == before, "selective_publish_originals_changed")

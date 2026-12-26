@@ -33,3 +33,5 @@ A composição do publicador confere o recibo antes de registrar efeitos, prepar
 O adaptador do edge vincula as operações ao ID, à imagem e ao bind /data observados no Oracle. Dois testes verificaram a recusa por deriva e o escopo dos comandos e da escrita. A chamada desse adaptador pelo executor autorizado e a verificação HTTPS do corte ficam pendentes.
 
 O adaptador do executor liga o lock do Oracle a uma nova leitura do inventário, ao journal e às verificações públicas antes de considerar o corte validado. A entrada protegida que valida a aprovação de publicação, o transporte Evolution na rede da API e a prova do hostname wildcard ainda precisam ser ligados antes de habilitar o workflow de corte.
+
+O executor usa a sonda HTTPS do tenant sintético suspenso para verificar a negativa do wildcard após troca ou reversão. A leitura pública confirmou HTTP 403 com TLS válido antes da troca. Essa sonda SHALL continuar recusando o hostname suspenso e não substitui o aceite de um hostname autorizado.
