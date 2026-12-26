@@ -16,7 +16,7 @@ def test_prepare_bundle_is_content_addressed_and_never_rewrites(tmp_path, monkey
     assert first.name == bundle.canonical_hash(manifest)
     assert (first / "nginx.conf").read_bytes() == source["nginx.conf"]
     assert (first / "mime.types").read_bytes() == source["mime.types"]
-    assert (first / "default.conf").read_bytes().count(b"proxy_pass http://api-31b8396d:8000;") == 2
+    assert (first / "default.conf").read_bytes().count(b"proxy_pass http://api-15f4024c:8000;") == 2
     with pytest.raises(FileExistsError):
         bundle.prepare_proxy_bundle(parent, source)
     with pytest.raises(bundle.BundleError, match="proxy_source_drift"):

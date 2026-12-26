@@ -37,3 +37,5 @@ O executor no Oracle SHALL conferir o ID, a imagem e a montagem /data do NPM ant
 A validação protegida usa workflow separado da publicação. Ela SHALL conferir a autorização de validação, o fingerprint do inventário, a leitura autenticada do host 3 do NPM e as respostas HTTPS de um hostname ativo autorizado e da sonda suspensa. A validação SHALL usar somente GET e SHALL preservar as rotas existentes.
 
 A publicação SHALL usar sondas positivas e negativas com hostnames distintos. Durante a janela autorizada do tenant sintético, o endereço reativado SHALL responder HTTP 200 e o hostname de controle desconhecido SHALL responder HTTP 403. A suspensão posterior do tenant sintético SHALL ser confirmada por HTTP 403.
+
+A revisão ARM64 15f4024c SHALL ser vinculada ao inventário pelas identidades locais das duas imagens verificadas. A preparação SHALL usar aliases distintos dos candidatos anteriores e materializar um novo bundle, preservando contêineres, recibos e configuração da preparação anterior.

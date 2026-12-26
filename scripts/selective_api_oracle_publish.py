@@ -5,7 +5,7 @@ from scripts.owner_wallet_release_journal import ReleaseJournal
 from scripts.owner_wallet_release_stage import docker
 from scripts.selective_api_cutover import PreparedCutover, publish
 from scripts.selective_api_oracle_edge import NPM_NAME, oracle_edge
-from scripts.selective_api_oracle_stage import INVENTORY_SUPPORT_SHA, STATE, inspect
+from scripts.selective_api_oracle_stage import STATE, inspect
 from scripts.selective_api_private_evolution import PrivateEvolutionTransport, expected_webhook_secrets
 from scripts.selective_api_stage import verify_stage_health, verify_stage_receipt
 from scripts.selective_api_stage_models import API_ALIAS, require
@@ -26,7 +26,7 @@ def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_source,
     with host.lock():
         guard()
         before = capture(inspect)
-        require(inventory(INVENTORY_SUPPORT_SHA, inspect)["fingerprint"] == fingerprint
+        require(inventory(approval.selection["sha"], inspect)["fingerprint"] == fingerprint
                 and capture(inspect) == before, "selective_publish_inventory_changed")
 
         journal = ReleaseJournal(STATE, fingerprint)

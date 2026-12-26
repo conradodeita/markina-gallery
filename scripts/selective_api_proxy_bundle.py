@@ -7,7 +7,7 @@ from pathlib import Path
 from scripts.selective_api_proxy_config import candidate_config
 from scripts.selective_recovery_0138_inventory import canonical_hash
 
-PROXY_ALIAS = "markina-0138-bridge"
+PROXY_ALIAS = "markina-0138-15f4024c"
 FILES = {
     "nginx.conf": "4dee6b0c7c8278f6a9b827261c25d3215c9ea8955e41ff7fe3eabdd5297edce7",
     "mime.types": "6f95d1d7d75e3c072907d845622a69d23110d1266c16ff122b3109b8b21f3ae9",
@@ -16,11 +16,11 @@ FILES = {
 EDGE = {
     "custom/http_top.conf": (
         "8ceb0cc4279c939ad92abadf4afaa0a4c5c913f4df871802847454637ff1c26a",
-        b"proxy_pass http://markina-homolog-nginx:80", b"proxy_pass http://markina-0138-bridge:80", 2,
+        b"proxy_pass http://markina-homolog-nginx:80", b"proxy_pass http://markina-0138-15f4024c:80", 2,
     ),
     "proxy_host/3.conf": (
         "8b436ce64af9ce1c96a5bcb491740fe0f453e3598467a3c7a699c0d524ff31e5",
-        b'set $server         "markina-homolog-nginx";', b'set $server         "markina-0138-bridge";', 1,
+        b'set $server         "markina-homolog-nginx";', b'set $server         "markina-0138-15f4024c";', 1,
     ),
 }
 MAX_FILE_BYTES = 65536

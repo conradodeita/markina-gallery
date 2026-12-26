@@ -13,8 +13,8 @@ from scripts.selective_api_proxy_config import (
 def test_candidate_config_changes_only_the_two_reviewed_upstreams():
     original = (Path(__file__).resolve().parents[1] / "docker/nginx/nginx.conf").read_bytes().replace(b"\r\n", b"\n")
     replacement = candidate_config(original)
-    assert replacement.count(b"proxy_pass http://api-31b8396d:8000;") == 2
-    assert replacement.replace(b"proxy_pass http://api-31b8396d:8000;", b"proxy_pass http://api:8000;") == original
+    assert replacement.count(b"proxy_pass http://api-15f4024c:8000;") == 2
+    assert replacement.replace(b"proxy_pass http://api-15f4024c:8000;", b"proxy_pass http://api:8000;") == original
     with pytest.raises(ProxyConfigError, match="proxy_config_unreviewed"):
         candidate_config(original + b"\n")
 

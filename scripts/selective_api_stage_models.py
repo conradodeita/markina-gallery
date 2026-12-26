@@ -14,10 +14,10 @@ from scripts.selective_api_proxy_bundle import (
 from scripts.selective_api_webhook_cutover import CANDIDATE_URL, ORIGINAL_URL
 from scripts.selective_recovery_0138_inventory import CANDIDATES, canonical_hash
 
-API_ALIAS = "api-31b8396d"
+API_ALIAS = "api-15f4024c"
 IMAGE_BEFORE = "sha256:ad92bbbdbee538f8e49ac22cbe6f5db652023e0f0cfff5f6a9ac4ff94e2adc8e"
 PROXY_IMAGE = "sha256:96868d9fa38f469a86d2f25787e43ee9ad330339d30be260aa9f5a338bb03751"
-BUNDLE = "e9f9ac902ac7c8ff2af761b0c5996fa936f272f3cc94440cfcfd7a911e5ef5d1"
+BUNDLE = "4dfff4ce248064be1c8363d717c370cef1f3893db6ef8852358eea824739327f"
 API_NETWORK = "markina-gallery_internal"
 EDGE_NETWORK = "npm-network"
 MARKER = "io.pickyourpic.selective-api-release"

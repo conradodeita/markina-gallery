@@ -13,7 +13,6 @@ from scripts.selective_api_stage_models import BUNDLE, PROXY_MOUNTS, require
 from scripts.selective_recovery_0138_inventory import SOURCE_SHA, capture, inventory
 
 STATE = Path("/var/lib/markina-gallery/deploy-state/selective-api-0138")
-INVENTORY_SUPPORT_SHA = "9d8ebdd0021ce143c6e63f4efc804994e8211c6b"
 EDGE_CONTAINER = "nginx-proxy-manager"
 
 
@@ -36,7 +35,7 @@ def prepare_candidates(approval, fingerprint):
 
     with host.lock():
         guard()
-        observed = inventory(INVENTORY_SUPPORT_SHA, inspect)
+        observed = inventory(approval.selection["sha"], inspect)
         require(observed["fingerprint"] == fingerprint, "stage_inventory_changed")
         before = capture(inspect)
         api = inspect_one(before[0]["container"])
@@ -62,7 +61,7 @@ def prepare_candidates(approval, fingerprint):
                                       create=create_container, inspect=inspect_one,
                                       guard=guard, journal=journal.record)
         guard()
-        require(inventory(INVENTORY_SUPPORT_SHA, inspect)["fingerprint"] == fingerprint,
+        require(inventory(approval.selection["sha"], inspect)["fingerprint"] == fingerprint,
                 "stage_active_services_changed")
         journal.record("staged_without_traffic", candidates)
         candidates = verify_stage_receipt(journal, (api["Id"], proxy["Id"]), fingerprint=fingerprint,

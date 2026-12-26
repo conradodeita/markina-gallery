@@ -12,10 +12,14 @@ from scripts.selective_api_stage_models import require
 from scripts.selective_recovery_0138_inventory import SOURCE_SHA
 
 WORKFLOW = ".github/workflows/selective-api-0138-stage.yml"
-PRODUCT_CI = 51765083414
+PRODUCT_CI = 51939947241
 
 
 class Approval(transport.GitHubApproval):
+    workflow = WORKFLOW
+    operation = "stage"
+    allowed_product_differences = frozenset()
+
     def __init__(self, request, support):
         require(isinstance(request, dict) and set(request) == {"sha", "fingerprint", "run_id", "token"},
                 "stage_request_invalid")
@@ -27,6 +31,7 @@ class Approval(transport.GitHubApproval):
         self.selection = request
 
     def validate(self):
+        self._validated = False
         request = self.selection
         self._ci.verify_remote(self._sha, request["token"])
         source = self.get(f"/actions/runs/{PRODUCT_CI}")

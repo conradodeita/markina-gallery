@@ -10,7 +10,7 @@ from hmac import compare_digest
 
 BINDINGS = ("LEGACY_A", "PILOT_B")
 ORIGINAL_URL = "http://api:8000/internal/whatsapp/webhook"
-CANDIDATE_URL = "http://api-31b8396d:8000/internal/whatsapp/webhook"
+CANDIDATE_URL = "http://api-15f4024c:8000/internal/whatsapp/webhook"
 EVENTS = frozenset({"MESSAGES_UPDATE", "SEND_MESSAGE_UPDATE", "CONNECTION_UPDATE"})
 HEADER = "X-Markina-Webhook-Secret"
 EVOLUTION_ORIGIN = "http://evolution-api:8080"
