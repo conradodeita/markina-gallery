@@ -8,7 +8,7 @@ from scripts.owner_wallet_release_docker import WalletDockerHost, create_contain
 from scripts.owner_wallet_release_journal import ReleaseJournal
 from scripts.owner_wallet_release_stage import docker
 from scripts.selective_api_proxy_bundle import EDGE, prepare_proxy_bundle, render_edge
-from scripts.selective_api_stage import stage_candidates
+from scripts.selective_api_stage import stage_candidates, verify_stage_receipt
 from scripts.selective_api_stage_models import BUNDLE, PROXY_MOUNTS, require
 from scripts.selective_recovery_0138_inventory import SOURCE_SHA, capture, inventory
 
@@ -65,5 +65,7 @@ def prepare_candidates(approval, fingerprint):
         require(inventory(INVENTORY_SUPPORT_SHA, inspect)["fingerprint"] == fingerprint,
                 "stage_active_services_changed")
         journal.record("staged_without_traffic", candidates)
+        candidates = verify_stage_receipt(journal, (api["Id"], proxy["Id"]), fingerprint=fingerprint,
+                                          inspect=inspect_one)
         return {"status": "staged_without_traffic", "fingerprint": fingerprint,
                 "bundle": BUNDLE, "candidates": candidates}

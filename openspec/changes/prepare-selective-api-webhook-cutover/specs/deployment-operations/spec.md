@@ -38,3 +38,7 @@ A troca do destino do host Markina SHALL usar o contrato de atualização do Ngi
 #### Scenario: Alteração de host aprovada
 - **WHEN** a identidade do host 3 e o destino original correspondem à revisão preparada
 - **THEN** o publicador SHALL atualizar somente forward_host e conferir o host por leitura posterior.
+
+#### Scenario: Recibo de preparação conferido antes do corte
+- **WHEN** o publicador retoma uma preparação já executada
+- **THEN** SHALL conferir sob lock o fingerprint, o bundle, os IDs originais e os IDs saudáveis dos dois candidatos registrados no journal. Uma preparação incompleta ou um journal com eventos posteriores SHALL impedir a retomada pelo caminho de primeira publicação.
