@@ -11,7 +11,7 @@ from scripts.selective_api_stage import verify_stage_health, verify_stage_receip
 from scripts.selective_api_stage_models import API_ALIAS, require
 from scripts.selective_recovery_0138_inventory import HTTP, capture, inventory, status
 
-WILDCARD_DENIAL = "https://wildcard-acceptance-20261223.pickyourpic.com.br/api/health"
+WILDCARD_DENIAL = "https://saas-readiness-probe-20261108.pickyourpic.com.br/api/health"
 
 
 def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_source,

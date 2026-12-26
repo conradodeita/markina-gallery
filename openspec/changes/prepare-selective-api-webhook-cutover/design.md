@@ -35,3 +35,5 @@ O corte SHALL reaproveitar o recibo final da preparação, vinculado aos IDs dos
 O executor no Oracle SHALL conferir o ID, a imagem e a montagem /data do NPM antes de atuar. A escrita direta SHALL alcançar exclusivamente custom/http_top.conf e conferir o conteúdo anterior no mesmo arquivo. O arquivo gerado do host Markina SHALL continuar sob gerenciamento do NPM.
 
 A validação protegida usa workflow separado da publicação. Ela SHALL conferir a autorização de validação, o fingerprint do inventário, a leitura autenticada do host 3 do NPM e as respostas HTTPS de um hostname ativo autorizado e da sonda suspensa. A validação SHALL usar somente GET e SHALL preservar as rotas existentes.
+
+A publicação SHALL usar sondas positivas e negativas com hostnames distintos. Durante a janela autorizada do tenant sintético, o endereço reativado SHALL responder HTTP 200 e o hostname de controle desconhecido SHALL responder HTTP 403. A suspensão posterior do tenant sintético SHALL ser confirmada por HTTP 403.
