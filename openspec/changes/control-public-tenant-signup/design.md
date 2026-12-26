@@ -60,3 +60,5 @@ O adaptador do worker SHALL criar a substituição parada e registrar seu ID ant
 O inventário protegido SHALL executar a leitura na revisão verificada pela CI do canal e emitir somente o fingerprint, as identidades dos serviços e as sondas HTTP. O inventário SHALL recusar o estado em que a configuração pública do cadastro esteja acessível.
 
 A preparação da API SHALL criar e iniciar somente o candidato de alias privado, verificar o ID da imagem, o ambiente, a rede e a montagem privada do Turnstile. A candidata SHALL responder às sondas privadas de saúde e de cadastro fechado antes de ficar elegível para a troca de rota.
+
+A configuração candidata do proxy SHALL partir do bundle publicado e aprovado. Apenas as duas diretivas de upstream da API SHALL mudar. O bundle publicado SHALL permanecer íntegro para reversão.
