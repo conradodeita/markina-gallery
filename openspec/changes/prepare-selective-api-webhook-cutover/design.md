@@ -31,3 +31,5 @@ O modelo da API candidata SHALL preservar a configuração ativa e os volumes, a
 O arquivo proxy_host/3.conf é gerado pelo Nginx Proxy Manager. A troca definitiva do host Markina SHALL atualizar exclusivamente forward_host pelo contrato administrativo do NPM, com leitura e reversão do mesmo host. A edição direta desse arquivo não é um mecanismo de publicação. A rota wildcard continua no arquivo customizado e SHALL ser tratada separadamente sob o mesmo guard. Nenhuma credencial administrativa do NPM deverá ser lida do banco ou incorporada ao repositório.
 
 O corte SHALL reaproveitar o recibo final da preparação, vinculado aos IDs dos originais e dos candidatos. A validação SHALL usar o leitor seguro do journal e ocorrer sob o lock de produção. O caminho de primeira publicação SHALL recusar recibos incompletos ou journals com efeitos posteriores, que exigem reconciliação própria.
+
+O executor no Oracle SHALL conferir o ID, a imagem e a montagem /data do NPM antes de atuar. A escrita direta SHALL alcançar exclusivamente custom/http_top.conf e conferir o conteúdo anterior no mesmo arquivo. O arquivo gerado do host Markina SHALL continuar sob gerenciamento do NPM.
