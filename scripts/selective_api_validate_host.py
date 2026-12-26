@@ -19,7 +19,7 @@ def main(support, *, webhook_source):
         line = sys.stdin.buffer.readline(16385)
         require(line.endswith(b"\n") and len(line) <= 16384 and not sys.stdin.buffer.read(1),
                 "validation_request_invalid")
-        request, hostname, credential = publication_request(json.loads(line), allow_suspended_probe=True)
+        request, hostname, credential = publication_request(json.loads(line))
         approval = ReadOnlyApproval(request, support, hostname)
         phase = "approval"
         approval.validate()
