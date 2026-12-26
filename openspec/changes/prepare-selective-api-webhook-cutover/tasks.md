@@ -35,3 +35,5 @@ O adaptador do edge vincula as operações ao ID, à imagem e ao bind /data obse
 O adaptador do executor liga o lock do Oracle a uma nova leitura do inventário, ao journal e às verificações públicas antes de considerar o corte validado. A entrada protegida que valida a aprovação de publicação, o transporte Evolution na rede da API e a prova do hostname wildcard ainda precisam ser ligados antes de habilitar o workflow de corte.
 
 O executor usa a sonda HTTPS do tenant sintético suspenso para verificar a negativa do wildcard após troca ou reversão. A leitura pública confirmou HTTP 403 com TLS válido antes da troca. Essa sonda SHALL continuar recusando o hostname suspenso e não substitui o aceite de um hostname autorizado.
+
+A autorização de publicação é vinculada ao workflow de corte, ao fingerprint e à aprovação do proprietário no ambiente production. Uma aprovação da preparação não habilita publicação. O workflow de corte permanece pendente até a ligação do transporte privado e das sondas operacionais.
