@@ -56,3 +56,5 @@ O supervisor SHALL conferir o fingerprint e o cadastro fechado antes de qualquer
 O corpo de criação SHALL preservar o HostConfig e os IDs das redes. A API de prova SHALL receber alias privado distinto do serviço ativo. O modelo do worker SHALL preservar os aliases operacionais e só poderá ser iniciado após a parada confirmada do original. Endereçamento estático e opções de rede não revisadas SHALL recusar a preparação.
 
 O adaptador do worker SHALL criar a substituição parada e registrar seu ID antes de drenar a instância original. A promoção SHALL conferir a parada da origem antes de transferir o nome operacional e iniciar a substituição. Na reversão, SHALL parar a substituição antes de restaurar o nome e a execução da origem.
+
+O inventário protegido SHALL executar a leitura na revisão verificada pela CI do canal e emitir somente o fingerprint, as identidades dos serviços e as sondas HTTP. O inventário SHALL recusar o estado em que a configuração pública do cadastro esteja acessível.
