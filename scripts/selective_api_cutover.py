@@ -3,7 +3,9 @@
 from contextlib import AbstractContextManager
 from typing import Protocol
 
-from scripts.selective_api_webhook_cutover import WebhookCutoverError
+from scripts.selective_api_stage import verify_stage_health, verify_stage_receipt
+from scripts.selective_api_stage_models import API_ALIAS
+from scripts.selective_api_webhook_cutover import WebhookCutoverError, migrate
 
 
 class PublicationError(RuntimeError):
@@ -58,3 +60,47 @@ def publish(runtime: Cutover) -> str:
         if proxy_touched:
             raise PublicationError("api_publication_rolled_back") from None
         raise PublicationError("api_publication_refused") from None
+
+
+class PreparedCutover:
+    """Compose the staged receipt, managed edge and Evolution under the host guard."""
+
+    def __init__(self, *, guard, journal, originals, fingerprint, inspect, edge,
+                 webhook_transport, webhook_secrets, verify_public, verify_original):
+        self.check_approval = guard
+        self.record = journal.record
+        self.verify_public = verify_public
+        self.verify_original = verify_original
+        self._journal = journal
+        self._originals = originals
+        self._fingerprint = fingerprint
+        self._inspect = inspect
+        self._edge = edge
+        self._webhook_transport = webhook_transport
+        self._webhook_secrets = webhook_secrets
+
+    def stage(self):
+        self.check_approval()
+        self._candidates = verify_stage_receipt(
+            self._journal, self._originals, fingerprint=self._fingerprint, inspect=self._inspect,
+        )
+        self._edge.prepare()
+        return self._candidates[API_ALIAS]
+
+    def verify_candidate(self, candidate):
+        self.check_approval()
+        if self._candidates[API_ALIAS] != candidate:
+            raise PublicationError("api_candidate_identity_changed")
+        verify_stage_health(self._candidates, fingerprint=self._fingerprint, inspect=self._inspect)
+
+    def migrate_webhooks(self):
+        return migrate(self._webhook_secrets, read=self._webhook_transport.read,
+                       write=self._webhook_transport.write, guard=self.check_approval,
+                       journal=self.record)
+
+    def switch_public(self, candidate):
+        self.check_approval()
+        self._edge.switch()
+
+    def restore_public(self):
+        self._edge.restore()

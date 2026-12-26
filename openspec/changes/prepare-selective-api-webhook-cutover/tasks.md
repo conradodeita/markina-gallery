@@ -27,3 +27,5 @@ O adaptador de staging reutiliza o lock, journal, criação protegida do Docker 
 - [ ] 4.2 Conectar o acesso administrativo autorizado, o arquivo wildcard e a aprovação ao supervisor de publicação.
 
 Seis testes verificaram a atualização exclusiva de forward_host, a leitura posterior, reversão em resposta ambígua, recusa de deriva ou domínio alheio e coordenação com o arquivo wildcard. O token administrativo deverá ser entregue por meio protegido quando o publicador for integrado. Nenhuma chamada autenticada foi feita ao NPM de produção.
+
+A composição do publicador confere o recibo antes de registrar efeitos, prepara o edge antes de migrar os webhooks e revalida a saúde dos IDs registrados durante o corte. O teste integrado com o contrato do NPM e o Evolution simulado verificou a publicação e a restauração dos dois destinos públicos e dos dois webhooks após falha de saúde. A ligação executável ao Oracle, a credencial do NPM e a validação operacional continuam pendentes.

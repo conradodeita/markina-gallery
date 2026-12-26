@@ -84,3 +84,58 @@ def test_publication_exception_restores_old_proxy_and_webhook_destinations(failu
     assert all(value["url"] == "http://api:8000/internal/whatsapp/webhook"
                for value in runtime.provider.settings.values())
     assert runtime.events[-2:] == ["traffic_restored", "original_healthy"]
+
+
+@pytest.mark.parametrize("public_healthy", [True, False])
+def test_prepared_cutover_composes_managed_edge_with_evolution(monkeypatch, public_healthy):
+    from types import SimpleNamespace
+
+    from scripts import selective_api_cutover as cutover
+    from scripts import selective_api_proxy_bundle as bundle
+    from scripts.selective_api_managed_proxy_host import ORIGINAL_ALIAS, PersistedEdgeHandoff
+    from scripts.selective_api_webhook_cutover import CANDIDATE_URL, ORIGINAL_URL
+    from scripts.test_selective_api_managed_proxy_host import Fixture
+
+    npm = Fixture()
+    provider = ProviderFixture()
+    name = PersistedEdgeHandoff.WILDCARD
+    _, old, new, count = bundle.EDGE[name]
+    source = b"\n".join([old] * count)
+    monkeypatch.setitem(bundle.EDGE, name, (bundle.digest(source), old, new, count))
+    wildcard = {name: source}
+
+    def replace(path, expected, desired):
+        assert wildcard[path] == expected
+        wildcard[path] = desired
+
+    def guard():
+        return None
+
+    def record(event, detail):
+        provider.journal.append((event, detail))
+
+    edge = PersistedEdgeHandoff(npm.handoff(), wildcard.__getitem__, replace, guard, guard, guard, record)
+    monkeypatch.setattr(cutover, "verify_stage_receipt", lambda *_args, **_kwargs: {cutover.API_ALIAS: "candidate"})
+    monkeypatch.setattr(cutover, "verify_stage_health", lambda *_args, **_kwargs: None)
+
+    def verify_public(_candidate):
+        assert all(item["url"] == CANDIDATE_URL for item in provider.settings.values())
+        assert npm.current["forward_host"] == bundle.PROXY_ALIAS
+        assert wildcard[name] == source.replace(old, new)
+        if not public_healthy:
+            raise RuntimeError("synthetic health failure")
+
+    runtime = cutover.PreparedCutover(
+        guard=guard, journal=SimpleNamespace(record=record), originals=("api", "proxy"),
+        fingerprint="synthetic", inspect=None, edge=edge, webhook_transport=provider,
+        webhook_secrets=provider.secrets, verify_public=verify_public, verify_original=guard,
+    )
+
+    if public_healthy:
+        assert publish(runtime) == "candidate"
+    else:
+        with pytest.raises(PublicationError, match="api_publication_rolled_back"):
+            publish(runtime)
+        assert npm.current["forward_host"] == ORIGINAL_ALIAS
+        assert wildcard[name] == source
+        assert all(item["url"] == ORIGINAL_URL for item in provider.settings.values())

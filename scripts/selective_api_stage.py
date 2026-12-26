@@ -96,6 +96,11 @@ def verify_stage_receipt(journal, originals, *, fingerprint, inspect):
     expected.append(("staged_without_traffic", candidates))
     require(rows == expected, "stage_receipt_sequence_changed")
 
+    verify_stage_health(candidates, fingerprint=fingerprint, inspect=inspect)
+    return candidates
+
+
+def verify_stage_health(candidates, *, fingerprint, inspect):
     for alias, image, networks in (
         (API_ALIAS, CANDIDATES["api"], {API_NETWORK}),
         (PROXY_ALIAS, PROXY_IMAGE, {API_NETWORK, EDGE_NETWORK}),
@@ -106,4 +111,3 @@ def verify_stage_receipt(journal, originals, *, fingerprint, inspect):
                 and item["State"].get("Health", {}).get("Status") == "healthy",
                 "stage_receipt_candidate_unhealthy")
         verify_staged(item, alias=alias, image=image, fingerprint=fingerprint, networks=networks)
-    return candidates
