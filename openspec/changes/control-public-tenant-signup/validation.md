@@ -49,3 +49,5 @@ A API e o worker geral estão saudáveis e usam snapshots Compose distintos, de 
 ### Custódia do Turnstile
 
 O painel Cloudflare confirmou o widget do cadastro para pickyourpic.com.br, modo Managed e sem Pre-clearance. O proprietário guardou a chave no Bitwarden e a transferiu ao Oracle por SSH interativo com entrada oculta. A verificação no Oracle confirmou arquivo regular, proprietário root, modo 0600 e formato esperado, sem registrar seu conteúdo. O controle global permanece desativado no banco. O segredo está em custódia operacional e a integração com a API ainda depende da troca protegida da configuração.
+
+O inventário da configuração foi implementado para a topologia publicada da revisão 15f4024c. A inspeção do Oracle confirmou as redes e os aliases em uso. Cinco testes locais cobriram a projeção da configuração, a recusa por deriva e a ausência de segredos no recibo. Ainda falta ligar a projeção aos efeitos protegidos, incluindo parada controlada do worker, preparação da API e reversão do roteamento.

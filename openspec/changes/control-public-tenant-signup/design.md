@@ -44,3 +44,9 @@
 ### Integração protegida da chave
 
 A API SHALL aceitar a chave do Turnstile por arquivo privado montado somente para leitura. O valor MUST permanecer fora dos metadados de ambiente do Docker. Preservar a variável legada para as instalações existentes e recusar configuração ambígua ao informar ambos os canais. Validar o artefato antes da troca, preservar a API anterior e confirmar que o controle global permanece fechado.
+
+## Configuração da API publicada e do worker geral
+
+A liberação operacional SHALL alterar exclusivamente as quatro flags operacionais da API e a flag de retenção do worker geral. O preparo SHALL recusar entradas duplicadas dessas flags. As demais entradas e as identidades dos serviços MUST ser preservadas. A troca SHALL verificar a retenção com o cadastro ainda fechado antes de habilitar o controle do proprietário.
+
+O inventário da troca SHALL vincular os contêineres ativos da API, do proxy e do worker ao fingerprint. O proxy SHALL permanecer disponível e manter seus binds e redes. O modelo da troca SHALL preservar as imagens, a montagem privada do Turnstile e os aliases em uso. A atualização do worker SHALL impedir sobreposição do consumo da fila.
