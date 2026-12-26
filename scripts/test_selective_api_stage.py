@@ -70,3 +70,40 @@ def test_stage_refuses_create_with_unexpected_published_port(monkeypatch, tmp_pa
     with pytest.raises(models.StageError, match="stage_create_unverified"):
         engine.stage(tmp_path)
     assert not any(args[0] == "start" for args in engine.actions)
+
+
+def test_stage_receipt_binds_order_and_running_identity(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(models, "bundle_mounts", lambda _path: ["/fixture/nginx.conf:/etc/nginx/nginx.conf:ro"])
+    engine = Engine()
+    candidates = engine.stage(tmp_path)
+    originals = ("a" * 64, "b" * 64)
+    events = [
+        ("prepared", {"mode": "stage", "source_sha": "31b8396decc86cacef1947eb267b90f5d3828260",
+                      "bundle": models.BUNDLE, "originals": list(originals)}),
+        ("proxy_bundle_intent", models.BUNDLE),
+        ("proxy_bundle_ready", models.BUNDLE),
+        *engine.journal,
+        ("staged_without_traffic", candidates),
+    ]
+    receipt = SimpleNamespace(
+        fingerprint="f" * 64,
+        read=lambda: [{"event": event, "detail": detail} for event, detail in events],
+    )
+
+    def verify():
+        return staging.verify_stage_receipt(receipt, originals, fingerprint="f" * 64, inspect=engine.inspect)
+
+    assert verify() == candidates
+    events.insert(-1, ("stage_healthy", {"name": models.API_ALIAS, "id": candidates[models.API_ALIAS]}))
+    with pytest.raises(models.StageError, match="stage_receipt_sequence_changed"):
+        verify()
+    events.pop(-2)
+    events.append(("api_proxy_switch_intent", candidates[models.API_ALIAS]))
+    with pytest.raises(models.StageError, match="stage_receipt_not_ready"):
+        verify()
+    events.pop()
+    engine.records[candidates[models.API_ALIAS]]["State"]["Health"]["Status"] = "unhealthy"
+    with pytest.raises(models.StageError, match="stage_receipt_candidate_unhealthy"):
+        verify()
