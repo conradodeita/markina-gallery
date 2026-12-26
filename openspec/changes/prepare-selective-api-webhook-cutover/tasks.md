@@ -37,3 +37,5 @@ O adaptador do executor liga o lock do Oracle a uma nova leitura do inventário,
 O executor usa a sonda HTTPS do tenant sintético suspenso para verificar a negativa do wildcard após troca ou reversão. A leitura pública confirmou HTTP 403 com TLS válido antes da troca. Essa sonda SHALL continuar recusando o hostname suspenso e não substitui o aceite de um hostname autorizado.
 
 A autorização de publicação é vinculada ao workflow de corte, ao fingerprint e à aprovação do proprietário no ambiente production. Uma aprovação da preparação não habilita publicação. O workflow de corte permanece pendente até a ligação do transporte privado e das sondas operacionais.
+
+O executor monta o transporte Evolution com o blob revisado e o ID da API candidata do recibo. As leituras e escritas usam a rede privada da candidata, com revalidação do lock e dos contêineres antes da chamada. O JSON segue pela entrada padrão, e o teste verifica que o segredo não aparece nos argumentos do processo. O bootstrap ainda precisa fornecer o blob e os valores esperados de autenticação pelo caminho protegido.
