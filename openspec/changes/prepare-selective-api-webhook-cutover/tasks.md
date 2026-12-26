@@ -31,3 +31,5 @@ Seis testes verificaram a atualização exclusiva de forward_host, a leitura pos
 A composição do publicador confere o recibo antes de registrar efeitos, prepara o edge antes de migrar os webhooks e revalida a saúde dos IDs registrados durante o corte. O teste integrado com o contrato do NPM e o Evolution simulado verificou a publicação e a restauração dos dois destinos públicos e dos dois webhooks após falha de saúde. A ligação executável ao Oracle, a credencial do NPM e a validação operacional continuam pendentes.
 
 O adaptador do edge vincula as operações ao ID, à imagem e ao bind /data observados no Oracle. Dois testes verificaram a recusa por deriva e o escopo dos comandos e da escrita. A chamada desse adaptador pelo executor autorizado e a verificação HTTPS do corte ficam pendentes.
+
+O adaptador do executor liga o lock do Oracle a uma nova leitura do inventário, ao journal e às verificações públicas antes de considerar o corte validado. A entrada protegida que valida a aprovação de publicação, o transporte Evolution na rede da API e a prova do hostname wildcard ainda precisam ser ligados antes de habilitar o workflow de corte.
