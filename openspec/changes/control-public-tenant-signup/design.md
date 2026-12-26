@@ -58,3 +58,5 @@ O corpo de criação SHALL preservar o HostConfig e os IDs das redes. A API de p
 O adaptador do worker SHALL criar a substituição parada e registrar seu ID antes de drenar a instância original. A promoção SHALL conferir a parada da origem antes de transferir o nome operacional e iniciar a substituição. Na reversão, SHALL parar a substituição antes de restaurar o nome e a execução da origem.
 
 O inventário protegido SHALL executar a leitura na revisão verificada pela CI do canal e emitir somente o fingerprint, as identidades dos serviços e as sondas HTTP. O inventário SHALL recusar o estado em que a configuração pública do cadastro esteja acessível.
+
+A preparação da API SHALL criar e iniciar somente o candidato de alias privado, verificar o ID da imagem, o ambiente, a rede e a montagem privada do Turnstile. A candidata SHALL responder às sondas privadas de saúde e de cadastro fechado antes de ficar elegível para a troca de rota.
