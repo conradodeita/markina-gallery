@@ -52,3 +52,5 @@ A liberação operacional SHALL alterar exclusivamente as quatro flags operacion
 O inventário da troca SHALL vincular os contêineres ativos da API, do proxy e do worker ao fingerprint. O proxy SHALL permanecer disponível e manter seus binds e redes. O modelo da troca SHALL preservar as imagens, a montagem privada do Turnstile e os aliases em uso. A atualização do worker SHALL impedir sobreposição do consumo da fila.
 
 O supervisor SHALL conferir o fingerprint e o cadastro fechado antes de qualquer efeito. O worker e a execução da retenção SHALL ser verificados antes da transferência da rota pública. Se a transferência ou a validação falhar, o supervisor SHALL restaurar a rota e o worker em ordem inversa, inclusive quando uma operação retornar resultado ambíguo. A restauração SHALL preservar os registros dos candidatos.
+
+O corpo de criação SHALL preservar o HostConfig e os IDs das redes. A API de prova SHALL receber alias privado distinto do serviço ativo. O modelo do worker SHALL preservar os aliases operacionais e só poderá ser iniciado após a parada confirmada do original. Endereçamento estático e opções de rede não revisadas SHALL recusar a preparação.
