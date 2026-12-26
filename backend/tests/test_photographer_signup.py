@@ -887,11 +887,23 @@ def production_signup(proof, client_db, monkeypatch):
         yield visitor, operator, messages
 
 
-def set_signup(operator, enabled, offset=0):
+def set_signup(operator, enabled, offset=0, *, at=None):
     return operator.put(OWNER_CONTROL, json={
         "enabled": enabled, "current_password": OWNER_PASSWORD,
-        "totp_code": pyotp.TOTP(OWNER_TOTP).at(now() + timedelta(seconds=30 * offset)),
+        "totp_code": pyotp.TOTP(OWNER_TOTP).at((at or now()) + timedelta(seconds=30 * offset)),
     })
+
+
+@pytest.fixture
+def signup_totp_time(monkeypatch):
+    at = now()
+    match = platform_console.matching_unused_totp_step
+
+    def match_at_test_time(secret, code, last_used_step):
+        return match(secret, code, last_used_step, at=at)
+
+    monkeypatch.setattr(platform_console, "matching_unused_totp_step", match_at_test_time)
+    return at
 
 
 def test_production_signup_requires_explicit_readiness_and_canonical_ingress(
@@ -949,10 +961,10 @@ def test_production_signup_requires_explicit_readiness_and_canonical_ingress(
 
 
 def test_closing_preserves_pending_expiry_accounts_and_independent_email_recovery(
-    production_signup, client_db, monkeypatch,
+    production_signup, client_db, monkeypatch, signup_totp_time,
 ):
     visitor, operator, messages = production_signup
-    assert set_signup(operator, True, -1).status_code == 200
+    assert set_signup(operator, True, -1, at=signup_totp_time).status_code == 200
     active_email = "active-tenant@example.test"
     assert finish(visitor, verify(visitor, messages, start(visitor, email=active_email))).status_code == 200
     assert visitor.get("/api/probe-admin").status_code == 200
@@ -960,7 +972,7 @@ def test_closing_preserves_pending_expiry_accounts_and_independent_email_recover
     verify(visitor, messages, start(visitor, email=pending_email))
     pending = client_db.scalar(select(PhotographerSignup).where(PhotographerSignup.email == pending_email))
     expiry = pending.setup_expires_at
-    assert set_signup(operator, False).status_code == 200
+    assert set_signup(operator, False, at=signup_totp_time).status_code == 200
     assert visitor.get(ROOT + "/setup").status_code == 404
     assert finish(visitor, None).status_code == 404
     assert visitor.get("/api/probe-admin").status_code == 200
@@ -982,7 +994,7 @@ def test_closing_preserves_pending_expiry_accounts_and_independent_email_recover
         delivery = client_db.scalar(select(EmailDelivery).where(EmailDelivery.kind == "password_recovery"))
         assert delivery and active_email not in delivery.encrypted_payload
 
-    assert set_signup(operator, True, 1).status_code == 200
+    assert set_signup(operator, True, 1, at=signup_totp_time).status_code == 200
     assert visitor.get(ROOT + "/setup").status_code == 200
     client_db.refresh(pending)
     assert pending.setup_expires_at == expiry
@@ -996,7 +1008,7 @@ def test_closing_preserves_pending_expiry_accounts_and_independent_email_recover
 
 @pytest.mark.parametrize("close_first", [True, False])
 def test_production_signup_lock_orders_closing_and_provisioning(
-    production_signup, client_db, monkeypatch, close_first,
+    production_signup, client_db, monkeypatch, close_first, signup_totp_time,
 ):
     if client_db.bind.dialect.name != "postgresql":
         pytest.skip("O ordenamento de locks exige PostgreSQL")
@@ -1004,7 +1016,7 @@ def test_production_signup_lock_orders_closing_and_provisioning(
     from threading import Event
 
     visitor, operator, messages = production_signup
-    assert set_signup(operator, True, -1).status_code == 200
+    assert set_signup(operator, True, -1, at=signup_totp_time).status_code == 200
     verify(visitor, messages, start(visitor))
 
     paused = Event()
@@ -1038,7 +1050,7 @@ def test_production_signup_lock_orders_closing_and_provisioning(
         activation = pool.submit(finish, visitor, None)
         try:
             assert paused.wait(timeout=10)
-            closing = pool.submit(set_signup, operator, False)
+            closing = pool.submit(set_signup, operator, False, at=signup_totp_time)
             if close_first:
                 assert closing.result(timeout=10).status_code == 200
             else:
