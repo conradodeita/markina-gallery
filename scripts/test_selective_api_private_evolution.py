@@ -25,3 +25,20 @@ def test_private_transport_only_passes_webhook_payload_over_stdin():
     assert not events
     transport.write("LEGACY_A", {"webhook": {"url": CANDIDATE_URL, "headers": {"X-Markina-Webhook-Secret": secret}}})
     assert events == [identity]
+
+
+def test_webhook_secrets_must_match_each_bound_candidate_value():
+    from scripts.selective_api_private_evolution import expected_webhook_secrets
+
+    original = {"Config": {"Env": [
+        "WHATSAPP_BINDING_LEGACY_A_WEBHOOK_SECRET=fixture-a",
+        "WHATSAPP_BINDING_PILOT_B_WEBHOOK_SECRET=fixture-b",
+        "WHATSAPP_WEBHOOK_SECRET=ignored",
+    ]}}
+    assert expected_webhook_secrets(original, original) == {"LEGACY_A": "fixture-a", "PILOT_B": "fixture-b"}
+    swapped = {"Config": {"Env": [
+        "WHATSAPP_BINDING_LEGACY_A_WEBHOOK_SECRET=fixture-b",
+        "WHATSAPP_BINDING_PILOT_B_WEBHOOK_SECRET=fixture-a",
+    ]}}
+    with pytest.raises(WebhookCutoverError, match="webhook_secret_configuration_changed"):
+        expected_webhook_secrets(original, swapped)

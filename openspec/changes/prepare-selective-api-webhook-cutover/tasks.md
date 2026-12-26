@@ -39,3 +39,5 @@ O executor usa a sonda HTTPS do tenant sintético suspenso para verificar a nega
 A autorização de publicação é vinculada ao workflow de corte, ao fingerprint e à aprovação do proprietário no ambiente production. Uma aprovação da preparação não habilita publicação. O workflow de corte permanece pendente até a ligação do transporte privado e das sondas operacionais.
 
 O executor monta o transporte Evolution com o blob revisado e o ID da API candidata do recibo. As leituras e escritas usam a rede privada da candidata, com revalidação do lock e dos contêineres antes da chamada. O JSON segue pela entrada padrão, e o teste verifica que o segredo não aparece nos argumentos do processo. O bootstrap ainda precisa fornecer o blob e os valores esperados de autenticação pelo caminho protegido.
+
+Os valores esperados dos dois webhooks são conferidos em memória a partir das configurações da API original e candidata, ambas identificadas pelo recibo. O bootstrap não precisa receber esses segredos do GitHub. Valores ausentes, iguais entre canais ou divergentes entre instâncias recusam o corte.

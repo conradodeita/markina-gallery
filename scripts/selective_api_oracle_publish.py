@@ -6,7 +6,7 @@ from scripts.owner_wallet_release_stage import docker
 from scripts.selective_api_cutover import PreparedCutover, publish
 from scripts.selective_api_oracle_edge import NPM_NAME, oracle_edge
 from scripts.selective_api_oracle_stage import INVENTORY_SUPPORT_SHA, STATE, inspect
-from scripts.selective_api_private_evolution import PrivateEvolutionTransport
+from scripts.selective_api_private_evolution import PrivateEvolutionTransport, expected_webhook_secrets
 from scripts.selective_api_stage import verify_stage_health, verify_stage_receipt
 from scripts.selective_api_stage_models import API_ALIAS, require
 from scripts.selective_recovery_0138_inventory import HTTP, capture, inventory, status
@@ -14,7 +14,7 @@ from scripts.selective_recovery_0138_inventory import HTTP, capture, inventory, 
 WILDCARD_DENIAL = "https://wildcard-acceptance-20261223.pickyourpic.com.br/api/health"
 
 
-def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_source, webhook_secrets,
+def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_source,
                       verify_ingress):
     """Called by the separately approved publication entry point."""
     host = WalletDockerHost(approval, STATE)
@@ -40,6 +40,12 @@ def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_source, webho
 
         originals = (before[0]["container"], before[3]["container"])
         candidates = verify_stage_receipt(journal, originals, fingerprint=fingerprint, inspect=inspect_one)
+
+        original_api = inspect_one(originals[0])
+        candidate_api = inspect_one(candidates[API_ALIAS])
+        require(original_api["Id"] == originals[0] and candidate_api["Id"] == candidates[API_ALIAS],
+                "selective_webhook_executor_changed")
+        webhook_secrets = expected_webhook_secrets(original_api, candidate_api)
 
         def check_webhook_executor(identity):
             guard()

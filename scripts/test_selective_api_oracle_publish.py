@@ -37,5 +37,5 @@ def test_executor_refuses_inventory_drift_before_opening_publication(monkeypatch
     monkeypatch.setattr(executor, "ReleaseJournal", unexpected)
     with pytest.raises(StageError, match="selective_publish_inventory_changed"):
         executor.publish_on_oracle(Approval(), "expected", npm_token="synthetic",
-                                   webhook_source=b"# fixture", webhook_secrets={}, verify_ingress=unexpected)
+                                   webhook_source=b"# fixture", verify_ingress=unexpected)
     assert events == ["lock", "approval"]

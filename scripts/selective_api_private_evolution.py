@@ -2,6 +2,7 @@
 
 import json
 import re
+from hmac import compare_digest
 
 from scripts.selective_api_webhook_cutover import BINDINGS, CANDIDATE_URL, ORIGINAL_URL, WebhookCutoverError
 
@@ -56,3 +57,26 @@ class PrivateEvolutionTransport:
         if not isinstance(webhook, dict) or webhook.get("url") not in (ORIGINAL_URL, CANDIDATE_URL):
             raise WebhookCutoverError("webhook_scope_invalid")
         self._execute(alias, "write", payload)
+
+def expected_webhook_secrets(original, candidate):
+    """Read only the two bound webhook secrets and reject divergent configuration."""
+    keys = {f"WHATSAPP_BINDING_{alias}_WEBHOOK_SECRET": alias for alias in BINDINGS}
+
+    def extract(container):
+        values = {}
+        for entry in container["Config"]["Env"]:
+            key, _, value = entry.partition("=")
+            if key in keys:
+                alias = keys[key]
+                if alias in values or not value.strip():
+                    raise WebhookCutoverError("webhook_secret_configuration_invalid")
+                values[alias] = value.strip()
+        if set(values) != set(BINDINGS) or len(set(values.values())) != len(BINDINGS):
+            raise WebhookCutoverError("webhook_secret_configuration_invalid")
+        return values
+
+    baseline = extract(original)
+    observed = extract(candidate)
+    if not all(compare_digest(baseline[alias].encode(), observed[alias].encode()) for alias in BINDINGS):
+        raise WebhookCutoverError("webhook_secret_configuration_changed")
+    return baseline
