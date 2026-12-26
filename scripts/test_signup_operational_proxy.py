@@ -18,3 +18,14 @@ def test_signup_proxy_changes_only_the_two_published_api_upstreams(monkeypatch):
     assert result["nginx.conf"] == source["nginx.conf"] and result["mime.types"] == source["mime.types"]
     with pytest.raises(StageError, match="signup_proxy_source_changed"):
         proxy.signup_proxy_inputs({**source, "default.conf": current + b"# changed"})
+
+
+def test_wildcard_preserves_other_routes(monkeypatch):
+    old = f"proxy_pass http://{proxy.PROXY_ALIAS}:80".encode()
+    new = f"proxy_pass http://{proxy.SIGNUP_PROXY_ALIAS}:80".encode()
+    unrelated = b"proxy_pass http://control:80"
+    source = b"\n".join([old, unrelated, old])
+    monkeypatch.setattr(proxy, "WILDCARD_SOURCE_HASH", proxy.digest(source))
+    assert proxy.signup_wildcard(source) == b"\n".join([new, unrelated, new])
+    with pytest.raises(StageError, match="signup_wildcard_source_changed"):
+        proxy.signup_wildcard(source + b"\n")

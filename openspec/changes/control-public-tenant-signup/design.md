@@ -62,3 +62,5 @@ O inventário protegido SHALL executar a leitura na revisão verificada pela CI 
 A preparação da API SHALL criar e iniciar somente o candidato de alias privado, verificar o ID da imagem, o ambiente, a rede e a montagem privada do Turnstile. A candidata SHALL responder às sondas privadas de saúde e de cadastro fechado antes de ficar elegível para a troca de rota.
 
 A configuração candidata do proxy SHALL partir do bundle publicado e aprovado. Apenas as duas diretivas de upstream da API SHALL mudar. O bundle publicado SHALL permanecer íntegro para reversão.
+
+A troca do ingresso SHALL partir do proxy atualmente publicado. A configuração wildcard SHALL corresponder ao hash operacional revisado, e a atualização SHALL substituir apenas os dois upstreams associados ao proxy da Markina.
