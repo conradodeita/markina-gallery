@@ -33,3 +33,5 @@ O arquivo proxy_host/3.conf é gerado pelo Nginx Proxy Manager. A troca definiti
 O corte SHALL reaproveitar o recibo final da preparação, vinculado aos IDs dos originais e dos candidatos. A validação SHALL usar o leitor seguro do journal e ocorrer sob o lock de produção. O caminho de primeira publicação SHALL recusar recibos incompletos ou journals com efeitos posteriores, que exigem reconciliação própria.
 
 O executor no Oracle SHALL conferir o ID, a imagem e a montagem /data do NPM antes de atuar. A escrita direta SHALL alcançar exclusivamente custom/http_top.conf e conferir o conteúdo anterior no mesmo arquivo. O arquivo gerado do host Markina SHALL continuar sob gerenciamento do NPM.
+
+A validação protegida usa workflow separado da publicação. Ela SHALL conferir a autorização de validação, o fingerprint do inventário, a leitura autenticada do host 3 do NPM e as respostas HTTPS de um hostname ativo autorizado e da sonda suspensa. A validação SHALL usar somente GET e SHALL preservar as rotas existentes.

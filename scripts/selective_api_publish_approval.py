@@ -14,3 +14,8 @@ class PublishApproval(Approval):
 
     def run_title(self):
         return f"{super().run_title()} {self.hostname}"
+
+
+class ReadOnlyApproval(PublishApproval):
+    workflow = ".github/workflows/selective-api-0138-validate.yml"
+    operation = "validate"
