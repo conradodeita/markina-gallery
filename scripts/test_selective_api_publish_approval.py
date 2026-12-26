@@ -14,6 +14,7 @@ def test_publish_approval_accepts_only_the_publication_run(monkeypatch, operatio
     support = "a" * 40
     approval = object.__new__(PublishApproval)
     approval._sha = support
+    approval.hostname = "synthetic-ready.pickyourpic.com.br"
     approval.selection = {"fingerprint": fingerprint, "run_id": 2, "token": "fixture"}
     approval._ci = SimpleNamespace(verify_remote=lambda *_args: None)
     events = []
@@ -30,7 +31,7 @@ def test_publish_approval_accepts_only_the_publication_run(monkeypatch, operatio
             "head_sha": support, "head_branch": "main", "path": f".github/workflows/selective-api-0138-{operation}.yml",
             "head_repository": {"full_name": stage.transport.REPOSITORY}, "event": "workflow_dispatch",
             "run_attempt": 1, "status": "in_progress",
-            "display_title": f"Selective API 0138 {operation} {fingerprint}",
+            "display_title": f"Selective API 0138 {operation} {fingerprint} {approval.hostname}",
         }
 
     approval.get = get

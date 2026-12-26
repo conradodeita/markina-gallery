@@ -36,13 +36,16 @@ class Approval(transport.GitHubApproval):
         transport.git("merge-base", "--is-ancestor", SOURCE_SHA, self._sha)
         require(not transport.git("diff", "--name-only", SOURCE_SHA, self._sha, "--",
                                   "backend", "frontend", "docker").strip(), "stage_product_changed")
-        title = f"Selective API 0138 {self.operation} {request['fingerprint']}"
+        title = self.run_title()
         require(matches_run(self.get(f"/actions/runs/{request['run_id']}"), self._sha,
                             self.workflow, "in_progress", title), "stage_run_unverified")
         self._review(request["run_id"], "production")
         self._fingerprints = {self.operation: request["fingerprint"]}
         self._validated = True
         self.check()
+
+    def run_title(self):
+        return f"Selective API 0138 {self.operation} {self.selection['fingerprint']}"
 
     def check(self):
         self.authorize(self.operation, self._sha, self.selection["fingerprint"])

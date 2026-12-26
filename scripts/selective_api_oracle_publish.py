@@ -63,6 +63,7 @@ def publish_on_oracle(approval, fingerprint, *, npm_token, webhook_source,
             verify_ingress(candidate)
             require(capture(inspect) == before, "selective_publish_originals_changed")
 
+        check_ingress(None)
         runtime = PreparedCutover(
             guard=guard, journal=journal, originals=originals,
             fingerprint=fingerprint, inspect=inspect_one, edge=edge, webhook_transport=webhook_transport,
