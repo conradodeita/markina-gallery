@@ -5,7 +5,7 @@ import os
 import sys
 
 from scripts.selective_api_managed_proxy_host import HOST_PATH, ORIGINAL_ALIAS, NpmHostTransport, snapshot
-from scripts.selective_api_oracle_stage import INVENTORY_SUPPORT_SHA, inspect
+from scripts.selective_api_oracle_stage import inspect
 from scripts.selective_api_publish_approval import ReadOnlyApproval
 from scripts.selective_api_publish_host import publication_request
 from scripts.selective_api_stage_models import require
@@ -24,7 +24,7 @@ def main(support, *, webhook_source):
         phase = "approval"
         approval.validate()
         phase = "inventory"
-        require(inventory(INVENTORY_SUPPORT_SHA, inspect)["fingerprint"] == request["fingerprint"],
+        require(inventory(approval.selection["sha"], inspect)["fingerprint"] == request["fingerprint"],
                 "validation_inventory_changed")
         phase = "npm"
         host = snapshot(NpmHostTransport(credential).get(HOST_PATH))

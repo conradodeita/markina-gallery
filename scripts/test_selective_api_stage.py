@@ -80,7 +80,7 @@ def test_stage_receipt_binds_order_and_running_identity(monkeypatch, tmp_path):
     candidates = engine.stage(tmp_path)
     originals = ("a" * 64, "b" * 64)
     events = [
-        ("prepared", {"mode": "stage", "source_sha": "31b8396decc86cacef1947eb267b90f5d3828260",
+        ("prepared", {"mode": "stage", "source_sha": "15f4024ceaaa190fdcb7aef8d560ad2f939fc0ca",
                       "bundle": models.BUNDLE, "originals": list(originals)}),
         ("proxy_bundle_intent", models.BUNDLE),
         ("proxy_bundle_ready", models.BUNDLE),

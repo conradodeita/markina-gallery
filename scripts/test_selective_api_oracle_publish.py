@@ -25,6 +25,8 @@ def test_executor_refuses_inventory_drift_before_opening_publication(monkeypatch
             assert events[0] == "lock"
 
     class Approval:
+        selection = {"sha": "a" * 40}
+
         def check(self):
             events.append("approval")
 

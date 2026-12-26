@@ -9,10 +9,10 @@ import sys
 import urllib.error
 import urllib.request
 
-SOURCE_SHA = "31b8396decc86cacef1947eb267b90f5d3828260"
+SOURCE_SHA = "15f4024ceaaa190fdcb7aef8d560ad2f939fc0ca"
 CANDIDATES = {
-    "api": "sha256:67fd42e2ee7f7af6adcb387984d3996ca6dde9ff952ecae1c32861fd6d24cab2",
-    "backup-worker": "sha256:194eed8f9c26da0d001b5b3f6a5407f0e715dc4c03192ad2c469521f716ba55a",
+    "api": "sha256:9b08b63a970a4975fa0a9327c954e2ac648183565b77e87f23d82bca28c11d3d",
+    "backup-worker": "sha256:d676c757855a43dd5368e4d1b98753134af80960a7113fd19dfdf680e913eebb",
 }
 SERVICES = (
     "markina-gallery-api-1", "markina-gallery-web-1", "markina-gallery-worker-1",

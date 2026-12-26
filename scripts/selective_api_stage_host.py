@@ -12,7 +12,7 @@ from scripts.selective_api_stage_models import require
 from scripts.selective_recovery_0138_inventory import SOURCE_SHA
 
 WORKFLOW = ".github/workflows/selective-api-0138-stage.yml"
-PRODUCT_CI = 51765083414
+PRODUCT_CI = 51939947241
 
 
 class Approval(transport.GitHubApproval):

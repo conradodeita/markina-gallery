@@ -25,10 +25,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          candidate=31b8396decc86cacef1947eb267b90f5d3828260
+          candidate=15f4024ceaaa190fdcb7aef8d560ad2f939fc0ca
           git merge-base --is-ancestor "$candidate" "$GITHUB_SHA"
           git diff --quiet "$candidate" "$GITHUB_SHA" -- backend frontend docker
-          GH_TOKEN="$GITHUB_TOKEN" gh api repos/conradodeita/markina-gallery/actions/runs/51765083414 |
+          GH_TOKEN="$GITHUB_TOKEN" gh api repos/conradodeita/markina-gallery/actions/runs/51939947241 |
             jq -e --arg sha "$candidate" '.head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success"' >/dev/null
           python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
       - name: Coletar metadados e checar rotas públicas

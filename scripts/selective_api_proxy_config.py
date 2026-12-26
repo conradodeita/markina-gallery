@@ -7,7 +7,7 @@ from pathlib import Path
 
 ORIGINAL_SHA256 = "0ab727b84f86e6a0d2b637ef7079ab1202296de4a53b9a6c9185a971a5be6c01"
 ORIGINAL_UPSTREAM = b"proxy_pass http://api:8000;"
-CANDIDATE_UPSTREAM = b"proxy_pass http://api-31b8396d:8000;"
+CANDIDATE_UPSTREAM = b"proxy_pass http://api-15f4024c:8000;"
 MAX_BYTES = 65536
 
 
