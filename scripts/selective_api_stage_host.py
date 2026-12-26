@@ -34,8 +34,9 @@ class Approval(transport.GitHubApproval):
                 and source.get("event") == "push" and source.get("conclusion") == "success",
                 "stage_product_ci_unverified")
         transport.git("merge-base", "--is-ancestor", SOURCE_SHA, self._sha)
-        require(not transport.git("diff", "--name-only", SOURCE_SHA, self._sha, "--",
-                                  "backend", "frontend", "docker").strip(), "stage_product_changed")
+        changed = transport.git("diff", "--name-only", SOURCE_SHA, self._sha, "--",
+                                "backend", "frontend", "docker").splitlines()
+        require(set(changed) <= self.allowed_product_differences, "stage_product_changed")
         title = self.run_title()
         require(matches_run(self.get(f"/actions/runs/{request['run_id']}"), self._sha,
                             self.workflow, "in_progress", title), "stage_run_unverified")

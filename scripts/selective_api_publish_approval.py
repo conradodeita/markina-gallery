@@ -19,3 +19,5 @@ class PublishApproval(Approval):
 class ReadOnlyApproval(PublishApproval):
     workflow = ".github/workflows/selective-api-0138-validate.yml"
     operation = "validate"
+    # This GET-only workflow checks the live service, not the candidate's test files.
+    allowed_product_differences = frozenset({b"backend/tests/test_photographer_signup.py"})

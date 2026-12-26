@@ -13,6 +13,7 @@ from scripts.selective_recovery_0138_inventory import inventory, status
 
 
 def main(support, *, webhook_source):
+    phase = "request"
     try:
         os.umask(0o077)
         line = sys.stdin.buffer.readline(16385)
@@ -20,11 +21,15 @@ def main(support, *, webhook_source):
                 "validation_request_invalid")
         request, hostname, credential = publication_request(json.loads(line), allow_suspended_probe=True)
         approval = ReadOnlyApproval(request, support, hostname)
+        phase = "approval"
         approval.validate()
+        phase = "inventory"
         require(inventory(INVENTORY_SUPPORT_SHA, inspect)["fingerprint"] == request["fingerprint"],
                 "validation_inventory_changed")
+        phase = "npm"
         host = snapshot(NpmHostTransport(credential).get(HOST_PATH))
         require(host["forward_host"] == ORIGINAL_ALIAS, "validation_npm_route_changed")
+        phase = "wildcard"
         denied = status("https://saas-readiness-probe-20261108.pickyourpic.com.br/api/health")
         require(hostname != "saas-readiness-probe-20261108.pickyourpic.com.br", "validation_hostname_overlap")
         allowed = status(f"https://{hostname}/api/health")
@@ -33,5 +38,5 @@ def main(support, *, webhook_source):
                           "wildcard_allowed": allowed, "wildcard_denied": denied}))
         return 0
     except Exception:  # noqa: BLE001 - credentials and operational details are private.
-        print('{"status":"refused","error":"selective_api_readonly_validation_failed"}')
+        print(json.dumps({"status": "refused", "error": "selective_api_readonly_validation_failed", "phase": phase}))
         return 1
