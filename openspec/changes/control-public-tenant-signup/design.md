@@ -44,3 +44,17 @@
 ### Integração protegida da chave
 
 A API SHALL aceitar a chave do Turnstile por arquivo privado montado somente para leitura. O valor MUST permanecer fora dos metadados de ambiente do Docker. Preservar a variável legada para as instalações existentes e recusar configuração ambígua ao informar ambos os canais. Validar o artefato antes da troca, preservar a API anterior e confirmar que o controle global permanece fechado.
+
+## Configuração da API publicada e do worker geral
+
+A liberação operacional SHALL alterar exclusivamente as quatro flags operacionais da API e a flag de retenção do worker geral. O preparo SHALL recusar entradas duplicadas dessas flags. As demais entradas e as identidades dos serviços MUST ser preservadas. A troca SHALL verificar a retenção com o cadastro ainda fechado antes de habilitar o controle do proprietário.
+
+O inventário da troca SHALL vincular os contêineres ativos da API, do proxy e do worker ao fingerprint. O proxy SHALL permanecer disponível e manter seus binds e redes. O modelo da troca SHALL preservar as imagens, a montagem privada do Turnstile e os aliases em uso. A atualização do worker SHALL impedir sobreposição do consumo da fila.
+
+O supervisor SHALL conferir o fingerprint e o cadastro fechado antes de qualquer efeito. O worker e a execução da retenção SHALL ser verificados antes da transferência da rota pública. Se a transferência ou a validação falhar, o supervisor SHALL restaurar a rota e o worker em ordem inversa, inclusive quando uma operação retornar resultado ambíguo. A restauração SHALL preservar os registros dos candidatos.
+
+O corpo de criação SHALL preservar o HostConfig e os IDs das redes. A API de prova SHALL receber alias privado distinto do serviço ativo. O modelo do worker SHALL preservar os aliases operacionais e só poderá ser iniciado após a parada confirmada do original. Endereçamento estático e opções de rede não revisadas SHALL recusar a preparação.
+
+O adaptador do worker SHALL criar a substituição parada e registrar seu ID antes de drenar a instância original. A promoção SHALL conferir a parada da origem antes de transferir o nome operacional e iniciar a substituição. Na reversão, SHALL parar a substituição antes de restaurar o nome e a execução da origem.
+
+O inventário protegido SHALL executar a leitura na revisão verificada pela CI do canal e emitir somente o fingerprint, as identidades dos serviços e as sondas HTTP. O inventário SHALL recusar o estado em que a configuração pública do cadastro esteja acessível.
