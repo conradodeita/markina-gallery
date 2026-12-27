@@ -19,3 +19,19 @@ O portal SHALL permitir ao fotógrafo autenticado reservar o endereço da própr
 
 - **WHEN** a solicitação não possui sessão válida do fotógrafo ou tenta acessar outro tenant
 - **THEN** o portal SHALL recusar a reserva e preservar os vínculos existentes.
+
+### Requirement: Promoção protegida do primeiro acesso
+
+O executor SHALL promover os candidatos privados verificados somente com o recibo de preparação, a CI verde e a aprovação protegida correspondentes.
+
+#### Scenario: Promoção verificada
+
+- **WHEN** o inventário e o recibo conferem e os candidatos estão saudáveis
+- **THEN** a troca SHALL encaminhar portal, Markina e wildcard ao proxy candidato, com o cadastro aberto.
+- **AND** SHALL provar a chegada aos candidatos e confirmar o bloqueio do hostname de sonda existente.
+
+#### Scenario: Falha durante a troca
+
+- **WHEN** uma escrita ou verificação falha depois do início da troca
+- **THEN** o executor SHALL restaurar os destinos registrados e verificar a configuração recuperada.
+- **AND** SHALL preservar os contêineres, a VM e os recibos.
