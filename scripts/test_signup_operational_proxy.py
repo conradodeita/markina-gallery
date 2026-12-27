@@ -29,3 +29,19 @@ def test_wildcard_preserves_other_routes(monkeypatch):
     assert proxy.signup_wildcard(source) == b"\n".join([new, unrelated, new])
     with pytest.raises(StageError, match="signup_wildcard_source_changed"):
         proxy.signup_wildcard(source + b"\n")
+
+
+def test_signup_npm_route_returns_to_the_published_proxy():
+    from scripts.selective_api_managed_proxy_host import ManagedMarkinaHost
+    from scripts.test_selective_api_managed_proxy_host import Fixture
+
+    npm = Fixture()
+    npm.current["forward_host"] = proxy.PROXY_ALIAS
+    host = ManagedMarkinaHost(lambda _: dict(npm.current), lambda _, data: npm.current.update(data),
+                              lambda: None, lambda *_: None,
+                              targets=(proxy.PROXY_ALIAS, proxy.SIGNUP_PROXY_ALIAS))
+    host.prepare()
+    host.switch()
+    assert npm.current["forward_host"] == proxy.SIGNUP_PROXY_ALIAS
+    host.restore()
+    assert npm.current["forward_host"] == proxy.PROXY_ALIAS

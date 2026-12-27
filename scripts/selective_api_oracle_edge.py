@@ -12,9 +12,10 @@ NPM_DATA = Path("/home/ubuntu/docker/npm/data")
 WILDCARD = PersistedEdgeHandoff.WILDCARD
 
 
-def oracle_edge(identity, *, inspect, docker, approval, journal, token):
+def oracle_edge(identity, *, inspect, docker, approval, journal, token, targets=None, render=None):
     """Construct the edge handoff without causing any effects."""
-    transport = NpmHostTransport(token)
+    target_options = {} if targets is None else {"targets": targets}
+    transport = NpmHostTransport(token, **target_options)
 
     def guard():
         approval()
@@ -44,5 +45,6 @@ def oracle_edge(identity, *, inspect, docker, approval, journal, token):
         guard()
         docker("exec", identity, "nginx", "-s", "reload")
 
-    host = ManagedMarkinaHost(transport.get, transport.put, guard, journal)
-    return PersistedEdgeHandoff(host, read, replace, check, reload, guard, journal)
+    host = ManagedMarkinaHost(transport.get, transport.put, guard, journal, **target_options)
+    render_options = {} if render is None else {"render": render}
+    return PersistedEdgeHandoff(host, read, replace, check, reload, guard, journal, **render_options)

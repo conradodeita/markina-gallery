@@ -27,3 +27,10 @@ def signup_wildcard(source):
     require(digest(source) == WILDCARD_SOURCE_HASH and source.count(original) == 2,
             "signup_wildcard_source_changed")
     return source.replace(original, candidate)
+
+
+def signup_edge(identity, **kwargs):
+    from scripts.selective_api_oracle_edge import oracle_edge
+
+    return oracle_edge(identity, targets=(PROXY_ALIAS, SIGNUP_PROXY_ALIAS),
+                       render=lambda _name, source: signup_wildcard(source), **kwargs)
