@@ -1069,3 +1069,17 @@ def test_production_signup_lock_orders_closing_and_provisioning(
     assert (admin is None) == close_first
     assert (application.activated_tenant_id is None) == close_first
     assert visitor.get(ROOT + "/config").status_code == 404
+
+
+def test_signup_portal_reserves_only_the_authenticated_existing_account(production_signup, signup_totp_time):
+    visitor, operator, messages = production_signup
+    assert visitor.get(ROOT + "/address").status_code == 403
+    assert set_signup(operator, True, -1, at=signup_totp_time).status_code == 200
+    assert finish(visitor, verify(visitor, messages, start(visitor))).status_code == 200
+    assert visitor.get(ROOT + "/address").json()["state"] == "unselected"
+    address = visitor.post(ROOT + "/address", json={"prefix": "foto-primeiro-acesso"})
+    assert address.status_code == 200
+    assert address.json()["hostname"] == "foto-primeiro-acesso.pickyourpic.com.br"
+    assert address.json()["state"] == "reserved"
+    assert address.json()["public_url"] is None
+    assert visitor.get(ROOT + "/address").json() == address.json()
