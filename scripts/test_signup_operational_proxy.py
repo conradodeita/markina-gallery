@@ -93,3 +93,12 @@ def test_route_refuses_to_switch_when_private_proxy_fails():
     route.identity = "proxy"
     with pytest.raises(StageError, match="signup_proxy_private_contract_changed"):
         route.switch("api")
+
+
+def test_portal_changes_only_the_reviewed_upstream(monkeypatch):
+    source = b"if ($host != pickyourpic.com.br) { return 404; }\nset $pyp_signup_upstream markina-homolog-nginx:80;\n"
+    monkeypatch.setattr(proxy, "PORTAL_SOURCE_HASH", proxy.digest(source))
+    changed = proxy.signup_portal_inputs(source)
+    assert changed.replace(proxy.SIGNUP_PROXY_ALIAS.encode(), b"markina-homolog-nginx") == source
+    with pytest.raises(StageError, match="signup_portal_source_changed"):
+        proxy.signup_portal_inputs(source + b"# changed")

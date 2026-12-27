@@ -6,6 +6,7 @@ from scripts.selective_api_stage_models import require
 from scripts.signup_operational_inventory import SIGNUP_API_ALIAS
 
 SIGNUP_PROXY_ALIAS = PROXY_ALIAS + "-signup"
+PORTAL_SOURCE_HASH = "196744f2d2d96e6f39b3a0ba3de76760bd9987246b431ee5a6817f5eb63f77dd"
 WILDCARD_SOURCE_HASH = "23f311d1a680df716977f5fc107f87a953510a28a38af8f3b111b7230c510802"
 SIGNUP_UPSTREAM = f"proxy_pass http://{SIGNUP_API_ALIAS}:8000;".encode()
 
@@ -115,3 +116,12 @@ class SignupOracleRoute:
 
     def restore(self):
         self.edge.restore()
+
+
+def signup_portal_inputs(source):
+    """Change only the reviewed upstream of the root-domain signup portal."""
+    old = b"set $pyp_signup_upstream markina-homolog-nginx:80;"
+    new = f"set $pyp_signup_upstream {SIGNUP_PROXY_ALIAS}:80;".encode()
+    require(digest(source) == PORTAL_SOURCE_HASH and source.count(old) == 1,
+            "signup_portal_source_changed")
+    return source.replace(old, new)
