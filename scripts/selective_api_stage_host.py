@@ -19,6 +19,8 @@ class Approval(transport.GitHubApproval):
     workflow = WORKFLOW
     operation = "stage"
     allowed_product_differences = frozenset()
+    product_sha = SOURCE_SHA
+    product_ci = PRODUCT_CI
 
     def __init__(self, request, support):
         require(isinstance(request, dict) and set(request) == {"sha", "fingerprint", "run_id", "token"},
@@ -34,12 +36,12 @@ class Approval(transport.GitHubApproval):
         self._validated = False
         request = self.selection
         self._ci.verify_remote(self._sha, request["token"])
-        source = self.get(f"/actions/runs/{PRODUCT_CI}")
-        require(source.get("head_sha") == SOURCE_SHA and source.get("head_branch") == "main"
+        source = self.get(f"/actions/runs/{self.product_ci}")
+        require(source.get("head_sha") == self.product_sha and source.get("head_branch") == "main"
                 and source.get("event") == "push" and source.get("conclusion") == "success",
                 "stage_product_ci_unverified")
-        transport.git("merge-base", "--is-ancestor", SOURCE_SHA, self._sha)
-        changed = transport.git("diff", "--name-only", SOURCE_SHA, self._sha, "--",
+        transport.git("merge-base", "--is-ancestor", self.product_sha, self._sha)
+        changed = transport.git("diff", "--name-only", self.product_sha, self._sha, "--",
                                 "backend", "frontend", "docker").splitlines()
         require(set(changed) <= self.allowed_product_differences, "stage_product_changed")
         title = self.run_title()
