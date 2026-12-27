@@ -41,6 +41,7 @@ from app.email_delivery import (
     enqueue_email,
 )
 from app.mercadopago_api import SensitiveRoute
+from app.photographer_subdomain import AddressInput
 from app.photographer_turnstile import (
     TurnstileSettings,
     TurnstileUnavailable,
@@ -49,7 +50,6 @@ from app.photographer_turnstile import (
 from app.photographer_turnstile import (
     settings_from_environment as turnstile_settings_from_environment,
 )
-from app.photographer_subdomain import AddressInput
 from app.system_monitor.store import bounded
 from app.tenant_hosts import CanonicalHostError, request_hostname
 from app.tenant_signup_control import (
