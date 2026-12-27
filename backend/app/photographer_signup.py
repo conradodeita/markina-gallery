@@ -41,6 +41,7 @@ from app.email_delivery import (
     enqueue_email,
 )
 from app.mercadopago_api import SensitiveRoute
+from app.photographer_subdomain import AddressInput
 from app.photographer_turnstile import (
     TurnstileSettings,
     TurnstileUnavailable,
@@ -438,6 +439,20 @@ def complete(payload: CompleteInput, request: Request, response: Response, db: D
         raise _error() from None
     response.delete_cookie(SETUP_COOKIE, path="/api/auth/photographer-signup")
     return {"state": "active", "redirect_to": "/admin"}
+
+
+@router.get("/address", dependencies=[Depends(cancel_environment)])
+def signup_address(request: Request, response: Response, db: Database):
+    from app.photographer_onboarding import photographer_address
+
+    return photographer_address(request, response, db)
+
+
+@router.post("/address", dependencies=[Depends(cancel_environment)])
+def reserve_signup_address(payload: AddressInput, request: Request, response: Response, db: Database):
+    from app.photographer_onboarding import reserve_photographer_address
+
+    return reserve_photographer_address(payload, request, response, db)
 
 
 @router.post("/cancel", dependencies=[Depends(cancel_environment)])

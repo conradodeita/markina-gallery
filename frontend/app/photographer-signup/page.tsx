@@ -6,6 +6,7 @@ import { MarkinaButton, PageHeading, SurfaceCard } from "../ui-kit";
 import { TurnstileWidget } from "./turnstile-widget";
 
 type Setup = { photographer_name: string; email: string };
+type Address = { state: "unselected" | "reserved" | "ready"; hostname: string | null; suggested_prefix: string | null; public_url: string | null };
 type SignupConfig = { turnstile_enabled: boolean; turnstile_site_key: string | null };
 
 async function signupRequest(path: string, body?: unknown) {
@@ -25,6 +26,8 @@ export default function PhotographerSignupPage() {
   const [requestId, setRequestId] = useState("");
   const [otp, setOtp] = useState("");
   const [setup, setSetup] = useState<Setup | null>(null);
+  const [address, setAddress] = useState<Address | null>(null);
+  const [prefix, setPrefix] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,6 +46,29 @@ export default function PhotographerSignupPage() {
       });
     return () => { current = false; };
   }, []);
+
+  async function loadAddress() {
+    const result: Address = await signupRequest("/address");
+    setAddress(result);
+    setPrefix(result.suggested_prefix ?? "");
+    setStep("active");
+  }
+
+  async function updateAddress(reserve: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      if (reserve) {
+        setAddress(await signupRequest("/address", { prefix }));
+      } else {
+        await loadAddress();
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Não foi possível consultar seu endereço.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
@@ -66,6 +92,7 @@ export default function PhotographerSignupPage() {
       } else if (step === "setup") {
         await signupRequest("/complete", { password });
         setPassword(""); setSetup(null); setRequestId(""); setStep("active");
+        await loadAddress();
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Não foi possível continuar.");
@@ -84,7 +111,20 @@ export default function PhotographerSignupPage() {
   return <main className="admin-content" style={{ maxWidth: "38rem", margin: "0 auto" }}>
     <PageHeading eyebrow="Pick-your-Pic" title="Sua conta de fotógrafo" detail="Crie sua conta com nome, e-mail e senha. Você completa os dados operacionais quando decidir começar." />
     <SurfaceCard>
-      {step === "active" ? <><h2>Conta criada</h2><p>Seu acesso está pronto. Você pode explorar o painel e completar o cadastro quando quiser operar.</p><Link href="/admin">Entrar no painel</Link></> : <form className="photographer-signup-form" onSubmit={submit}>
+      {step === "active" ? <>
+        <h2>Conta criada</h2>
+        {address?.state === "ready" && address.public_url ? <Link href={address.public_url + "/admin"}>Entrar no painel</Link>
+          : address?.state === "unselected" ? <form onSubmit={(event) => { event.preventDefault(); void updateAddress(true); }}>
+              <label>Endereço do fotógrafo<input required maxLength={63} value={prefix} onChange={(event) => setPrefix(event.target.value)} /></label>
+              <span>.pickyourpic.com.br</span>
+              <MarkinaButton type="submit" disabled={busy}>Reservar endereço</MarkinaButton>
+            </form>
+          : <>
+              {address?.state === "reserved" && <p>Endereço {address.hostname} reservado. Aguarde a liberação para acessar o painel.</p>}
+              <MarkinaButton type="button" disabled={busy} onClick={() => void updateAddress(false)}>Atualizar endereço</MarkinaButton>
+            </>}
+        {error && <p role="alert">{error}</p>}
+      </> : <form className="photographer-signup-form" onSubmit={submit}>
         {step === "start" ? <><label>Nome do fotógrafo<input autoComplete="name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>E-mail<input type="email" autoComplete="email" required maxLength={320} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label className="photographer-signup-attestation"><input type="checkbox" required checked={adultAttested} onChange={(event) => setAdultAttested(event.target.checked)} />Declaro que sou maior de 18 anos e estou criando uma conta de fotógrafo.</label>
@@ -103,7 +143,7 @@ export default function PhotographerSignupPage() {
         <MarkinaButton disabled={busy || signupConfig === null || (step === "start" && signupConfig.turnstile_enabled && !turnstileToken)}>{busy ? "Aguarde…" : step === "start" ? "Receber código" : step === "email" ? "Verificar e-mail" : "Criar minha conta"}</MarkinaButton>
         {step !== "start" ? <MarkinaButton variant="quiet" type="button" disabled={busy} onClick={restart}>Reiniciar cadastro</MarkinaButton> : null}
       </form>}
-      <p><Link href="/">Já tenho uma conta</Link></p>
+      <p><MarkinaButton type="button" disabled={busy} onClick={() => void updateAddress(false)}>Continuar com uma conta criada</MarkinaButton></p>
     </SurfaceCard>
   </main>;
 }
