@@ -35,3 +35,10 @@ def check_retention_worker(identity, *, guard, inspect, timeout=90):
             return
         require(time.monotonic() < deadline, "signup_retention_worker_health_timeout")
         time.sleep(1)
+
+
+def prove_retention_worker(identity, source, docker):
+    require(isinstance(source, bytes) and 0 < len(source) <= 8192, "signup_retention_fixture_invalid")
+    result = docker("exec", "-i", "--env", "DATABASE_URL=sqlite:///:memory:",
+                    identity, "python", "-B", "-", data=source, timeout=30)
+    require(result.strip() == b"signup_retention_synthetic_verified", "signup_retention_proof_failed")

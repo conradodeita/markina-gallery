@@ -13,7 +13,7 @@ from scripts.selective_recovery_0138_inventory import HTTP, status
 from scripts.signup_operational_api import prepare_signup_api
 from scripts.signup_operational_cutover import apply_signup_config
 from scripts.signup_operational_inventory import project_signup_release
-from scripts.signup_operational_probes import check_private_signup, check_retention_worker
+from scripts.signup_operational_probes import check_private_signup, check_retention_worker, prove_retention_worker
 from scripts.signup_operational_proxy import SignupOracleRoute, signup_edge
 from scripts.signup_operational_worker import SignupWorkerHandoff
 
@@ -78,7 +78,7 @@ class OracleSignupRuntime:
         self.worker.restore()
 
 
-def apply_on_oracle(approval, fingerprint, *, npm_token, retention_check):
+def apply_on_oracle(approval, fingerprint, *, npm_token, retention_source):
     """Bind the route locally and require retention evidence from the protected caller."""
     host = WalletDockerHost(approval, STATE)
 
@@ -113,6 +113,7 @@ def apply_on_oracle(approval, fingerprint, *, npm_token, retention_check):
             create=create_container, inspect=inspect_one,
         )
         runtime = OracleSignupRuntime(
-            guard, journal, worker, route, lambda identity: check_private_signup(identity, docker), retention_check,
+            guard, journal, worker, route, lambda identity: check_private_signup(identity, docker),
+            lambda identity: prove_retention_worker(identity, retention_source, docker),
         )
         apply_signup_config(runtime, fingerprint)
