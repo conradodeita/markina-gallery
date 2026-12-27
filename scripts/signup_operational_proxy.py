@@ -103,7 +103,6 @@ class SignupOracleRoute:
             require(observed == expected, "signup_proxy_private_contract_changed")
 
     def prepare(self, api):
-        self.edge.prepare()
         self.identity = prepare_signup_proxy(
             self.original, self.directory, self.fingerprint, guard=self.guard, journal=self.journal,
             docker=self.docker, create=self.create, inspect=self.inspect,

@@ -99,7 +99,6 @@ def apply_on_oracle(approval, fingerprint, *, npm_token, retention_source):
         require(status(SIGNUP_CONFIG) == 404, "signup_public_closed_unverified")
         ensure_root(STATE)
         journal = ReleaseJournal(STATE, fingerprint)
-        journal.begin(inventory)
         worker = SignupWorkerHandoff(
             inventory["services"]["worker"]["id"], fingerprint, inspect=inspect_one, docker=docker,
             create=create_container, drain=drain, guard=guard, journal=journal.record,
@@ -107,6 +106,8 @@ def apply_on_oracle(approval, fingerprint, *, npm_token, retention_source):
         npm, = inspect("container", "inspect", NPM_NAME)
         edge = signup_edge(npm["Id"], inspect=inspect, docker=docker, approval=guard,
                            journal=journal.record, token=npm_token)
+        edge.prepare()
+        journal.begin(inventory)
         route = SignupOracleRoute(
             inspect_one(inventory["services"]["proxy"]["id"]), STATE / f"{fingerprint}-proxy",
             fingerprint, edge=edge, guard=guard, journal=journal.record, docker=docker,

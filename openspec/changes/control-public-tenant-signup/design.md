@@ -68,3 +68,5 @@ A troca do ingresso SHALL partir do proxy atualmente publicado. A configuração
 O novo corte SHALL reutilizar a API administrativa do NPM para o host 3 e restringir as escritas aos aliases atual e candidato desta operação. A alteração do wildcard SHALL validar o arquivo publicado e restaurá-lo antes de reverter o host gerenciado.
 
 O executor prepara o novo proxy com um diretório exclusivo, arquivos montados somente leitura e alias privado próprio. Antes da disponibilidade para a troca, SHALL confirmar a configuração com nginx -t e validar o encaminhamento à API candidata. Nenhuma configuração do proxy original é regravada.
+
+O workflow de aplicação SHALL exigir CI verde na main, revisão do ambiente production, fingerprint aprovado e token temporário do NPM. O executor SHALL conferir a leitura autenticada da rota antes de criar candidatos ou registrar efeitos.
