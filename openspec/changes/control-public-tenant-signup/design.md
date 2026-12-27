@@ -70,3 +70,7 @@ O novo corte SHALL reutilizar a API administrativa do NPM para o host 3 e restri
 O executor prepara o novo proxy com um diretório exclusivo, arquivos montados somente leitura e alias privado próprio. Antes da disponibilidade para a troca, SHALL confirmar a configuração com nginx -t e validar o encaminhamento à API candidata. Nenhuma configuração do proxy original é regravada.
 
 O workflow de aplicação SHALL exigir CI verde na main, revisão do ambiente production, fingerprint aprovado e token temporário do NPM. O executor SHALL conferir a leitura autenticada da rota antes de criar candidatos ou registrar efeitos.
+
+## Rota do portal no domínio raiz
+
+A configuração operacional SHALL vincular a rota de cadastro no domínio raiz ao mesmo proxy que atende a API de cadastro da Markina. O reparo SHALL alterar apenas a variável pyp_signup_upstream no arquivo server_dead.conf revisado. As regras de seleção por hostname e os demais encaminhamentos SHALL ser preservados. A verificação SHALL distinguir qual API atende a rota pública mesmo quando o cadastro permanece fechado.
