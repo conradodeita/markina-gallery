@@ -34,3 +34,40 @@ def signup_edge(identity, **kwargs):
 
     return oracle_edge(identity, targets=(PROXY_ALIAS, SIGNUP_PROXY_ALIAS),
                        render=lambda _name, source: signup_wildcard(source), **kwargs)
+
+
+def prepare_signup_proxy(original, directory, fingerprint, *, guard, journal, docker, create, inspect):
+    """Stage the proxy on private aliases using exclusively created configuration files."""
+    from scripts.selective_api_stage_models import API_NETWORK, EDGE_NETWORK, PROXY_IMAGE, PROXY_MOUNTS, model
+
+    guard()
+    require(original["Name"] == "/" + PROXY_ALIAS and original["Image"] == PROXY_IMAGE
+            and directory.resolve() == directory, "signup_proxy_original_changed")
+    body = model(original, image=PROXY_IMAGE, alias=SIGNUP_PROXY_ALIAS,
+                 networks={API_NETWORK, EDGE_NETWORK}, fingerprint=fingerprint)
+    source = {name: docker("exec", original["Id"], "cat", path) for name, path in PROXY_MOUNTS.items()}
+    config = signup_proxy_inputs(source)
+    guard()
+    journal("signup_proxy_bundle_intent", fingerprint)
+    directory.mkdir(mode=0o700)
+    for name, data in config.items():
+        with (directory / name).open("xb") as stream:
+            stream.write(data)
+    binds = [f"{directory / name}:{path}:ro" for name, path in PROXY_MOUNTS.items()]
+    body["HostConfig"].pop("Mounts", None)
+    body["HostConfig"]["Binds"] = binds
+    guard()
+    journal("signup_proxy_create_intent", SIGNUP_PROXY_ALIAS)
+    identity = create(SIGNUP_PROXY_ALIAS, body)
+    journal("signup_proxy_candidate_identified", identity)
+    guard()
+    staged = inspect(identity)
+    require(staged["Id"] == identity and staged["Name"] == "/" + SIGNUP_PROXY_ALIAS
+            and staged["Image"] == PROXY_IMAGE and staged["State"]["Status"] == "created"
+            and not staged["HostConfig"].get("PortBindings")
+            and staged["HostConfig"].get("Binds") == binds, "signup_proxy_candidate_changed")
+    journal("signup_proxy_start_intent", identity)
+    docker("start", identity)
+    guard()
+    docker("exec", identity, "nginx", "-t")
+    return identity

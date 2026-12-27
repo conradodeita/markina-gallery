@@ -45,3 +45,37 @@ def test_signup_npm_route_returns_to_the_published_proxy():
     assert npm.current["forward_host"] == proxy.SIGNUP_PROXY_ALIAS
     host.restore()
     assert npm.current["forward_host"] == proxy.PROXY_ALIAS
+
+
+def test_proxy_preparation_uses_an_exclusive_read_only_bundle(monkeypatch, tmp_path):
+    from scripts import selective_api_stage_models as models
+    from scripts.test_selective_api_stage_models import make_original
+
+    original = make_original("nginx")
+    original.update(Name="/" + proxy.PROXY_ALIAS, Id="a" * 64)
+    source = {"nginx.conf": b"nginx", "mime.types": b"mime", "default.conf": b"old"}
+    monkeypatch.setattr(proxy, "signup_proxy_inputs", lambda value: {**value, "default.conf": b"new"})
+    directory = tmp_path / "candidate"
+    created = {}
+    commands = []
+
+    def run(*args):
+        commands.append(args)
+        if args[2:3] == ("cat",):
+            return source[Path(args[3]).name]
+
+    def create(name, body):
+        created.update(body)
+        assert name == proxy.SIGNUP_PROXY_ALIAS
+        return "b" * 64
+
+    def inspect(identity):
+        return {"Id": identity, "Name": "/" + proxy.SIGNUP_PROXY_ALIAS, "Image": models.PROXY_IMAGE,
+                "State": {"Status": "created"}, "HostConfig": created["HostConfig"]}
+
+    assert proxy.prepare_signup_proxy(original, directory, "c" * 64, guard=lambda: None,
+                                      journal=lambda *_: None, docker=run, create=create, inspect=inspect) == "b" * 64
+    assert (directory / "default.conf").read_bytes() == b"new"
+    assert len(created["HostConfig"]["Binds"]) == 3
+    assert all(binding.endswith(":ro") for binding in created["HostConfig"]["Binds"])
+    assert commands[-2:] == [("start", "b" * 64), ("exec", "b" * 64, "nginx", "-t")]

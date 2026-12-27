@@ -66,3 +66,5 @@ A configuração candidata do proxy SHALL partir do bundle publicado e aprovado.
 A troca do ingresso SHALL partir do proxy atualmente publicado. A configuração wildcard SHALL corresponder ao hash operacional revisado, e a atualização SHALL substituir apenas os dois upstreams associados ao proxy da Markina.
 
 O novo corte SHALL reutilizar a API administrativa do NPM para o host 3 e restringir as escritas aos aliases atual e candidato desta operação. A alteração do wildcard SHALL validar o arquivo publicado e restaurá-lo antes de reverter o host gerenciado.
+
+O executor prepara o novo proxy com um diretório exclusivo, arquivos montados somente leitura e alias privado próprio. Antes da disponibilidade para a troca, SHALL confirmar a configuração com nginx -t e validar o encaminhamento à API candidata. Nenhuma configuração do proxy original é regravada.
