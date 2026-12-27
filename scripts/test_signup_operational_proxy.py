@@ -79,3 +79,17 @@ def test_proxy_preparation_uses_an_exclusive_read_only_bundle(monkeypatch, tmp_p
     assert len(created["HostConfig"]["Binds"]) == 3
     assert all(binding.endswith(":ro") for binding in created["HostConfig"]["Binds"])
     assert commands[-2:] == [("start", "b" * 64), ("exec", "b" * 64, "nginx", "-t")]
+
+
+def test_route_refuses_to_switch_when_private_proxy_fails():
+    from types import SimpleNamespace
+
+    route = proxy.SignupOracleRoute(
+        {}, None, "fixture", edge=SimpleNamespace(switch=lambda: pytest.fail("edge was changed")),
+        guard=lambda: None, journal=lambda *_: None, docker=lambda *_args, **_kwargs: b"503",
+        create=None, inspect=lambda identity: {"Id": identity, "Name": "/" + proxy.SIGNUP_PROXY_ALIAS,
+                                              "State": {"Running": True}},
+    )
+    route.identity = "proxy"
+    with pytest.raises(StageError, match="signup_proxy_private_contract_changed"):
+        route.switch("api")

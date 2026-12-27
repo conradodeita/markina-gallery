@@ -71,3 +71,48 @@ def prepare_signup_proxy(original, directory, fingerprint, *, guard, journal, do
     guard()
     docker("exec", identity, "nginx", "-t")
     return identity
+
+
+class SignupOracleRoute:
+    """Prepare and verify the isolated proxy before the managed edge update."""
+
+    def __init__(self, original, directory, fingerprint, *, edge, guard, journal, docker, create, inspect):
+        self.original = original
+        self.directory = directory
+        self.fingerprint = fingerprint
+        self.edge = edge
+        self.guard = guard
+        self.journal = journal
+        self.docker = docker
+        self.create = create
+        self.inspect = inspect
+        self.identity = None
+
+    def _probe(self, api):
+        self.guard()
+        item = self.inspect(self.identity)
+        require(item["Id"] == self.identity and item["Name"] == "/" + SIGNUP_PROXY_ALIAS
+                and item["State"]["Running"], "signup_proxy_unavailable")
+        for path, expected in (("/api/health", b"200"), ("/api/auth/photographer-signup/config", b"404")):
+            observed = self.docker(
+                "exec", api, "curl", "--silent", "--show-error", "--noproxy", "*",
+                "--max-time", "8", "--output", "/dev/null", "--write-out", "%{http_code}",
+                "--header", "Host: pickyourpic.com.br",
+                f"http://{SIGNUP_PROXY_ALIAS}:80" + path, timeout=12,
+            )
+            require(observed == expected, "signup_proxy_private_contract_changed")
+
+    def prepare(self, api):
+        self.edge.prepare()
+        self.identity = prepare_signup_proxy(
+            self.original, self.directory, self.fingerprint, guard=self.guard, journal=self.journal,
+            docker=self.docker, create=self.create, inspect=self.inspect,
+        )
+        self._probe(api)
+
+    def switch(self, api):
+        self._probe(api)
+        self.edge.switch()
+
+    def restore(self):
+        self.edge.restore()

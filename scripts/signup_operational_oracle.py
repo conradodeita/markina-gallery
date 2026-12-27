@@ -7,12 +7,14 @@ from scripts.login_photo_release_execute import ensure_root
 from scripts.owner_wallet_release_docker import WalletDockerHost, create_container
 from scripts.owner_wallet_release_journal import ReleaseJournal
 from scripts.owner_wallet_release_stage import docker
+from scripts.selective_api_oracle_edge import NPM_NAME
 from scripts.selective_api_stage_models import require
 from scripts.selective_recovery_0138_inventory import HTTP, status
 from scripts.signup_operational_api import prepare_signup_api
 from scripts.signup_operational_cutover import apply_signup_config
 from scripts.signup_operational_inventory import project_signup_release
 from scripts.signup_operational_probes import check_private_signup, check_retention_worker
+from scripts.signup_operational_proxy import SignupOracleRoute, signup_edge
 from scripts.signup_operational_worker import SignupWorkerHandoff
 
 STATE = Path("/var/lib/markina-gallery/deploy-state/signup-operational")
@@ -52,6 +54,8 @@ class OracleSignupRuntime:
             create=create_container, docker=docker, verify_private=self.private_check,
         )
 
+        self.route.prepare(self.candidate)
+
     def replace_worker(self, config):
         self.worker.replace(config)
 
@@ -74,8 +78,8 @@ class OracleSignupRuntime:
         self.worker.restore()
 
 
-def apply_on_oracle(approval, fingerprint, *, route_factory, retention_check):
-    """Require explicit route and retention providers from the protected caller."""
+def apply_on_oracle(approval, fingerprint, *, npm_token, retention_check):
+    """Bind the route locally and require retention evidence from the protected caller."""
     host = WalletDockerHost(approval, STATE)
 
     def guard():
@@ -100,7 +104,14 @@ def apply_on_oracle(approval, fingerprint, *, route_factory, retention_check):
             inventory["services"]["worker"]["id"], fingerprint, inspect=inspect_one, docker=docker,
             create=create_container, drain=drain, guard=guard, journal=journal.record,
         )
-        route = route_factory(inventory, guard=guard, journal=journal.record)
+        npm, = inspect("container", "inspect", NPM_NAME)
+        edge = signup_edge(npm["Id"], inspect=inspect, docker=docker, approval=guard,
+                           journal=journal.record, token=npm_token)
+        route = SignupOracleRoute(
+            inspect_one(inventory["services"]["proxy"]["id"]), STATE / f"{fingerprint}-proxy",
+            fingerprint, edge=edge, guard=guard, journal=journal.record, docker=docker,
+            create=create_container, inspect=inspect_one,
+        )
         runtime = OracleSignupRuntime(
             guard, journal, worker, route, lambda identity: check_private_signup(identity, docker), retention_check,
         )
