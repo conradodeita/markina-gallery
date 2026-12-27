@@ -24,6 +24,12 @@ def stage_candidates(api, proxy, directory, fingerprint, *, docker, create, insp
         (API_ALIAS, CANDIDATES["api"], {API_NETWORK}, api_model(api, fingerprint)),
         (PROXY_ALIAS, PROXY_IMAGE, {API_NETWORK, EDGE_NETWORK}, proxy_model(proxy, fingerprint, directory)),
     )
+    return create_staged_models(models, fingerprint, docker=docker, create=create,
+                                inspect=inspect, guard=guard, journal=journal)
+
+
+def create_staged_models(models, fingerprint, *, docker, create, inspect, guard, journal):
+    """Create candidates in dependency order without changing ingress."""
     candidates = {}
     for alias, image, networks, body in models:
         guard()
