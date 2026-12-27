@@ -102,3 +102,24 @@ def test_portal_changes_only_the_reviewed_upstream(monkeypatch):
     assert changed.replace(proxy.SIGNUP_PROXY_ALIAS.encode(), b"markina-homolog-nginx") == source
     with pytest.raises(StageError, match="signup_portal_source_changed"):
         proxy.signup_portal_inputs(source + b"# changed")
+
+
+def test_portal_waits_for_a_probe_in_the_new_backend(monkeypatch):
+    import time
+
+    urls = []
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+
+    def status(url):
+        urls.append(url)
+        return 404
+
+    def logs(*_args):
+        if len(urls) == 1:
+            return b""
+        marker = urls[-1].split("=")[-1]
+        return f'GET /auth/photographer-signup/config?route_check={marker} HTTP/1.1'.encode()
+
+    proxy.verify_signup_portal_closed("https://fixture.invalid/config", "api", status=status, docker=logs,
+                                      guard=lambda: None)
+    assert len(urls) == 2 and urls[0] != urls[1]

@@ -74,3 +74,5 @@ O workflow de aplicação SHALL exigir CI verde na main, revisão do ambiente pr
 ## Rota do portal no domínio raiz
 
 A configuração operacional SHALL vincular a rota de cadastro no domínio raiz ao mesmo proxy que atende a API de cadastro da Markina. O reparo SHALL alterar apenas a variável pyp_signup_upstream no arquivo server_dead.conf revisado. As regras de seleção por hostname e os demais encaminhamentos SHALL ser preservados. A verificação SHALL distinguir qual API atende a rota pública mesmo quando o cadastro permanece fechado.
+
+Após o reload gracioso, a sonda SHALL confirmar o destino por até 25 segundos antes de decidir pela reversão. Uma resposta diferente de HTTP 404 no endpoint de cadastro durante a verificação SHALL provocar reversão imediata. Cada tentativa autorizada SHALL preservar o journal anterior.

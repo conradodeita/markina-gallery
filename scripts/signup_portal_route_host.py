@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-from uuid import uuid4
 
 from scripts.owner_wallet_release_docker import WalletDockerHost, reload_existing_proxy
 from scripts.owner_wallet_release_journal import ReleaseJournal
@@ -12,10 +11,10 @@ from scripts.selective_api_oracle_edge import NPM_DATA, NPM_IMAGE, NPM_NAME
 from scripts.selective_api_proxy_config import replace_config
 from scripts.selective_api_stage_host import Approval
 from scripts.selective_api_stage_models import require
-from scripts.selective_recovery_0138_inventory import CANDIDATES, HTTP, status
+from scripts.selective_recovery_0138_inventory import CANDIDATES, HTTP, canonical_hash, status
 from scripts.signup_operational_oracle import STATE, SIGNUP_CONFIG, inspect, inspect_one
 from scripts.signup_operational_inventory import SIGNUP_API_ALIAS
-from scripts.signup_operational_proxy import PORTAL_SOURCE_HASH, signup_portal_inputs
+from scripts.signup_operational_proxy import PORTAL_SOURCE_HASH, signup_portal_inputs, verify_signup_portal_closed
 
 FILE = "custom/server_dead.conf"
 
@@ -55,7 +54,8 @@ def repair(approval):
         edge_guard()
         original = docker("exec", npm_id, "cat", f"/data/nginx/{FILE}")
         replacement = signup_portal_inputs(original)
-        journal = ReleaseJournal(STATE, PORTAL_SOURCE_HASH)
+        attempt = canonical_hash({"source": PORTAL_SOURCE_HASH, "run_id": approval.selection["run_id"]})
+        journal = ReleaseJournal(STATE, attempt)
         journal.begin({"mode": "signup_portal_repair", "npm": npm_id, "api": api_id})
         path = NPM_DATA / "nginx" / FILE
         journal.record("portal_switch_intent", FILE)
@@ -63,11 +63,7 @@ def repair(approval):
             edge_guard()
             replace_config(path, expected=original, replacement=replacement)
             reload_existing_proxy(npm_id)
-            marker = uuid4().hex
-            require(status(SIGNUP_CONFIG + "?route_check=" + marker) == 404, "portal_signup_closed_unverified")
-            access = docker("logs", "--since", "2m", "--tail", "2500", api_id)
-            require(f'GET /auth/photographer-signup/config?route_check={marker} HTTP/'.encode() in access,
-                    "portal_candidate_route_unverified")
+            verify_signup_portal_closed(SIGNUP_CONFIG, api_id, status=status, docker=docker, guard=edge_guard)
             require(all(status(url) == expected for url, expected in HTTP.items()), "portal_public_contract_changed")
             journal.record("portal_candidate_route_verified_closed", api_id)
         except (Exception, KeyboardInterrupt):

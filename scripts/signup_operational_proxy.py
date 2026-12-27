@@ -125,3 +125,20 @@ def signup_portal_inputs(source):
     require(digest(source) == PORTAL_SOURCE_HASH and source.count(old) == 1,
             "signup_portal_source_changed")
     return source.replace(old, new)
+
+
+def verify_signup_portal_closed(url, identity, *, status, docker, guard, timeout=25):
+    """Wait for the new Nginx workers while proving the exact backend by access log."""
+    import time
+    from uuid import uuid4
+
+    deadline = time.monotonic() + timeout
+    while True:
+        guard()
+        marker = uuid4().hex
+        require(status(url + "?route_check=" + marker) == 404, "portal_signup_closed_unverified")
+        access = docker("logs", "--since", "2m", "--tail", "2500", identity)
+        if f"GET /auth/photographer-signup/config?route_check={marker} HTTP/".encode() in access:
+            return
+        require(time.monotonic() < deadline, "portal_candidate_route_unverified")
+        time.sleep(1)
