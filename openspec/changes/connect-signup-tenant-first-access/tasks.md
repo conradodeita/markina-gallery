@@ -13,3 +13,7 @@
 A leitura diagnóstica da topologia publicada confirmou as imagens, os modelos privados e os hashes dos arquivos de ingresso. O fingerprint de diagnóstico foi 3f3da8b39607904d5bed2d2759cc0545770db8c820eefb3470e03e894485e108. Portal, Markina e configuração do cadastro retornaram HTTP 200. A leitura não criou contêineres nem alterou rotas.
 
 A preparação protegida foi ligada à revisão da main, à aprovação do ambiente e ao fingerprint. O executor cria aliases privados para API, web e proxy e verifica as rotas privadas e públicas com cadastro aberto. O workflow de preparação ainda precisa de execução no Oracle. A promoção de portal, Markina e wildcard continua pendente.
+
+O run 52156786800 concluiu a preparação privada com os três candidatos saudáveis e sem portas publicadas. O portal, Markina e a configuração responderam 200, e a sonda wildcard bloqueada respondeu 403. A promoção protegida e o aceite da conta existente continuam pendentes.
+
+A promoção foi implementada em workflow separado. As sondas privadas confirmaram o caminho registrado nos logs da API e do proxy candidatos. A validação local passou em 13 testes direcionados, incluindo falha em arquivo customizado, resposta ambígua do NPM e falha na verificação posterior à troca.

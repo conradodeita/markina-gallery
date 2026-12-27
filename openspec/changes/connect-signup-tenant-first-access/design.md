@@ -14,3 +14,6 @@ A inscrição concluiu com HTTP 200 e criou o tenant e o vínculo de fotógrafo.
 - O inventário SHALL vincular os IDs e hashes da API, frontend e proxy ativos, as duas imagens ARM64 candidatas e as configurações do portal e wildcard. O worker geral SHALL permanecer em execução.
 - O proxy candidato SHALL usar aliases privados distintos para API e frontend e preservar todas as diretivas fora dos quatro upstreams previstos. Markina, portal e wildcard SHALL ser transferidos juntos e restauráveis.
 - A publicação SHALL confirmar HTTP 200 no endpoint de configuração do cadastro antes e depois. A prova positiva SHALL distinguir o frontend e a API candidatos dos serviços anteriores.
+
+- O executor de promoção SHALL vincular o recibo concluído da preparação, o fingerprint e a aprovação do ambiente production à revisão da main. SHALL conferir saúde, imagens, redes privadas e a configuração candidata antes da troca.
+- A troca SHALL modificar somente o upstream persistido do host Markina e os arquivos customizados do portal e wildcard. Se uma verificação falhar, SHALL restaurar os três destinos com leitura de confirmação e recarga. Os contêineres anteriores, a VM e os recibos permanecem disponíveis.
