@@ -55,3 +55,7 @@ O inventário da configuração foi implementado para a topologia publicada da r
 O supervisor conferiu o fingerprint antes de preparar a API e manteve a verificação de cadastro fechado durante o fluxo. Cinco testes simulados cobriram sucesso, recusa por fingerprint e reversão após falha na troca do worker, na verificação da retenção e na mudança da rota da API. A ligação das operações do supervisor ao Docker e ao canal protegido continua pendente.
 
 A leitura diagnóstica no Oracle validou o coletor e emitiu o fingerprint d4971806eecc3418350466798158e9ce83951f65f5b99dddbd494eebbf5368a5 para API, proxy e worker. O portal e a Markina retornaram 200, e a configuração pública retornou 404. O workflow protegido de inventário foi preparado; o recibo dessa leitura é diagnóstico, sem autorização para efeitos.
+
+O adaptador do Oracle liga o supervisor ao lock de produção, ao journal exclusivo, à preparação privada da API e à troca por ID do worker geral. O executor exige provedores explícitos para as verificações privadas de cadastro e retenção e para a troca reversível da rota. O workflow de aplicação continua pendente até conectar esses provedores.
+
+A prova de retenção executa a função real na imagem do worker usando SQLite em memória. Duas candidaturas sintéticas verificam a exclusão de uma candidatura não verificada após 30 dias e a preservação de uma candidatura recente. O executor exige a flag e a saúde do worker. A prova local passou e a execução do mesmo recibo no worker candidato ainda é necessária.

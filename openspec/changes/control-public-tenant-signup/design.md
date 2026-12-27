@@ -58,3 +58,15 @@ O corpo de criação SHALL preservar o HostConfig e os IDs das redes. A API de p
 O adaptador do worker SHALL criar a substituição parada e registrar seu ID antes de drenar a instância original. A promoção SHALL conferir a parada da origem antes de transferir o nome operacional e iniciar a substituição. Na reversão, SHALL parar a substituição antes de restaurar o nome e a execução da origem.
 
 O inventário protegido SHALL executar a leitura na revisão verificada pela CI do canal e emitir somente o fingerprint, as identidades dos serviços e as sondas HTTP. O inventário SHALL recusar o estado em que a configuração pública do cadastro esteja acessível.
+
+A preparação da API SHALL criar e iniciar somente o candidato de alias privado, verificar o ID da imagem, o ambiente, a rede e a montagem privada do Turnstile. A candidata SHALL responder às sondas privadas de saúde e de cadastro fechado antes de ficar elegível para a troca de rota.
+
+A configuração candidata do proxy SHALL partir do bundle publicado e aprovado. Apenas as duas diretivas de upstream da API SHALL mudar. O bundle publicado SHALL permanecer íntegro para reversão.
+
+A troca do ingresso SHALL partir do proxy atualmente publicado. A configuração wildcard SHALL corresponder ao hash operacional revisado, e a atualização SHALL substituir apenas os dois upstreams associados ao proxy da Markina.
+
+O novo corte SHALL reutilizar a API administrativa do NPM para o host 3 e restringir as escritas aos aliases atual e candidato desta operação. A alteração do wildcard SHALL validar o arquivo publicado e restaurá-lo antes de reverter o host gerenciado.
+
+O executor prepara o novo proxy com um diretório exclusivo, arquivos montados somente leitura e alias privado próprio. Antes da disponibilidade para a troca, SHALL confirmar a configuração com nginx -t e validar o encaminhamento à API candidata. Nenhuma configuração do proxy original é regravada.
+
+O workflow de aplicação SHALL exigir CI verde na main, revisão do ambiente production, fingerprint aprovado e token temporário do NPM. O executor SHALL conferir a leitura autenticada da rota antes de criar candidatos ou registrar efeitos.

@@ -15,7 +15,7 @@ class ManagedHostError(RuntimeError):
     pass
 
 
-def snapshot(raw):
+def snapshot(raw, targets=(ORIGINAL_ALIAS, PROXY_ALIAS)):
     if (
         not isinstance(raw, dict)
         or type(raw.get("id")) is not int
@@ -24,7 +24,7 @@ def snapshot(raw):
         or raw.get("enabled") not in (True, 1)
         or raw.get("forward_scheme") != "http"
         or raw.get("forward_port") != 80
-        or raw.get("forward_host") not in (ORIGINAL_ALIAS, PROXY_ALIAS)
+        or raw.get("forward_host") not in targets
     ):
         raise ManagedHostError("npm_host_identity_changed")
     return deepcopy({key: value for key, value in raw.items() if key not in VOLATILE_FIELDS})
@@ -33,7 +33,8 @@ def snapshot(raw):
 class ManagedMarkinaHost:
     """Update the persisted record; never write the generated proxy-host file."""
 
-    def __init__(self, get, put, guard, journal):
+    def __init__(self, get, put, guard, journal, *, targets=(ORIGINAL_ALIAS, PROXY_ALIAS)):
+        self._source, self._target = targets
         self._get = get
         self._put = put
         self._guard = guard
@@ -46,40 +47,40 @@ class ManagedMarkinaHost:
         self._guard()
         if self._original is not None:
             raise ManagedHostError("npm_host_already_prepared")
-        original = snapshot(self._get(HOST_PATH))
-        if original["forward_host"] != ORIGINAL_ALIAS:
+        original = snapshot(self._get(HOST_PATH), (self._source, self._target))
+        if original["forward_host"] != self._source:
             raise ManagedHostError("npm_host_baseline_changed")
         self._original = original
-        self._candidate = {**original, "forward_host": PROXY_ALIAS}
+        self._candidate = {**original, "forward_host": self._target}
 
     def switch(self):
         self._guard()
         if self._original is None or self._attempted:
             raise ManagedHostError("npm_switch_not_prepared")
-        if snapshot(self._get(HOST_PATH)) != self._original:
+        if snapshot(self._get(HOST_PATH), (self._source, self._target)) != self._original:
             raise ManagedHostError("npm_host_baseline_changed")
-        self._journal("npm_host_switch_intent", PROXY_ALIAS)
+        self._journal("npm_host_switch_intent", self._target)
         self._attempted = True
-        self._put(HOST_PATH, {"forward_host": PROXY_ALIAS})
-        if snapshot(self._get(HOST_PATH)) != self._candidate:
+        self._put(HOST_PATH, {"forward_host": self._target})
+        if snapshot(self._get(HOST_PATH), (self._source, self._target)) != self._candidate:
             raise ManagedHostError("npm_host_switch_unverified")
-        self._journal("npm_host_switched", PROXY_ALIAS)
+        self._journal("npm_host_switched", self._target)
 
     def restore(self):
         if not self._attempted:
             return
         self._guard()
-        observed = snapshot(self._get(HOST_PATH))
+        observed = snapshot(self._get(HOST_PATH), (self._source, self._target))
         if observed == self._candidate:
-            self._journal("npm_host_restore_intent", ORIGINAL_ALIAS)
+            self._journal("npm_host_restore_intent", self._source)
             try:
-                self._put(HOST_PATH, {"forward_host": ORIGINAL_ALIAS})
+                self._put(HOST_PATH, {"forward_host": self._source})
             except Exception:  # noqa: BLE001 - a failed response can follow a committed update.
-                self._journal("npm_host_restore_response_uncertain", ORIGINAL_ALIAS)
-            observed = snapshot(self._get(HOST_PATH))
+                self._journal("npm_host_restore_response_uncertain", self._source)
+            observed = snapshot(self._get(HOST_PATH), (self._source, self._target))
         if observed != self._original:
             raise ManagedHostError("npm_host_restore_conflict")
-        self._journal("npm_host_restored", ORIGINAL_ALIAS)
+        self._journal("npm_host_restored", self._source)
         self._attempted = False
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -90,9 +91,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class NpmHostTransport:
     """Use an ephemeral administrative token supplied by the protected caller."""
 
-    def __init__(self, token):
+    def __init__(self, token, *, targets=(ORIGINAL_ALIAS, PROXY_ALIAS)):
         if not isinstance(token, str) or not token or any(character.isspace() for character in token):
             raise ManagedHostError("npm_token_unavailable")
+        self._targets = targets
         self._token = token
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
@@ -121,7 +123,7 @@ class NpmHostTransport:
 
     def put(self, path, payload):
         if (not isinstance(payload, dict) or set(payload) != {"forward_host"}
-                or payload["forward_host"] not in (ORIGINAL_ALIAS, PROXY_ALIAS)):
+                or payload["forward_host"] not in self._targets):
             raise ManagedHostError("npm_request_scope_invalid")
         self._request("PUT", path, payload)
 
@@ -130,7 +132,8 @@ class PersistedEdgeHandoff:
 
     WILDCARD = "custom/http_top.conf"
 
-    def __init__(self, host, read, replace, check_proxy, reload_proxy, guard, journal):
+    def __init__(self, host, read, replace, check_proxy, reload_proxy, guard, journal, *, render=render_edge):
+        self._render = render
         self._host = host
         self._read = read
         self._replace = replace
@@ -147,7 +150,7 @@ class PersistedEdgeHandoff:
         if self._original is not None:
             raise ManagedHostError("npm_edge_already_prepared")
         source = self._read(self.WILDCARD)
-        candidate = render_edge(self.WILDCARD, source)
+        candidate = self._render(self.WILDCARD, source)
         self._host.prepare()
         self._original = source
         self._candidate = candidate
