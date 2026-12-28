@@ -563,7 +563,7 @@ export function AuthEntry({
           <form key="recovery-email" onSubmit={requestRecovery} className="auth-form" aria-labelledby="recovery-title">
             <div>
               <h2 id="recovery-title">Recuperar acesso</h2>
-              <p className="auth-helper">Informe o e-mail administrativo. No endereço do seu tenant, você pode pedir um link para o e-mail verificado da conta. Se o autenticador estiver ativo, tenha o código em mãos. Contas com WhatsApp próprio também podem receber um código nesse canal.</p>
+              <p className="auth-helper">Informe o e-mail cadastrado na sua conta de fotógrafo. Você pode pedir por e-mail um link para redefinir a senha no site do seu estúdio. Se ativou o autenticador, tenha o código em mãos. Se sua conta tem WhatsApp configurado, você também pode receber um código por lá.</p>
             </div>
             <label>
               E-mail administrativo

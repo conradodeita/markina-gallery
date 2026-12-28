@@ -29,3 +29,5 @@ O complemento ao PR #578 passou em 11 testes de backend e 44 de frontend. Contas
 - [ ] 4.2 Preparar API, frontend e proxy com aliases privados, testar os contratos e preservar o tráfego, o worker, a VM e os recibos.
 
 A execução 52276322059 recusou antes de criar candidatos. O diff entre o SHA de produto e a main contém os dois arquivos do convite de notificações já autorizados. O executor comparava as linhas em bytes retornadas pelo Git com uma lista de textos. A correção usa bytes na lista exata e expõe somente a fase da falha.
+
+No ensaio pelo túnel privado, o proprietário confirmou o recebimento do e-mail e a redefinição de senha no próprio subdomínio da conta de teste, que não possui autenticador ativo. A exibição do convite de notificações não foi observada nesse ensaio. A orientação da tela passa a usar “site do seu estúdio”.
