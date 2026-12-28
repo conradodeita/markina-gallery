@@ -27,3 +27,5 @@ O complemento ao PR #578 passou em 11 testes de backend e 44 de frontend. Contas
 
 - [ ] 4.1 Vincular o executor protegido à CI, aos dois digests ARM64 e à topologia previamente publicada.
 - [ ] 4.2 Preparar API, frontend e proxy com aliases privados, testar os contratos e preservar o tráfego, o worker, a VM e os recibos.
+
+A execução 52276322059 recusou antes de criar candidatos. O diff entre o SHA de produto e a main contém os dois arquivos do convite de notificações já autorizados. O executor comparava as linhas em bytes retornadas pelo Git com uma lista de textos. A correção usa bytes na lista exata e expõe somente a fase da falha.
