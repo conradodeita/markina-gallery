@@ -22,3 +22,8 @@ A seleção de cadastro e segurança administrativa passou com 9 testes. Após a
 - [x] 3.3 Validar a interface e a emissão pelas duas origens, preservando isolamento e TOTP.
 
 O complemento ao PR #578 passou em 11 testes de backend e 44 de frontend. Contas do portal e contas legadas foram verificadas com pedidos da origem pública e do subdomínio, preservação de resposta neutra, bloqueio de resgate em outro endereço e segundo fator quando ativo. O teste de interface confirmou que o modal funciona com o cadastro fechado. Ruff, ESLint, TypeScript, OpenSpec e o build local Webpack passaram. O build standalone local mantém o aviso de tracing por dependências ligadas de outra worktree, e o build padrão segue para a CI.
+
+## 4. Preparação operacional
+
+- [ ] 4.1 Vincular o executor protegido à CI, aos dois digests ARM64 e à topologia previamente publicada.
+- [ ] 4.2 Preparar API, frontend e proxy com aliases privados, testar os contratos e preservar o tráfego, o worker, a VM e os recibos.
