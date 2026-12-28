@@ -10,7 +10,8 @@ from scripts.selective_api_stage_models import API_NETWORK, EDGE_NETWORK, model,
 from scripts.selective_recovery_0138_inventory import canonical_hash
 
 PRODUCT_SHA = "57ce3d3e19d607509c31a4b9e55c44ca15290b34"
-REVISION = PRODUCT_SHA[:8]
+WEB_SHA = "ad5b4aea8abd3567a82e84ba226d3d88ad8d2b85"
+REVISION = WEB_SHA[:8]
 API_ALIAS = "api-recovery-" + REVISION
 WEB_ALIAS = "web-recovery-" + REVISION
 PROXY_ALIAS = "markina-recovery-" + REVISION
@@ -19,7 +20,7 @@ SIGNUP_UPSTREAM = f"proxy_pass http://{PREVIOUS_API}:8000;".encode()
 ACTIVE_PROXY_CONFIG = "04d0054ed171f9ebc71a3f43fc538deb4f2b0731b93b89b42e8f5f65121ea813"
 IMAGES = {
     "api": "sha256:f3604ba3075e79b9f76eb9731489fafb7ad9092a6afcff274f51e53e653adfca",
-    "web": "sha256:cf2fa860410439c131a58c5697654a72ebbfe83736844360d0f9295b4f4416ba",
+    "web": "sha256:97e4ea7eec0ca036c647eb32e45e0314cd190fd312162a02cbb143fc03a7de2b",
 }
 SERVICES = {
     "api": PREVIOUS_API,
@@ -70,12 +71,13 @@ def release_inventory(inspect):
             }),
         }
     for role, expected in IMAGES.items():
-        image, = inspect("image", "inspect", f"pyp-private-stage-{role}:{PRODUCT_SHA}")
+        revision = WEB_SHA if role == "web" else PRODUCT_SHA
+        image, = inspect("image", "inspect", f"pyp-private-stage-{role}:{revision}")
         labels = image["Config"]["Labels"]
         require(image["Id"] == expected and (image["Os"], image["Architecture"]) == ("linux", "arm64")
-                and labels["org.opencontainers.image.revision"] == PRODUCT_SHA
+                and labels["org.opencontainers.image.revision"] == revision
                 and labels["com.markina-gallery.build-target"] == role, "recovery_image_changed")
-    receipt = {"source_sha": PRODUCT_SHA, "services": runtime, "candidate_images": IMAGES}
+    receipt = {"source_sha": PRODUCT_SHA, "web_sha": WEB_SHA, "services": runtime, "candidate_images": IMAGES}
     return {**receipt, "fingerprint": canonical_hash(receipt)}
 
 
