@@ -16,6 +16,7 @@ from scripts.recovery_release_models import (
     PRODUCT_SHA,
     PROXY_ALIAS,
     WEB_ALIAS,
+    WEB_SHA,
     edge_inputs,
     proxy_inputs,
     recovery_models,
@@ -42,6 +43,13 @@ class RecoveryStageApproval(Approval):
     operation = "stage"
     product_sha = PRODUCT_SHA
     product_ci = 52257582359
+
+    def validate(self):
+        super().validate()
+        run = self.get("/actions/runs/52267966903")
+        require(run.get("head_sha") == WEB_SHA and run.get("head_branch") == "main"
+                and run.get("event") == "push" and run.get("conclusion") == "success",
+                "recovery_web_ci_unverified")
 
     def run_title(self):
         return f"Password recovery stage {self.selection['fingerprint']}"

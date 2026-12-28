@@ -13,3 +13,5 @@ A interface já usa uma rota relativa. O controle de recuperação reconhece as 
 - Usar as rotas já encaminhadas no portal e manter a confirmação neutra. As opções de recuperação nos subdomínios permanecem disponíveis. Para contas sem endereço liberado, o fluxo legado segue as regras de elegibilidade anteriores.
 
 - A preparação protegida SHALL conferir a CI do produto, as imagens ARM64, a topologia ativa e o fingerprint. O proxy candidato SHALL usar aliases privados e validar cadastro e recuperação nas origens do portal e do tenant. A preparação SHALL preservar as rotas públicas e os recibos anteriores.
+
+- A preparação conjunta SHALL vincular a API 57ce3d3e e o frontend ad5b4aea aos digests importados e às respectivas CIs. Os aliases da preparação anterior SHALL permanecer disponíveis. O novo frontend inclui o convite corrigido no PR #579.
