@@ -38,7 +38,7 @@ STATE = Path("/var/lib/markina-gallery/deploy-state/password-recovery-release")
 
 class RecoveryStageApproval(Approval):
     workflow = ".github/workflows/recovery-stage.yml"
-    allowed_product_differences = frozenset({'frontend/app/push-control.tsx', 'frontend/app/push-control.test.tsx'})
+    allowed_product_differences = frozenset({b"frontend/app/push-control.tsx", b"frontend/app/push-control.test.tsx"})
     operation = "stage"
     product_sha = PRODUCT_SHA
     product_ci = 52257582359
@@ -132,6 +132,7 @@ def stage(approval):
 
 
 def main(support):
+    phase = "authorization"
     try:
         os.umask(0o077)
         line = sys.stdin.buffer.readline(16385)
@@ -139,8 +140,9 @@ def main(support):
                 "recovery_stage_request_invalid")
         approval = RecoveryStageApproval(json.loads(line), support)
         approval.validate()
+        phase = "private_preparation"
         print(json.dumps(stage(approval), sort_keys=True))
         return 0
     except Exception:  # noqa: BLE001 - redact runtime details.
-        print('{"status":"refused","error":"recovery_stage_failed"}')
+        print(json.dumps({"status": "refused", "error": "recovery_stage_failed", "phase": phase}))
         return 1
