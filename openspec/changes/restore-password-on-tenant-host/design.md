@@ -11,3 +11,5 @@ A interface já usa uma rota relativa. O controle de recuperação reconhece as 
 
 - O portal em /photographer-signup SHALL oferecer um modal de entrada com navegação ao subdomínio informado e a opção Esqueci minha senha. O modal SHALL receber só o e-mail na recuperação. A origem pública de cadastro autorizada SHALL encaminhar pedidos de contas verificadas, sejam antigas ou futuras, para o endereço canônico pronto e reconhecido pelo ingresso.
 - Usar as rotas já encaminhadas no portal e manter a confirmação neutra. As opções de recuperação nos subdomínios permanecem disponíveis. Para contas sem endereço liberado, o fluxo legado segue as regras de elegibilidade anteriores.
+
+- A preparação protegida SHALL conferir a CI do produto, as imagens ARM64, a topologia ativa e o fingerprint. O proxy candidato SHALL usar aliases privados e validar cadastro e recuperação nas origens do portal e do tenant. A preparação SHALL preservar as rotas públicas e os recibos anteriores.
