@@ -483,8 +483,10 @@ from app.tenant_facial_photo_options import (
     require_photo_source,
 )
 from app.tenant_hosts import (
+    CanonicalHostError,
     admin_host_matches,
     ready_wildcard_tenant,
+    request_hostname,
     tenant_for_host,
     wildcard_request_hostname,
 )
@@ -2467,6 +2469,17 @@ def admin_recovery_reset(
         PhotographerSignup.reserved_admin_id == admin.id,
         PhotographerSignup.state == "active",
     ))
+    if item.encrypted_target:
+        try:
+            target = token_target(item)
+            tenant = require_admin_tenant(db, admin.id)
+            presented_host = request_hostname(request.headers.get("host"))
+        except (AdminAccountError, AdminSecurityConfigurationError, CanonicalHostError, TenantContextError):
+            raise neutral_error() from None
+        if (not admin.email_verified or tenant.canonical_host_status != "ready"
+                or tenant.canonical_host != presented_host or target != f"{tenant.id}:{presented_host}"
+                or request.headers.get("origin") != f"https://{presented_host}"):
+            raise neutral_error()
     matched_step = None
     recovery_code = None
     if signup_origin is not None:
@@ -2480,6 +2493,7 @@ def admin_recovery_reset(
         ))
         if active_signup_tenant is None:
             raise neutral_error()
+    if signup_origin is not None or item.encrypted_target:
         from app.system_monitor.models import PlatformOwner
         owner_account = db.scalar(select(PlatformOwner.admin_user_id).where(PlatformOwner.admin_user_id == admin.id))
         has_totp = bool(admin.totp_enabled or owner_account is not None)

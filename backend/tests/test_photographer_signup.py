@@ -23,6 +23,7 @@ from app import photographer_signup as signup
 from app import photographer_terms as terms
 from app.admin_security import decrypt_sensitive_payload
 from app.auth import (
+    AdminActionToken,
     AdminUser,
     Client,
     EmailDelivery,
@@ -37,7 +38,7 @@ from app.auth import (
     now,
 )
 from app.email_delivery import EmailConfigurationError
-from app.main import protect_credential_validation_input
+from app.main import admin_recovery_reset, db_session, protect_credential_validation_input
 from app.photographer_cpf import (
     LEGACY_KEY_VERSION,
     PhotographerCpfFingerprintError,
@@ -1004,6 +1005,72 @@ def test_closing_preserves_pending_expiry_accounts_and_independent_email_recover
     client_db.refresh(pending)
     assert pending.state == "cancelled"
     assert pending.setup_digest is None
+
+
+@pytest.mark.parametrize("legacy_account", [False, True])
+@pytest.mark.parametrize("from_portal", [False, True])
+def test_email_recovery_issues_and_redeems_link_only_on_the_ready_tenant_host(
+    production_signup, client_db, signup_totp_time, legacy_account, from_portal,
+):
+    visitor, operator, messages = production_signup
+    assert set_signup(operator, True, at=signup_totp_time).status_code == 200
+    email = "recover-a@example.test"
+    assert finish(visitor, verify(visitor, messages, start(visitor, email=email))).status_code == 200
+    account = client_db.scalar(select(PhotographerSignup).where(PhotographerSignup.email == email))
+    tenant = client_db.get(Tenant, account.activated_tenant_id)
+    if legacy_account:
+        admin = client_db.get(AdminUser, account.reserved_admin_id)
+        admin.totp_enabled = True
+        admin.totp_secret = OWNER_TOTP
+        client_db.delete(account)
+    tenant.canonical_host = "recuperacao-a.pickyourpic.com.br"
+    tenant.canonical_host_status = "reserved"
+    other = Tenant(canonical_host="recuperacao-b.pickyourpic.com.br", canonical_host_status="ready")
+    client_db.add(other)
+    client_db.commit()
+    assert set_signup(operator, False, 1, at=signup_totp_time).status_code == 200
+
+    path = ROOT + "/recovery/email-link"
+    reset_path = "/api/auth/admin/recovery/reset"
+    visitor.app.add_api_route(reset_path, admin_recovery_reset, methods=["POST"])
+    visitor.app.dependency_overrides[db_session] = signup.database
+    origin = f"https://{tenant.canonical_host}"
+    other_origin = f"https://{other.canonical_host}"
+    with (
+        TestClient(visitor.app, base_url=origin, headers={"Origin": origin}) as own,
+        TestClient(visitor.app, base_url=other_origin, headers={"Origin": other_origin}) as foreign,
+    ):
+        assert own.post(path, json={"email": email}).status_code == 404
+        tenant.canonical_host_status = "ready"
+        client_db.commit()
+        assert own.post(path, json={"email": email}, headers={"Origin": other_origin}).status_code == 403
+        rejected = foreign.post(path, json={"email": email})
+        assert rejected.status_code == 202
+        assert client_db.scalar(select(EmailDelivery).where(EmailDelivery.kind == "password_recovery")) is None
+
+        requester = visitor if from_portal else own
+        accepted = requester.post(path, json={"email": email})
+        assert accepted.status_code == 202
+        assert accepted.json() == rejected.json()
+        delivery = client_db.scalar(select(EmailDelivery).where(EmailDelivery.kind == "password_recovery"))
+        assert delivery is not None
+        payload = decrypt_sensitive_payload(
+            delivery.encrypted_payload, context=f"email-delivery:{delivery.id}:{delivery.idempotency_key}",
+        )
+        validate_email_origin(client_db, delivery, payload=payload)
+        marker = f"{origin}/admin/reset-password#token="
+        assert marker in payload["text_body"]
+        token = payload["text_body"].split(marker, 1)[1].split()[0]
+        reset = {"token": token, "new_password": "New-long-password!2027"}
+        assert foreign.post(reset_path, json=reset).status_code == 401
+        assert visitor.post(reset_path, json=reset).status_code == 401
+        assert own.post(reset_path, json=reset, headers={"Origin": other_origin}).status_code == 401
+        if legacy_account:
+            assert own.post(reset_path, json=reset).status_code == 401
+            reset["second_factor_code"] = pyotp.TOTP(OWNER_TOTP).now()
+        assert own.post(reset_path, json=reset).status_code == 200
+        consumed = client_db.get(AdminActionToken, UUID(delivery.source_id), populate_existing=True)
+        assert consumed.used_at is not None
 
 
 @pytest.mark.parametrize("close_first", [True, False])

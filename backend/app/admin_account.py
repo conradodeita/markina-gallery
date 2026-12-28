@@ -23,6 +23,7 @@ from app.auth import (
     AdminUser,
     AuthSession,
     EmailDelivery,
+    Tenant,
     WhatsAppDelivery,
     audit,
     expired,
@@ -269,13 +270,15 @@ def reauthenticate_admin(admin: AdminUser, current_password: str) -> None:
         raise AdminAccountError("Não foi possível confirmar a credencial atual.")
 
 
-def issue_password_reset_link(db: Session, admin: AdminUser) -> None:
-    if not admin.email_verified:
+def issue_password_reset_link(db: Session, admin: AdminUser, *, tenant: Tenant | None = None) -> None:
+    if not admin.email_verified or (tenant and not tenant.canonical_host):
         raise AdminAccountError("Não foi possível concluir a recuperação.")
+    target = f"{tenant.id}:{tenant.canonical_host}" if tenant else None
     token, raw_token = issue_admin_action_token(
-        db, admin_id=admin.id, purpose="password_reset"
+        db, admin_id=admin.id, purpose="password_reset", target=target,
     )
-    link = sensitive_link("/admin/reset-password", raw_token)
+    origin = f"https://{tenant.canonical_host}" if tenant else None
+    link = sensitive_link("/admin/reset-password", raw_token, origin=origin)
     enqueue_email(
         db,
         kind="password_recovery",

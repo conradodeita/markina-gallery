@@ -254,10 +254,10 @@ def additional_public_app_origins() -> tuple[str, ...]:
     return tuple(origins)
 
 
-def sensitive_link(path: str, raw_token: str) -> str:
+def sensitive_link(path: str, raw_token: str, *, origin: str | None = None) -> str:
     if not path.startswith("/") or "?" in path or "#" in path:
         raise EmailConfigurationError("Caminho de link sensível inválido.")
-    return f"{public_app_origin()}{path}#token={quote(raw_token, safe='')}"
+    return f"{origin or public_app_origin()}{path}#token={quote(raw_token, safe='')}"
 
 
 def enqueue_email(

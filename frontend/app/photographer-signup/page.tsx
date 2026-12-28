@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 import { MarkinaButton, PageHeading, SurfaceCard } from "../ui-kit";
+import { PortalLogin } from "./portal-login";
 import { TurnstileWidget } from "./turnstile-widget";
 
 type Setup = { photographer_name: string; email: string };
@@ -144,6 +145,7 @@ export default function PhotographerSignupPage() {
         {step !== "start" ? <MarkinaButton variant="quiet" type="button" disabled={busy} onClick={restart}>Reiniciar cadastro</MarkinaButton> : null}
       </form>}
       <p><MarkinaButton type="button" disabled={busy} onClick={() => void updateAddress(false)}>Continuar com uma conta criada</MarkinaButton></p>
+      <PortalLogin />
     </SurfaceCard>
   </main>;
 }

@@ -51,7 +51,8 @@ from app.photographer_turnstile import (
     settings_from_environment as turnstile_settings_from_environment,
 )
 from app.system_monitor.store import bounded
-from app.tenant_hosts import CanonicalHostError, request_hostname
+from app.tenancy import TenantContextError, require_admin_tenant
+from app.tenant_hosts import CanonicalHostError, ready_wildcard_tenant, request_hostname
 from app.tenant_signup_control import (
     load_signup_setting,
     owner_hostname_ready,
@@ -190,11 +191,26 @@ def signup_environment(request: Request) -> None:
     _require_origin(request, {_canonical_signup_host()})
 
 
-def recovery_environment(request: Request) -> None:
+def recovery_environment(request: Request, db: Database) -> Tenant | None:
     if not _production():
         _local_origin(request)
-        return
-    _require_origin(request, recovery_hosts())
+        return None
+    allowed = recovery_hosts()
+    if not allowed:
+        raise _closed()
+    raw_host = request.headers.get("host")
+    try:
+        host = request_hostname(raw_host)
+    except CanonicalHostError:
+        raise _closed() from None
+    if host in allowed:
+        _require_origin(request, allowed)
+        return None
+    tenant = ready_wildcard_tenant(db, raw_host)
+    if tenant is None:
+        raise _closed()
+    _require_origin(request, {host})
+    return tenant
 
 
 def cancel_environment(request: Request) -> None:
@@ -281,8 +297,11 @@ def _lock_signup_identities(db):
         db.execute(text("LOCK TABLE " + ", ".join(prefix + quote.quote(name) for name in ("admin_user", "photographer_signup")) + " IN SHARE ROW EXCLUSIVE MODE"))
 
 
-@router.post("/recovery/email-link", status_code=202, dependencies=[Depends(recovery_environment)])
-def request_email_recovery(payload: RecoveryInput, request: Request, db: Database):
+@router.post("/recovery/email-link", status_code=202)
+def request_email_recovery(
+    payload: RecoveryInput, request: Request, db: Database,
+    addressed_tenant: Annotated[Tenant | None, Depends(recovery_environment)],
+):
     try:
         email = normalize_admin_email(payload.email)
     except AdminAccountError:
@@ -290,20 +309,46 @@ def request_email_recovery(payload: RecoveryInput, request: Request, db: Databas
     enforce_rate_limit(db, "signup_recovery_email", pii_fingerprint(email), _ip(request))
     db.commit()
     admin = db.scalar(select(AdminUser).where(AdminUser.email == email, AdminUser.email_verified))
-    signup = db.scalar(select(PhotographerSignup).where(
-        PhotographerSignup.reserved_admin_id == admin.id,
-        PhotographerSignup.state == "active",
-    )) if admin else None
-    eligible = bool(signup and signup.activated_tenant_id and db.scalar(select(Tenant.id).join(
-        TenantAdmin, TenantAdmin.tenant_id == Tenant.id,
-    ).where(Tenant.id == signup.activated_tenant_id, Tenant.status == "active",
-            TenantAdmin.admin_user_id == admin.id, TenantAdmin.active.is_(True))))
-    if eligible and email_channel_payload()["status"] in {"ready", "sandbox"}:
+    message = {"message": "Se a conta estiver apta, enviaremos um link de uso único ao e-mail informado."}
+    if admin is None:
+        return message
+    try:
+        tenant = require_admin_tenant(db, admin.id)
+    except TenantContextError:
+        return message
+    if addressed_tenant is not None and addressed_tenant.id != tenant.id:
+        return message
+
+    hostname = None
+    origin_host = None
+    if _production():
+        origin_host = request_hostname(request.headers.get("host"))
+        if tenant.canonical_host_status == "ready":
+            hostname = tenant.canonical_host
+    own_address = hostname is not None and hostname == origin_host
+    if not own_address:
+        if addressed_tenant is not None:
+            return message
+        canonical = ready_wildcard_tenant(db, hostname)
+        wildcard_target = canonical is not None and canonical.id == tenant.id
+        from_portal = origin_host is not None and origin_host == signup_hostname()
+        portal_target = from_portal and (wildcard_target or hostname in recovery_hosts())
+        if not portal_target:
+            signup = db.scalar(select(PhotographerSignup.id).where(
+                PhotographerSignup.reserved_admin_id == admin.id,
+                PhotographerSignup.activated_tenant_id == tenant.id,
+                PhotographerSignup.state == "active",
+            ))
+            if signup is None:
+                return message
+            hostname = canonical.canonical_host if wildcard_target else None
+
+    if email_channel_payload()["status"] in {"ready", "sandbox"}:
         try:
-            issue_password_reset_link(db, admin)
+            issue_password_reset_link(db, admin, tenant=tenant if hostname else None)
         except (AdminAccountError, AdminSecurityConfigurationError, EmailConfigurationError, OSError, ValueError):
             db.rollback()
-    return {"message": "Se a conta estiver apta, enviaremos um link de uso único ao e-mail informado."}
+    return message
 
 
 @router.post("", status_code=202, dependencies=SIGNUP_DEPENDENCIES)
