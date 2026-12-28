@@ -140,7 +140,7 @@ export function AdminAccountAction({ kind }: { kind: ActionKind }) {
               Código do autenticador ou de recuperação
               <input name="secondFactor" inputMode="text" autoComplete="one-time-code" pattern="[0-9]{6}|[A-Za-z0-9_-]{24}" maxLength={24} />
             </label>
-            <p className="auth-helper">Se recebeu o link pelo fluxo de recuperação por e-mail do cadastro de fotógrafo no site e ativou o autenticador, informe o código do aplicativo ou um código de recuperação salvo. Se recebeu este link após validar o código do WhatsApp, deixe o campo vazio; o TOTP continua exigido no próximo login.</p></> : null}
+            <p className="auth-helper">Se solicitou o link por e-mail e sua conta tem autenticador ativo, informe o código do aplicativo ou um código de recuperação salvo. Deixe o campo vazio se a conta não tem autenticador. Na recuperação de contas antigas, após validar o código do WhatsApp, deixe o campo vazio.</p></> : null}
             <button className="primary" disabled={loading}>{loading ? "Salvando…" : kind === "assisted" ? "Confirmar e aguardar proprietário" : "Redefinir senha"}</button>
           </form>
         ) : (

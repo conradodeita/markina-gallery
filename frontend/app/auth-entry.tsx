@@ -569,7 +569,7 @@ export function AuthEntry({
           <form key="recovery-email" onSubmit={requestRecovery} className="auth-form" aria-labelledby="recovery-title">
             <div>
               <h2 id="recovery-title">Recuperar acesso</h2>
-              <p className="auth-helper">Informe o e-mail administrativo. Contas com WhatsApp próprio recebem um código nesse canal. Contas criadas pelo website podem solicitar um link por e-mail e confirmar com o autenticador ou código de recuperação.</p>
+              <p className="auth-helper">Informe o e-mail administrativo. No endereço do seu tenant, você pode pedir um link para o e-mail verificado da conta. Se o autenticador estiver ativo, tenha o código em mãos. Contas com WhatsApp próprio também podem receber um código nesse canal.</p>
             </div>
             <label>
               E-mail administrativo
