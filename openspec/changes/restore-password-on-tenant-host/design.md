@@ -15,3 +15,5 @@ A interface já usa uma rota relativa. O controle de recuperação reconhece as 
 - A preparação protegida SHALL conferir a CI do produto, as imagens ARM64, a topologia ativa e o fingerprint. O proxy candidato SHALL usar aliases privados e validar cadastro e recuperação nas origens do portal e do tenant. A preparação SHALL preservar as rotas públicas e os recibos anteriores.
 
 - A preparação conjunta SHALL vincular a API 57ce3d3e e o frontend ad5b4aea aos digests importados e às respectivas CIs. Os aliases da preparação anterior SHALL permanecer disponíveis. O novo frontend inclui o convite corrigido no PR #579.
+
+- A orientação de recuperação SHALL usar linguagem do fotógrafo, identificando o site do estúdio e o e-mail da conta sem exigir conhecimento de termos internos da plataforma.
