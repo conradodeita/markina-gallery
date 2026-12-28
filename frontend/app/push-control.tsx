@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import styles from "./push-control.module.css";
 import { clearFacialSearchStorage } from "./facial-search-storage";
@@ -143,7 +144,7 @@ function PushInvitation({ onActivate, onDismiss }: { onActivate: () => void; onD
     element.showModal();
     return () => { element.close(); };
   }, []);
-  return <dialog ref={dialog} className={styles.invitation} aria-labelledby={`${id}-title`} aria-describedby={`${id}-detail`} onCancel={(event) => { event.preventDefault(); onDismiss(); }}>
+  return createPortal(<dialog ref={dialog} className={styles.invitation} aria-labelledby={`${id}-title`} aria-describedby={`${id}-detail`} onCancel={(event) => { event.preventDefault(); onDismiss(); }}>
     <p className={styles.eyebrow}>Avisos no seu dispositivo</p>
     <h2 id={`${id}-title`}>Quer receber notificações?</h2>
     <p id={`${id}-detail`}>Receba avisos sobre novidades nas galerias e atualizações de pedidos. Sua escolha fica salva para esta conta neste navegador ou aplicativo.</p>
@@ -152,5 +153,5 @@ function PushInvitation({ onActivate, onDismiss }: { onActivate: () => void; onD
       <button type="button" className={styles.button} onClick={onDismiss}>Agora não</button>
       <button type="button" className={`${styles.button} ${styles.activate}`} onClick={onActivate}>Ativar avisos</button>
     </div>
-  </dialog>;
+  </dialog>, document.body);
 }
