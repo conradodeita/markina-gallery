@@ -201,8 +201,10 @@ it("descarta ativação quando a conta muda durante a inscrição", async () => 
 
 
 it("oferece convite inicial e memoriza dispensa sem pedir permissão", async () => {
-  const page = render(<PushControl />);
-  expect(await screen.findByRole("dialog", { name: "Quer receber notificações?" })).toBeTruthy();
+  const page = render(<details><summary>Opções da conta</summary><PushControl /></details>);
+  const invitation = await screen.findByRole("dialog", { name: "Quer receber notificações?" });
+  expect(invitation.parentElement).toBe(document.body);
+  expect(page.container.querySelector("details")?.open).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Agora não" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(localStorage.getItem(PUSH_CHOICE_PREFIX + state.identity)).toBe("dismissed");
