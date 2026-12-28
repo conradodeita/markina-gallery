@@ -14,3 +14,11 @@ A regressão HTTP passou com contas novas e legadas em banco sintético. O teste
 Frontend local com 40 testes, ESLint e TypeScript aprovados. A compilação Webpack concluiu. O Turbopack local não resolveu o vínculo de dependências entre worktrees, e a saída standalone do Webpack relatou arquivos externos à raiz de tracing. A CI deverá validar o build padrão com dependências instaladas no runner.
 
 A seleção de cadastro e segurança administrativa passou com 9 testes. Após acrescentar o cenário de liberação de endereço no mesmo tenant, a regressão de recuperação passou novamente nos dois casos. Publicação e aceite em produção permanecem pendentes.
+
+## 3. Entrada pelo portal público
+
+- [x] 3.1 Disponibilizar o acesso e a recuperação por e-mail no modal do portal publicado.
+- [x] 3.2 Emitir o link no subdomínio pronto de contas legadas e futuras a partir da origem do portal.
+- [x] 3.3 Validar a interface e a emissão pelas duas origens, preservando isolamento e TOTP.
+
+O complemento ao PR #578 passou em 11 testes de backend e 44 de frontend. Contas do portal e contas legadas foram verificadas com pedidos da origem pública e do subdomínio, preservação de resposta neutra, bloqueio de resgate em outro endereço e segundo fator quando ativo. O teste de interface confirmou que o modal funciona com o cadastro fechado. Ruff, ESLint, TypeScript, OpenSpec e o build local Webpack passaram. O build standalone local mantém o aviso de tracing por dependências ligadas de outra worktree, e o build padrão segue para a CI.

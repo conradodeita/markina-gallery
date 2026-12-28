@@ -10,6 +10,41 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const json = (data: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status }));
 
 describe("prova simples de cadastro do fotógrafo", () => {
+  it("oferece recuperação no login universal mesmo com o cadastro fechado", async () => {
+    const message = "Se a conta estiver apta, enviaremos um link de uso único ao e-mail informado.";
+    const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      void init;
+      return String(input).endsWith("/recovery/email-link")
+        ? json({ message }, 202)
+        : json({ detail: "Cadastro indisponível." }, 404);
+    });
+    const showModal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute("open", "");
+    };
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      render(<PhotographerSignupPage />);
+      fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+      expect(screen.getByRole("dialog", { name: "Entrar no painel" })).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Endereço do fotógrafo"), { target: { value: "outro.com/estudio" } });
+      expect(screen.queryByRole("link", { name: "Ir para o login" })).toBeNull();
+      fireEvent.change(screen.getByLabelText("Endereço do fotógrafo"), { target: { value: "estudio-novo" } });
+      expect(screen.getByRole("link", { name: "Ir para o login" }).getAttribute("href"))
+        .toBe("https://estudio-novo.pickyourpic.com.br/admin");
+      fireEvent.click(screen.getByRole("button", { name: "Esqueci minha senha" }));
+      fireEvent.change(screen.getByLabelText("E-mail da conta"), { target: { value: "conta@example.test" } });
+      fireEvent.click(screen.getByRole("button", { name: "Receber link por e-mail" }));
+      expect((await screen.findByRole("status")).textContent).toBe(message);
+      expect(fetcher).toHaveBeenCalledWith("/api/auth/photographer-signup/recovery/email-link", expect.objectContaining({
+        method: "POST", credentials: "same-origin", body: JSON.stringify({ email: "conta@example.test" }),
+      }));
+    } finally {
+      if (showModal) HTMLDialogElement.prototype.showModal = showModal;
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    }
+  });
+
   it("percorre nome/e-mail/senha sem TOTP nem aprovação do proprietário", async () => {
     const fetcher = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
       void _init;

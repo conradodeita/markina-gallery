@@ -25,3 +25,10 @@ A recuperação por e-mail de toda conta administrativa de tenant com e-mail ver
 - **WHEN** um administrador com e-mail verificado recupera o acesso pelo subdomínio de seu tenant já liberado
 - **THEN** a operação SHALL funcionar independentemente da origem da conta.
 - **AND** SHALL exigir o autenticador ou código de recuperação se o TOTP estiver ativo, inclusive nas contas legadas que solicitam um link pelo subdomínio.
+
+#### Scenario: Recuperação iniciada no portal público
+
+- **WHEN** o fotógrafo de um tenant ativo e com endereço pronto escolhe Esqueci minha senha no modal do portal
+- **THEN** o portal SHALL solicitar apenas o e-mail e apresentar uma confirmação neutra.
+- **AND** a API SHALL determinar o subdomínio a partir da conta verificada e enviar o link de redefinição nesse endereço, sem revelar o tenant ou o hostname na resposta.
+- **AND** a mesma conta SHALL poder usar a recuperação a partir de seu próprio subdomínio.

@@ -1008,8 +1008,9 @@ def test_closing_preserves_pending_expiry_accounts_and_independent_email_recover
 
 
 @pytest.mark.parametrize("legacy_account", [False, True])
+@pytest.mark.parametrize("from_portal", [False, True])
 def test_email_recovery_issues_and_redeems_link_only_on_the_ready_tenant_host(
-    production_signup, client_db, signup_totp_time, legacy_account,
+    production_signup, client_db, signup_totp_time, legacy_account, from_portal,
 ):
     visitor, operator, messages = production_signup
     assert set_signup(operator, True, at=signup_totp_time).status_code == 200
@@ -1047,7 +1048,8 @@ def test_email_recovery_issues_and_redeems_link_only_on_the_ready_tenant_host(
         assert rejected.status_code == 202
         assert client_db.scalar(select(EmailDelivery).where(EmailDelivery.kind == "password_recovery")) is None
 
-        accepted = own.post(path, json={"email": email})
+        requester = visitor if from_portal else own
+        accepted = requester.post(path, json={"email": email})
         assert accepted.status_code == 202
         assert accepted.json() == rejected.json()
         delivery = client_db.scalar(select(EmailDelivery).where(EmailDelivery.kind == "password_recovery"))

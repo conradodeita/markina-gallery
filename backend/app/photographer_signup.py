@@ -320,21 +320,28 @@ def request_email_recovery(
         return message
 
     hostname = None
-    if _production() and tenant.canonical_host and tenant.canonical_host_status == "ready":
-        hostname = tenant.canonical_host
-    own_address = hostname is not None and hostname == request_hostname(request.headers.get("host"))
+    origin_host = None
+    if _production():
+        origin_host = request_hostname(request.headers.get("host"))
+        if tenant.canonical_host_status == "ready":
+            hostname = tenant.canonical_host
+    own_address = hostname is not None and hostname == origin_host
     if not own_address:
         if addressed_tenant is not None:
             return message
-        signup = db.scalar(select(PhotographerSignup.id).where(
-            PhotographerSignup.reserved_admin_id == admin.id,
-            PhotographerSignup.activated_tenant_id == tenant.id,
-            PhotographerSignup.state == "active",
-        ))
-        if signup is None:
-            return message
         canonical = ready_wildcard_tenant(db, hostname)
-        hostname = canonical.canonical_host if canonical and canonical.id == tenant.id else None
+        wildcard_target = canonical is not None and canonical.id == tenant.id
+        from_portal = origin_host is not None and origin_host == signup_hostname()
+        portal_target = from_portal and (wildcard_target or hostname in recovery_hosts())
+        if not portal_target:
+            signup = db.scalar(select(PhotographerSignup.id).where(
+                PhotographerSignup.reserved_admin_id == admin.id,
+                PhotographerSignup.activated_tenant_id == tenant.id,
+                PhotographerSignup.state == "active",
+            ))
+            if signup is None:
+                return message
+            hostname = canonical.canonical_host if wildcard_target else None
 
     if email_channel_payload()["status"] in {"ready", "sandbox"}:
         try:

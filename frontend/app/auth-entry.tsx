@@ -3,6 +3,7 @@
 import { BrandLogo } from "./brand-logo";
 import { LoginPhoto } from "./login-photo";
 import Link from "next/link";
+import { requestPhotographerEmailRecovery } from "./photographer-email-recovery";
 import { safeAdminReturn, safeClientGalleryReturn, safeClientPurchaseReturn } from "./session-recovery";
 import { type FormEvent, useEffect, useState } from "react";
 import styles from "./auth-entry.module.css";
@@ -310,14 +311,7 @@ export function AuthEntry({
     setLoading(true);
     setMessage("");
     try {
-      const response = await fetch("/api/auth/photographer-signup/recovery/email-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: recoveryEmail }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error();
-      setMessage(result.message);
+      setMessage(await requestPhotographerEmailRecovery(recoveryEmail));
       setStep("recovery-sent");
     } catch {
       setMessage("Não foi possível iniciar a recuperação agora. Tente novamente mais tarde.");
