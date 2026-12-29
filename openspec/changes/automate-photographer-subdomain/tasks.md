@@ -23,3 +23,5 @@ Prova local com o log do GitHub aceitou o recibo único e recusou fingerprint di
 - [ ] 1.10 Integrar a troca do worker e o roteamento ao publicador protegido e validar a reversão conjunta.
 
 A sequência conjunta passou em nove testes Linux ARM64. Falta conectar a sequência ao executor específico do candidato e validar os serviços preparados.
+
+O adaptador do candidato passou em 11 testes ARM64 com simulação das fronteiras Docker e proxy. Pendente: conectar a entrada protegida à preparação da API, frontend e proxy e prover a verificação pós-troca.
