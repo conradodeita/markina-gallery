@@ -34,3 +34,8 @@ O executor SHALL vincular os digests ARM64 da API, frontend e worker ao estado o
 
 - **WHEN** as três imagens correspondem à revisão aprovada e os serviços ativos conferem
 - **THEN** o executor SHALL emitir o recibo com o fingerprint sem alterar rotas ou contêineres.
+
+#### Scenario: Preparação com estado divergente
+
+- **WHEN** o fingerprint aprovado diverge da leitura atual ou o inventário protegido não concluiu com sucesso
+- **THEN** a preparação SHALL recusar a emissão do recibo.
