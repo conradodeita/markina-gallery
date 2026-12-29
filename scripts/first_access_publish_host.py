@@ -117,6 +117,24 @@ def verify_routes(candidates):
             time.sleep(1)
 
 
+class RouteRecoveryRequired(RuntimeError):
+    pass
+
+
+def switch_worker_and_routes(worker, body, *, verify_worker, change_routes):
+    """Start the compatible consumer before routing requests to the new API."""
+    try:
+        worker.replace(body)
+        verify_worker()
+        change_routes()
+    except RouteRecoveryRequired:
+        # A route may still point at the new API and produce new notice types.
+        raise
+    except (Exception, KeyboardInterrupt):
+        worker.restore()
+        raise
+
+
 def switch_routes(managed, files, *, read, write, check, verify, verify_restored, record):
     """Prepare both custom files before the persisted host update reloads the edge."""
     attempted = []
@@ -153,7 +171,7 @@ def switch_routes(managed, files, *, read, write, check, verify, verify_restored
             recovery_failed = True
         record("first_access_recovery_required" if recovery_failed else "first_access_routes_restored")
         if recovery_failed:
-            raise RuntimeError("first_access_recovery_required") from None
+            raise RouteRecoveryRequired("first_access_recovery_required") from None
         raise
 
 
