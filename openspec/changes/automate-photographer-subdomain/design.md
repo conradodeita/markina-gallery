@@ -31,3 +31,5 @@ A troca do worker SHALL vincular separadamente os digests anterior e candidato. 
 A orquestração conjunta SHALL verificar a saúde do worker candidato antes das rotas. Se a reversão das rotas não puder ser confirmada, SHALL manter o worker candidato enquanto houver possibilidade de tráfego na API nova.
 
 O adaptador de publicação SHALL conferir o fingerprint atual e os digests da API, frontend e worker antes de chamar a sequência de troca.
+
+A preparação dos modelos SHALL reutilizar o proxy ativo verificado e substituir apenas os upstreams internos da API e do frontend pelos aliases privados do candidato.
