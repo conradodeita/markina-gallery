@@ -25,3 +25,12 @@ O sistema SHALL enfileirar um único aviso por inscrição no primeiro login adm
 - **WHEN** o fotógrafo conclui o login pelo próprio hostname pronto, inclusive quando houver TOTP
 - **THEN** o sistema SHALL enfileirar o aviso uma vez.
 - **AND** login no portal, credenciais rejeitadas e logins posteriores SHALL NOT gerar aviso adicional.
+
+### Requirement: Inventário protegido do candidato
+
+O executor SHALL vincular os digests ARM64 da API, frontend e worker ao estado observado no Oracle e emitir um fingerprint sem expor a configuração privada.
+
+#### Scenario: Candidato e serviços conferem
+
+- **WHEN** as três imagens correspondem à revisão aprovada e os serviços ativos conferem
+- **THEN** o executor SHALL emitir o recibo com o fingerprint sem alterar rotas ou contêineres.

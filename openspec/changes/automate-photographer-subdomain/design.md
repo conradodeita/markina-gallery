@@ -13,3 +13,9 @@ A transação existente grava o host pronto e a evidência de ativação automá
 ## Risks / Trade-offs
 
 API e worker devem ser publicados juntos ou com o worker primeiro, para que o aviso novo seja reconhecido. O ensaio privado deve confirmar a rota wildcard e o recebimento antes da promoção.
+
+## Inventário protegido
+
+O inventário somente leitura vincula o candidato c2c6fe53 aos três digests aprovados e ao estado da API, frontend, worker, proxy e NPM. O recibo contém hashes da configuração em vez de credenciais. O executor não aplica a publicação.
+
+O workflow dedicado SHALL exigir revisão do ambiente production, execução na main e CI verde do candidato e do código operacional antes de executar o inventário via SSH com host conhecido.
