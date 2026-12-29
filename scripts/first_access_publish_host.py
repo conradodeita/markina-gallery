@@ -70,41 +70,48 @@ class PublishApproval(FirstAccessStageApproval):
                 and run.get("conclusion") == "success", "first_access_stage_run_unverified")
 
 
-def staged_candidates(inventory, fingerprint):
-    rows = ReleaseJournal(STATE, fingerprint).read()
+def staged_candidates(
+    inventory, fingerprint, *, state=STATE, aliases=(API_ALIAS, WEB_ALIAS, PROXY_ALIAS),
+    images=IMAGES, proxy_role="proxy", build_proxy=proxy_inputs, event="first_access_staged_without_traffic",
+):
+    api_alias, web_alias, proxy_alias = aliases
+    rows = ReleaseJournal(state, fingerprint).read()
     candidates = rows[-1]["detail"]
     require(rows[0]["detail"] == inventory
-            and rows[-1]["event"] == "first_access_staged_without_traffic"
-            and isinstance(candidates, dict) and set(candidates) == {API_ALIAS, WEB_ALIAS, PROXY_ALIAS}
+            and rows[-1]["event"] == event
+            and isinstance(candidates, dict) and set(candidates) == {api_alias, web_alias, proxy_alias}
             and all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
                     for value in candidates.values())
             and len(set(candidates.values())) == 3, "first_access_stage_receipt_changed")
     for alias, image, networks in (
-        (API_ALIAS, IMAGES["api"], {API_NETWORK}),
-        (WEB_ALIAS, IMAGES["web"], {API_NETWORK}),
-        (PROXY_ALIAS, PROXY_IMAGE, {API_NETWORK, EDGE_NETWORK}),
+        (api_alias, images["api"], {API_NETWORK}),
+        (web_alias, images["web"], {API_NETWORK}),
+        (proxy_alias, PROXY_IMAGE, {API_NETWORK, EDGE_NETWORK}),
     ):
         item = inspect_one(candidates[alias])
         verify_staged(item, alias=alias, image=image, fingerprint=fingerprint, networks=networks)
         require(item["State"]["Running"] and item["State"]["Health"]["Status"] == "healthy",
                 "first_access_candidate_unhealthy")
-    original = inventory["services"]["proxy"]["id"]
-    expected = proxy_inputs({
+    original = inventory["services"][proxy_role]["id"]
+    expected = build_proxy({
         name: docker("exec", original, "cat", path) for name, path in PROXY_MOUNTS.items()
     })
-    require(all(docker("exec", candidates[PROXY_ALIAS], "cat", path) == expected[name]
+    require(all(docker("exec", candidates[proxy_alias], "cat", path) == expected[name]
                 for name, path in PROXY_MOUNTS.items()), "first_access_candidate_proxy_changed")
     return candidates
 
 
-def verify_routes(candidates):
+def verify_routes(candidates, *, api_alias=API_ALIAS, proxy_alias=PROXY_ALIAS, wildcard=None):
     verify_public_open()
     require(status(NEGATIVE) == 403, "first_access_wildcard_negative_changed")
-    for host, path, logged_path, alias in (
-        (PORTAL, "/api/auth/photographer-signup/config", "/auth/photographer-signup/config", API_ALIAS),
-        (MARKINA, "/api/health", "/health", API_ALIAS),
-        (PORTAL, "/photographer-signup", "/photographer-signup", PROXY_ALIAS),
-    ):
+    probes = (
+        (PORTAL, "/api/auth/photographer-signup/config", "/auth/photographer-signup/config", api_alias),
+        (MARKINA, "/api/health", "/health", api_alias),
+        (PORTAL, "/photographer-signup", "/photographer-signup", proxy_alias),
+    )
+    if wildcard:
+        probes += ((wildcard, "/api/health", "/health", api_alias),)
+    for host, path, logged_path, alias in probes:
         deadline = time.monotonic() + 20
         while True:
             marker = uuid4().hex

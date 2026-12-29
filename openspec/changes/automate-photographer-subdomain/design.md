@@ -37,3 +37,9 @@ A preparação dos modelos SHALL reutilizar o proxy ativo verificado e substitui
 A preparação privada SHALL usar o lock, o journal e as sondas do executor de preparação existente. O candidato de subdomínio SHALL usar o próprio inventário e os próprios aliases, preservando as rotas e o worker ativo durante esta etapa.
 
 A entrada GitHub SHALL usar a main revisada, o ambiente protegido production, a CI do produto e a pré-validação aprovada para preparar os contêineres privados no Oracle.
+
+A publicação SHALL derivar as duas alterações de configuração do NPM de arquivos cujo conteúdo corresponda aos hashes aprovados no inventário. A geração do plano não altera o NPM.
+
+O adaptador SHALL montar e validar as alterações das rotas antes de chamar a troca do worker. A sequência SHALL usar os arquivos conferidos na escrita condicional e na reversão.
+
+A entrada de publicação SHALL vincular o recibo de preparação privada, revisar novamente o inventário sob lock e verificar a chegada de tráfego aos candidatos antes de concluir. O worker SHALL preservar a configuração de retenção.

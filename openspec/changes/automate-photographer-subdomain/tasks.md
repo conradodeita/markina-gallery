@@ -27,3 +27,5 @@ A sequência conjunta passou em nove testes Linux ARM64. Falta conectar a sequê
 O adaptador do candidato passou em 11 testes ARM64 com simulação das fronteiras Docker e proxy. Pendente: conectar a entrada protegida à preparação da API, frontend e proxy e prover a verificação pós-troca.
 
 A preparação reutiliza a sequência existente com parâmetros exclusivos do candidato. Treze testes ARM64 passaram. O bootstrap e a entrada GitHub protegida ainda precisam ser conectados antes de executar no Oracle.
+
+O adaptador monta o plano do NPM antes da troca. Quatorze testes ARM64 passaram com fronteiras simuladas. A entrada de publicação protegida ainda não chama o adaptador.

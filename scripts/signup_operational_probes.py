@@ -18,14 +18,14 @@ def check_private_signup(identity, docker):
         require(observed == expected, "signup_private_http_contract_changed")
 
 
-def check_retention_worker(identity, *, guard, inspect, timeout=90):
+def check_retention_worker(identity, *, guard, inspect, timeout=90, expected_image=WORKER_IMAGE):
     deadline = time.monotonic() + timeout
     while True:
         guard()
         item = inspect(identity)
         state = item["State"]
         require(item["Id"] == identity and item["Name"] == "/" + WORKER_NAME
-                and item["Image"] == WORKER_IMAGE and state["Running"]
+                and item["Image"] == expected_image and state["Running"]
                 and not state.get("Restarting") and item["RestartCount"] == 0,
                 "signup_retention_worker_changed")
         env = item["Config"]["Env"]
