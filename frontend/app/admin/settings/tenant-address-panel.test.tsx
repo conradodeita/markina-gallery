@@ -57,7 +57,7 @@ describe("escolha inicial do endereço", () => {
     expect((input as HTMLInputElement).value).toBe("minha-marca");
     expect(screen.queryByText("Escolha concluída")).toBeNull();
     fireEvent.submit(input.closest("form")!);
-    await screen.findByText("Não foi possível confirmar a reserva do link. Tente novamente com o mesmo nome.");
+    await screen.findByText("Não foi possível confirmar a ativação do link. Tente novamente com o mesmo nome.");
     expect((input as HTMLInputElement).value).toBe("minha-marca");
     fireEvent.submit(input.closest("form")!);
     await screen.findByText("Escolha concluída");

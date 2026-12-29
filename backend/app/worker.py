@@ -688,6 +688,13 @@ def validate_email_origin(db: Session, delivery: EmailDelivery, *, payload=None)
     elif delivery.source_type == "photographer_access_recovery" and delivery.kind == "email_verification":
         from app.photographer_access_recovery import validate_recovery_email
         expected = validate_recovery_email(db, delivery)
+    elif delivery.source_type == "photographer_first_access" and delivery.kind == "security_notice":
+        from app.photographer_first_access import notice_key, verified_owner_email
+
+        signup = db.get(PhotographerSignup, source, populate_existing=True)
+        recipient = verified_owner_email(db)
+        if signup and signup.state == "active" and recipient and delivery.idempotency_key == notice_key(source):
+            expected = pii_fingerprint(recipient)
     elif delivery.source_type == "admin_user" and delivery.kind == "security_notice":
         if not db.get(AdminUser, source, populate_existing=True):
             raise EmailConfigurationError("Origem de e-mail indisponível.")

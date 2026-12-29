@@ -48,7 +48,8 @@ def test_reserve_idempotence_own_state_and_no_cross_tenant_reassignment(proof, c
                           headers={"X-Forwarded-Host": "attacker.invalid"})
     assert selected.status_code == 200
     assert selected.json()["hostname"] == "minha-marca.pickyourpic.com.br"
-    assert selected.json()["state"] == "reserved" and selected.json()["public_url"] is None
+    assert selected.json()["state"] == "ready"
+    assert selected.json()["public_url"] == "https://minha-marca.pickyourpic.com.br"
     assert client.put(ADDRESS, json={"prefix": "MINHA-MARCA"}).json() == selected.json()
     assert client.put(ADDRESS, json={"prefix": "different"}).status_code == 409
     second, _ = account(client, messages, "address-b")
@@ -61,10 +62,10 @@ def test_reserve_idempotence_own_state_and_no_cross_tenant_reassignment(proof, c
     client.cookies.update(cookies_a)
     assert client.get(ADDRESS).json() == selected.json()
     client_db.expire_all()
-    assert client_db.get(Tenant, UUID(first["tenant_id"])).canonical_host_status == "reserved"
+    assert client_db.get(Tenant, UUID(first["tenant_id"])).canonical_host_status == "ready"
     assert client_db.get(Tenant, UUID(second["tenant_id"])).canonical_host == "second-brand.pickyourpic.com.br"
     assert client_db.scalar(select(func.count()).select_from(AuditEvent).where(
-        AuditEvent.event == "photographer_subdomain.reserved",
+        AuditEvent.event == "photographer_subdomain.activated_automatically",
         AuditEvent.tenant_id == UUID(first["tenant_id"]),
     )) == 1
 
@@ -176,6 +177,72 @@ def test_competing_claims_have_one_winner_in_postgres(proof, client_db, same_ten
         assert sorted(executor.map(claim, range(2))) == [200, 409]
     client_db.expire_all()
     assert client_db.scalar(select(func.count()).select_from(AuditEvent).where(
-        AuditEvent.event == "photographer_subdomain.reserved",
+        AuditEvent.event == "photographer_subdomain.activated_automatically",
     )) == 1
-    assert client_db.scalar(select(func.count()).select_from(Tenant).where(Tenant.canonical_host_status == "reserved")) == 1
+    assert client_db.scalar(select(func.count()).select_from(Tenant).where(Tenant.canonical_host_status == "ready")) == 1
+
+@pytest.mark.parametrize("with_totp", [False, True])
+def test_first_login_on_automatically_activated_host_notifies_owner_once(proof, client_db, with_totp):
+    import pyotp
+    from fastapi import Request
+
+    from app.auth import EmailDelivery, pii_fingerprint
+    from app.main import AdminPasswordInput, AdminTotpVerification, admin_password, admin_totp
+    from app.worker import validate_email_origin
+    from tests.test_photographer_signup import PASSWORD
+
+    client, messages = proof
+    account(client, messages, "notice-owner")
+    owner = client_db.scalar(select(AdminUser).where(AdminUser.email == "notice-owner@example.test"))
+    client_db.add(PlatformOwner(singleton=1, admin_user_id=owner.id, authorization_reference="synthetic-only"))
+    client_db.commit()
+    account(client, messages, "notice-photographer")
+    selected = client.put(ADDRESS, json={"prefix": "notice-photographer"})
+    assert selected.status_code == 200
+    hostname = selected.json()["hostname"]
+
+    if with_totp:
+        photographer = client_db.scalar(select(AdminUser).where(AdminUser.email == "notice-photographer@example.test"))
+        photographer.totp_secret = pyotp.random_base32()
+        photographer.totp_enabled = True
+        client_db.commit()
+
+    def login(host):
+        request = Request({"type": "http", "headers": [(b"host", host.encode())]})
+        payload = AdminPasswordInput(email="notice-photographer@example.test", password=PASSWORD)
+        result = admin_password(payload, request, Response(), client_db)
+        if not with_totp:
+            assert result == {"destination": "/admin"}
+            return
+        factor = pyotp.TOTP(photographer.totp_secret)
+        verification = AdminTotpVerification(
+            challenge_id=UUID(result["challenge_id"]), code=factor.now(),
+        )
+        assert admin_totp(verification, request, Response(), client_db) == {"destination": "/admin"}
+        # Each successful authentication consumes a distinct time step in production.
+        photographer.totp_last_used_step = None
+        client_db.commit()
+
+    statement = select(EmailDelivery).where(EmailDelivery.source_type == "photographer_first_access")
+    login("pickyourpic.com.br")
+    assert client_db.scalar(statement) is None
+    login(hostname)
+    login(hostname)
+
+    delivery, = client_db.scalars(statement).all()
+    assert delivery.status == "queued"
+    assert delivery.recipient_fingerprint == pii_fingerprint("notice-owner@example.test")
+    validate_email_origin(client_db, delivery)
+
+def test_historical_reservation_stays_pending_on_retry(proof, client_db):
+    client, messages = proof
+    identity, _ = account(client, messages, "historical-reservation")
+    tenant = client_db.get(Tenant, UUID(identity["tenant_id"]))
+    tenant.canonical_host = "historical-reservation.pickyourpic.com.br"
+    tenant.canonical_host_status = "reserved"
+    client_db.commit()
+
+    response = client.put(ADDRESS, json={"prefix": "historical-reservation"})
+    assert response.status_code == 200
+    assert response.json()["state"] == "reserved"
+    assert response.json()["public_url"] is None

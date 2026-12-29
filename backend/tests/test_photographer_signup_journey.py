@@ -187,23 +187,23 @@ with sync_playwright() as p:
         page.wait_for_url(origin + "/admin/settings#tenant-address")
         page.get_by_role("heading", name="Link da sua marca no Pick-your-Pic", exact=True).wait_for()
         page.get_by_label("Nome para o link da marca", exact=True).fill("marca-compartilhada")
-        page.get_by_role("button", name="Reservar meu link", exact=True).click()
+        page.get_by_role("button", name="Ativar meu link", exact=True).click()
         if suffix == "b":
             page.get_by_text("Este nome de link não está disponível. Escolha outro nome.", exact=True).wait_for()
             page.screenshot(path=str(output / "address-b-conflict.png"), full_page=True)
             page.get_by_label("Nome para o link da marca", exact=True).fill("marca-teste-b")
-            page.get_by_role("button", name="Reservar meu link", exact=True).click()
+            page.get_by_role("button", name="Ativar meu link", exact=True).click()
             expected_host = "marca-teste-b.pickyourpic.com.br"
         else:
             expected_host = "marca-compartilhada.pickyourpic.com.br"
-        page.get_by_text("Link da marca reservado para sua conta.", exact=True).wait_for()
+        page.get_by_text("Link da marca configurado para sua conta.", exact=True).wait_for()
         page.locator("#tenant-address details summary").click()
         page.get_by_text(expected_host, exact=True).wait_for()
-        assert not page.get_by_role("link", name="Acessar meu espaço", exact=True).count()
+        assert page.get_by_role("link", name="Acessar meu espaço", exact=True).get_attribute("href") == f"https://{expected_host}"
         page.screenshot(path=str(output / ("address-" + suffix + ".png")), full_page=True)
         address = c.request.get(origin + "/api/admin/onboarding/address")
         assert address.status == 200 and address.json()["hostname"] == expected_host
-        assert address.json()["state"] == "reserved" and address.json()["public_url"] is None
+        assert address.json()["state"] == "ready" and address.json()["public_url"] == f"https://{expected_host}"
         expected_hosts.append(expected_host)
         accounts.append(c)
     assert len(expected_hosts) == 2 and len(set(expected_hosts)) == 2

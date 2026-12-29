@@ -1147,6 +1147,6 @@ def test_signup_portal_reserves_only_the_authenticated_existing_account(producti
     address = visitor.post(ROOT + "/address", json={"prefix": "foto-primeiro-acesso"})
     assert address.status_code == 200
     assert address.json()["hostname"] == "foto-primeiro-acesso.pickyourpic.com.br"
-    assert address.json()["state"] == "reserved"
-    assert address.json()["public_url"] is None
+    assert address.json()["state"] == "ready"
+    assert address.json()["public_url"] == "https://foto-primeiro-acesso.pickyourpic.com.br"
     assert visitor.get(ROOT + "/address").json() == address.json()
