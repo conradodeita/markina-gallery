@@ -118,7 +118,7 @@ export default function PhotographerSignupPage() {
           : address?.state === "unselected" ? <form onSubmit={(event) => { event.preventDefault(); void updateAddress(true); }}>
               <label>Endereço do fotógrafo<input required maxLength={63} value={prefix} onChange={(event) => setPrefix(event.target.value)} /></label>
               <span>.pickyourpic.com.br</span>
-              <MarkinaButton type="submit" disabled={busy}>Reservar endereço</MarkinaButton>
+              <MarkinaButton type="submit" disabled={busy}>Ativar meu endereço</MarkinaButton>
             </form>
           : <>
               {address?.state === "reserved" && <p>Endereço {address.hostname} reservado. Aguarde a liberação para acessar o painel.</p>}

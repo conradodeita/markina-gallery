@@ -2224,6 +2224,7 @@ def admin_password(
         create_session(db, response, Role.ADMIN, admin.id, tenant_id=tenant.id, platform_scope=True)
         detach_previous_identity(db, request, "admin", admin.id)
         audit(db, "admin.redirected", str(admin.id))
+        queue_first_access_notice(db, admin, tenant, request.headers.get("host"))
         db.commit()
         return {"destination": "/admin"}
     challenge, _ = create_challenge(db, "admin_totp", str(admin.id), tenant_id=tenant.id)
@@ -2291,6 +2292,7 @@ def admin_totp(
     create_session(db, response, Role.ADMIN, admin.id, tenant_id=tenant.id, platform_scope=True)
     detach_previous_identity(db, request, "admin", admin.id)
     audit(db, "admin.redirected", str(admin.id))
+    queue_first_access_notice(db, admin, tenant, request.headers.get("host"))
     db.commit()
     return {"destination": "/admin/platform" if tenant.lifecycle == "closed" else "/admin"}
 
@@ -15692,6 +15694,7 @@ from app.global_postgresql_backup_callback import router as global_postgresql_ba
 from app.google_drive_oauth import router as google_drive_oauth_router
 from app.photographer_access_recovery import owner_router as access_recovery_owner_router
 from app.photographer_access_recovery import public_router as access_recovery_public_router
+from app.photographer_first_access import queue_first_access_notice
 from app.photographer_onboarding import router as photographer_onboarding_router
 from app.photographer_signup import router as photographer_signup_router
 from app.photographer_terms import router as photographer_terms_router

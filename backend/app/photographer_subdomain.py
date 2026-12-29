@@ -1,4 +1,4 @@
-"""Reserva inicial de hostname; não provisiona nem ativa infraestrutura externa."""
+"""Ativação inicial de hostname sobre o ingresso wildcard existente."""
 
 import re
 import unicodedata
@@ -71,15 +71,15 @@ def reserve_address(db: Session, *, tenant_id: UUID, admin_id: UUID, prefix: str
         raise HTTPException(403, "Acesso negado.", headers=HEADERS)
     tenant = db.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update()
                        .execution_options(populate_existing=True))
-    if not tenant or tenant.status != "active":
+    if not tenant or tenant.status != "active" or tenant.lifecycle != "open":
         raise HTTPException(403, "Acesso negado.", headers=HEADERS)
     if tenant.canonical_host:
         if tenant.canonical_host != hostname:
             raise HTTPException(409, "Sua conta já possui um endereço escolhido.", headers=HEADERS)
         return address_status(tenant, name)
     tenant.canonical_host = hostname
-    tenant.canonical_host_status = "reserved"
-    audit(db, "photographer_subdomain.reserved", str(admin_id), tenant_id=tenant_id)
+    tenant.canonical_host_status = "ready"
+    audit(db, "photographer_subdomain.activated_automatically", str(admin_id), tenant_id=tenant_id)
     try:
         db.commit()
     except IntegrityError:

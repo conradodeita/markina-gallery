@@ -2,7 +2,7 @@
 
 ### Requirement: Primeiro acesso pelo endereço do fotógrafo
 
-O portal SHALL permitir ao fotógrafo autenticado reservar o endereço da própria conta e acompanhar sua liberação. A promoção de reservado a pronto SHALL seguir o fluxo do proprietário.
+O portal SHALL permitir ao fotógrafo autenticado confirmar o endereço da própria conta conforme o contrato de tenant-subdomain-onboarding.
 
 #### Scenario: Conta recém-criada sem endereço
 

@@ -24,16 +24,16 @@ export function TenantAddressPanel() {
       if (!response.ok) {
         setMessage(response.status === 409 ? "Este nome de link não está disponível. Escolha outro nome."
           : response.status === 422 ? "Use letras sem acentos, números ou hífens, sem hífen nas pontas."
-          : "Não foi possível reservar o link. Tente novamente.");
+          : "Não foi possível ativar o link. Tente novamente.");
         return;
       }
       const selected = parseTenantAddress(await response.json());
-      if (!selected.choice_complete) throw new Error("Reserva não confirmada.");
+      if (!selected.choice_complete) throw new Error("Escolha não confirmada.");
       setAddress(selected);
-      setMessage("Link da marca reservado para sua conta.");
+      setMessage("Link da marca configurado para sua conta.");
       window.dispatchEvent(new Event(ADDRESS_CHANGED));
     } catch {
-      setMessage("Não foi possível confirmar a reserva do link. Tente novamente com o mesmo nome.");
+      setMessage("Não foi possível confirmar a ativação do link. Tente novamente com o mesmo nome.");
     } finally { setBusy(false); }
   }
 
@@ -66,14 +66,14 @@ export function TenantAddressPanel() {
             value={prefix} onChange={(event) => setInput(event.target.value)} required minLength={1} maxLength={63}
             pattern="[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?" autoCapitalize="none" autoComplete="off"
             spellCheck={false} disabled={busy} />
-          <small id="tenant-address-help">Use letras sem acentos, números e hífens. A disponibilidade será confirmada ao reservar.</small>
+          <small id="tenant-address-help">Use letras sem acentos, números e hífens. A disponibilidade será confirmada quando você ativar o link.</small>
           <div className={styles.preview} id="tenant-address-preview" aria-live="polite">
             <small>Prévia do link da sua marca</small>
             <strong>{prefix.trim().toLowerCase() || "seu-nome"}.{address.base_domain}</strong>
           </div>
-          <p>Confirme o nome com atenção. Depois da reserva, ele ficará vinculado à sua conta. A preparação do link para acesso dos clientes é uma etapa separada.</p>
+          <p>Confirme o nome com atenção. Se o nome estiver disponível, o link será ativado e ficará vinculado à sua conta.</p>
           <button className="mk-button mk-button--primary" disabled={busy} type="submit">
-            {busy ? "Reservando…" : "Reservar meu link"}
+            {busy ? "Ativando…" : "Ativar meu link"}
           </button>
         </form>}
       </div>
