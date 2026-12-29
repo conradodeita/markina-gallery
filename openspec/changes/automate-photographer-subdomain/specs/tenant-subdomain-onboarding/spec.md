@@ -39,3 +39,8 @@ O executor SHALL vincular os digests ARM64 da API, frontend e worker ao estado o
 
 - **WHEN** o fingerprint aprovado diverge da leitura atual ou o inventário protegido não concluiu com sucesso
 - **THEN** a preparação SHALL recusar a emissão do recibo.
+
+#### Scenario: Recibo de preparação validado pelo publicador
+
+- **WHEN** a preparação protegida bem-sucedida fornece um único recibo para o candidato
+- **THEN** o publicador SHALL verificar os digests e o fingerprint antes de atualizar qualquer serviço.
