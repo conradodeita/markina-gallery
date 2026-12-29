@@ -33,3 +33,5 @@ A orquestração conjunta SHALL verificar a saúde do worker candidato antes das
 O adaptador de publicação SHALL conferir o fingerprint atual e os digests da API, frontend e worker antes de chamar a sequência de troca.
 
 A preparação dos modelos SHALL reutilizar o proxy ativo verificado e substituir apenas os upstreams internos da API e do frontend pelos aliases privados do candidato.
+
+A preparação privada SHALL usar o lock, o journal e as sondas do executor de preparação existente. O candidato de subdomínio SHALL usar o próprio inventário e os próprios aliases, preservando as rotas e o worker ativo durante esta etapa.

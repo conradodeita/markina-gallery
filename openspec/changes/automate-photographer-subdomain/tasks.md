@@ -25,3 +25,5 @@ Prova local com o log do GitHub aceitou o recibo único e recusou fingerprint di
 A sequência conjunta passou em nove testes Linux ARM64. Falta conectar a sequência ao executor específico do candidato e validar os serviços preparados.
 
 O adaptador do candidato passou em 11 testes ARM64 com simulação das fronteiras Docker e proxy. Pendente: conectar a entrada protegida à preparação da API, frontend e proxy e prover a verificação pós-troca.
+
+A preparação reutiliza a sequência existente com parâmetros exclusivos do candidato. Treze testes ARM64 passaram. O bootstrap e a entrada GitHub protegida ainda precisam ser conectados antes de executar no Oracle.
