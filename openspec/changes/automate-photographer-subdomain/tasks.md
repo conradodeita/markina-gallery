@@ -13,4 +13,8 @@ O executor somente leitura emitiu o fingerprint 775036924b94fdecfaea56675198b93d
 
 
 - [x] 1.6 Workflow protegido em execução 52525241513, com o fingerprint confirmado.
-- [ ] 1.7 Vincular recibo da preparação ao inventário protegido e à revalidação no Oracle.
+
+- [x] 1.7 Preparação protegida verificada na execução 52534555212.
+- [x] 1.8 Validar o recibo consumido pelo publicador e recusar divergências.
+
+Prova local com o log do GitHub aceitou o recibo único e recusou fingerprint divergente, duplicação e digest adulterado. A validação no ambiente protegido continua pendente.
