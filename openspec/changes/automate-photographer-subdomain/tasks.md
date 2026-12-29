@@ -21,3 +21,5 @@ Prova local com o log do GitHub aceitou o recibo único e recusou fingerprint di
 
 - [x] 1.9 Validar troca e reversão com digests distintos, preservando o comportamento anterior.
 - [ ] 1.10 Integrar a troca do worker e o roteamento ao publicador protegido e validar a reversão conjunta.
+
+A sequência conjunta passou em nove testes Linux ARM64. Falta conectar a sequência ao executor específico do candidato e validar os serviços preparados.
