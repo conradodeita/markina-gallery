@@ -9,9 +9,12 @@ EXACT_ID = re.compile(r"[a-f0-9]{64}")
 
 
 class SignupWorkerHandoff:
-    def __init__(self, identity, fingerprint, *, inspect, docker, create, drain, guard, journal):
+    def __init__(self, identity, fingerprint, *, inspect, docker, create, drain, guard, journal,
+                 original_image=WORKER_IMAGE, candidate_image=WORKER_IMAGE):
         require(EXACT_ID.fullmatch(identity) and EXACT_ID.fullmatch(fingerprint), "signup_worker_scope_invalid")
         self.original = identity
+        self.original_image = original_image
+        self.candidate_image = candidate_image
         self.candidate = None
         self.pending = f"pyp-signup-worker-pending-{fingerprint[:12]}"
         self.retained = f"pyp-signup-worker-retained-{fingerprint[:12]}"
@@ -24,7 +27,8 @@ class SignupWorkerHandoff:
 
     def _state(self, identity, names):
         item = self.inspect(identity)
-        require(item["Id"] == identity and item["Image"] == WORKER_IMAGE
+        expected_image = self.original_image if identity == self.original else self.candidate_image
+        require(item["Id"] == identity and item["Image"] == expected_image
                 and item["Name"] in {"/" + name for name in names}
                 and not item["State"].get("Restarting") and not item["State"].get("Paused"),
                 "signup_worker_identity_changed")
@@ -36,7 +40,7 @@ class SignupWorkerHandoff:
         return action(*args)
 
     def replace(self, body):
-        require(body["Image"] == WORKER_IMAGE, "signup_worker_image_changed")
+        require(body["Image"] == self.candidate_image, "signup_worker_image_changed")
         require(self._state(self.original, (WORKER_NAME,))["Running"], "signup_worker_original_stopped")
         candidate = self._effect("worker_create_intent", self.pending, self.create, self.pending, body)
         require(EXACT_ID.fullmatch(candidate) and candidate != self.original, "signup_worker_create_unverified")

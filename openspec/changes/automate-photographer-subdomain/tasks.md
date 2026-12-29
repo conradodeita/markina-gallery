@@ -18,3 +18,6 @@ O executor somente leitura emitiu o fingerprint 775036924b94fdecfaea56675198b93d
 - [x] 1.8 Validar o recibo consumido pelo publicador e recusar divergências.
 
 Prova local com o log do GitHub aceitou o recibo único e recusou fingerprint divergente, duplicação e digest adulterado. A validação no ambiente protegido continua pendente.
+
+- [x] 1.9 Validar troca e reversão com digests distintos, preservando o comportamento anterior.
+- [ ] 1.10 Integrar a troca do worker e o roteamento ao publicador protegido e validar a reversão conjunta.

@@ -25,3 +25,5 @@ O workflow dedicado SHALL exigir revisão do ambiente production, execução na 
 A preparação SHALL verificar a execução bem-sucedida do inventário protegido na main e comparar o fingerprint aprovado com uma nova leitura no Oracle. Divergência SHALL impedir a emissão do recibo. Esta etapa produz somente o recibo para a publicação posterior.
 
 A pré-validação do publicador SHALL exigir um recibo único de preparação protegida, validar os três digests e recalcular o fingerprint antes de conferir novamente o Oracle.
+
+A troca do worker SHALL vincular separadamente os digests anterior e candidato. O executor SHALL drenar o consumidor ativo antes de iniciar o substituto e preservar o anterior para reversão.

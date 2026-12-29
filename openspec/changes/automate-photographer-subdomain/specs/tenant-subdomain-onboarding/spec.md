@@ -44,3 +44,8 @@ O executor SHALL vincular os digests ARM64 da API, frontend e worker ao estado o
 
 - **WHEN** a preparação protegida bem-sucedida fornece um único recibo para o candidato
 - **THEN** o publicador SHALL verificar os digests e o fingerprint antes de atualizar qualquer serviço.
+
+#### Scenario: Troca e reversão do worker
+
+- **WHEN** o worker candidato usa um digest diferente do ativo
+- **THEN** a troca SHALL validar cada identidade pelo digest esperado e manter um único consumidor ativo durante a promoção e a reversão.
