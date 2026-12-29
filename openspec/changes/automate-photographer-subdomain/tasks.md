@@ -10,3 +10,5 @@ Validação local: 57 testes de cadastro e hostname passaram, seis cenários que
 - [x] 1.5 Emitir recibo e fingerprint a partir de um novo inventário das três imagens e dos serviços ativos.
 
 O executor somente leitura emitiu o fingerprint 775036924b94fdecfaea56675198b93d9722b83667662459d5f8220ebd3c57b0 após duas leituras coincidentes no Oracle. A integração ao publicador permanece pendente.
+
+- [ ] 1.6 Validar o inventário via workflow protegido na main após revisão humana.
