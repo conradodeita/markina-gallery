@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 
@@ -67,17 +68,23 @@ def snapshot():
     return {"source_sha": REVISION, "services": runtime, "candidate_images": images, "edge_files": routes}
 
 
-def main():
+def main(expected_fingerprint=None):
     try:
+        require(expected_fingerprint is None or re.fullmatch(r"[a-f0-9]{64}", expected_fingerprint),
+                "invalid_fingerprint")
         inventory = snapshot()
         require(inventory == snapshot(), "inventory_drift")
+        fingerprint = digest(inventory)
+        if expected_fingerprint is not None:
+            require(fingerprint == expected_fingerprint, "fingerprint_changed")
     except (ValueError, KeyError, TypeError, subprocess.SubprocessError, OSError):
         print(json.dumps({"status": "refused"}))
         return 1
-    print(json.dumps({"status": "inventory_verified", "fingerprint": digest(inventory), **inventory},
+    status = "inventory_verified" if expected_fingerprint is None else "preparation_verified"
+    print(json.dumps({"status": status, "fingerprint": fingerprint, **inventory},
                      sort_keys=True))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) <= 2 else 1)

@@ -19,3 +19,7 @@ API e worker devem ser publicados juntos ou com o worker primeiro, para que o av
 O inventário somente leitura vincula o candidato c2c6fe53 aos três digests aprovados e ao estado da API, frontend, worker, proxy e NPM. O recibo contém hashes da configuração em vez de credenciais. O executor não aplica a publicação.
 
 O workflow dedicado SHALL exigir revisão do ambiente production, execução na main e CI verde do candidato e do código operacional antes de executar o inventário via SSH com host conhecido.
+
+## Preparação da publicação
+
+A preparação SHALL verificar a execução bem-sucedida do inventário protegido na main e comparar o fingerprint aprovado com uma nova leitura no Oracle. Divergência SHALL impedir a emissão do recibo. Esta etapa produz somente o recibo para a publicação posterior.
