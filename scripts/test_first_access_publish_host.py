@@ -2,7 +2,11 @@ from copy import deepcopy
 
 import pytest
 
-from scripts.first_access_publish_host import RouteRecoveryRequired, switch_routes, switch_worker_and_routes
+from scripts.first_access_publish_host import (
+    RouteRecoveryRequired,
+    switch_routes,
+    switch_worker_and_routes,
+)
 from scripts.selective_api_managed_proxy_host import HOST_PATH, ManagedMarkinaHost
 
 
