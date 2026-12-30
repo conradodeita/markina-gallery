@@ -49,3 +49,5 @@ A publicação SHALL informar a etapa da recusa com rótulos fixos, sem expor ex
 A publicação da melhoria visual SHALL inventariar o frontend atualmente referenciado pelo proxy e vincular a imagem web aprovada, mantendo a API e o worker no inventário de preservação.
 
 A substituição web SHALL validar o fingerprint sob lock, preservar o frontend anterior e restaurá-lo se a imagem nova falhar na verificação. O proxy continuará usando o mesmo alias interno.
+
+O workflow web SHALL usar revisão no ambiente production, CI do candidato e do executor, lock de publicação e sondas no portal, Markina e wildcard. A verificação SHALL confirmar a identidade do frontend servido e a preservação dos serviços pares.
