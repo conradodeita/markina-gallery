@@ -29,3 +29,7 @@ O adaptador do candidato passou em 11 testes ARM64 com simulação das fronteira
 A preparação reutiliza a sequência existente com parâmetros exclusivos do candidato. Treze testes ARM64 passaram. O bootstrap e a entrada GitHub protegida ainda precisam ser conectados antes de executar no Oracle.
 
 O adaptador monta o plano do NPM antes da troca. Quatorze testes ARM64 passaram com fronteiras simuladas. A entrada de publicação protegida ainda não chama o adaptador.
+
+- [x] 1.11 Melhorar a escolha do link no portal e verificar prévia, aviso e ativação.
+
+A etapa do portal exibe a prévia e o aviso antes da ativação. Quatro testes do portal, ESLint direcionado e build Next.js com TypeScript passaram.
