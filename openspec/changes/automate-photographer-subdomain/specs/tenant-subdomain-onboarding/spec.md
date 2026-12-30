@@ -14,6 +14,23 @@ A confirmação de um nome novo SHALL reservar e ativar o hostname em uma transa
 - **WHEN** uma conta possui uma reserva anterior
 - **THEN** o estado reservado SHALL permanecer até a liberação pelo Console, sem expor links públicos.
 
+### Requirement: Comunicação clara do link da marca
+
+A interface SHALL identificar a escolha como o link ou URL da marca do fotógrafo, sem usar “endereço” isoladamente de modo que possa ser confundido com endereço físico. O aviso do primeiro acesso SHALL compartilhar o alinhamento horizontal do conteúdo administrativo e manter texto e ação legíveis em telas estreitas.
+
+#### Scenario: Fotógrafo entende qual endereço está escolhendo
+
+- **WHEN** o fotógrafo vê o aviso ou a etapa de reserva em Configurações
+- **THEN** o sistema SHALL explicar que o nome escolhido formará um link sob pickyourpic.com.br
+- **AND** rótulos, prévia, confirmação e estados SHALL usar linguagem de link/URL coerente
+- **AND** o aviso SHALL alinhar-se ao conteúdo do painel em desktop e mobile
+
+#### Scenario: Confirmação do link definitivo no portal
+
+- **WHEN** o fotógrafo escolhe o prefixo no portal de cadastro
+- **THEN** a tela SHALL mostrar uma prévia do endereço completo e, antes do botão de ativação, informar que seus clientes usarão esse endereço e que ele será definitivo após a ativação.
+- **AND** a prévia e o aviso SHALL permanecer legíveis em telas estreitas e nos temas claro e escuro.
+
 ## ADDED Requirements
 
 ### Requirement: Aviso de primeiro acesso ao proprietário

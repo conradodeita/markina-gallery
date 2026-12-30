@@ -1252,6 +1252,23 @@ html:has(.client-edit-backdrop) { overflow:hidden; scrollbar-gutter:stable; }
 .photographer-signup-form .photographer-signup-attestation { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; font-weight: 500; line-height: 1.45; }
 .photographer-signup-form .photographer-signup-attestation input { width: 20px; min-height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--mk-accent); }
 .photographer-signup-form code { overflow-wrap: anywhere; }
+.photographer-signup-address { margin-top: 1rem; }
+.photographer-signup-address h3, .photographer-signup-address p { margin: 0; }
+.photographer-signup-address small { color: var(--muted); }
+.photographer-signup-address-preview,
+.photographer-signup-address-warning {
+  display: grid;
+  gap: .35rem;
+  padding: .85rem 1rem;
+  background: var(--mk-surface-subtle);
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+}
+.photographer-signup-address-preview span { color: var(--muted); font-size: .85rem; }
+.photographer-signup-address-preview strong { overflow-wrap: anywhere; }
+.photographer-signup-address-warning { border-inline-start: 4px solid var(--mk-accent); }
+.photographer-signup-address-warning p { line-height: 1.5; }
+
 .order-delivery-form p { margin: 0; overflow-wrap: anywhere; }
 .order-delivery-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .order-album-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .65rem 1rem; border-radius: .65rem; border: 1px solid transparent; text-decoration: none; font-weight: 700; text-align: center; }

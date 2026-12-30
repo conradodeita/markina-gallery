@@ -7,7 +7,7 @@ import { PortalLogin } from "./portal-login";
 import { TurnstileWidget } from "./turnstile-widget";
 
 type Setup = { photographer_name: string; email: string };
-type Address = { state: "unselected" | "reserved" | "ready"; hostname: string | null; suggested_prefix: string | null; public_url: string | null };
+type Address = { base_domain: string; state: "unselected" | "reserved" | "ready"; hostname: string | null; suggested_prefix: string | null; public_url: string | null };
 type SignupConfig = { turnstile_enabled: boolean; turnstile_site_key: string | null };
 
 async function signupRequest(path: string, body?: unknown) {
@@ -115,10 +115,25 @@ export default function PhotographerSignupPage() {
       {step === "active" ? <>
         <h2>Conta criada</h2>
         {address?.state === "ready" && address.public_url ? <Link href={address.public_url + "/admin"}>Entrar no painel</Link>
-          : address?.state === "unselected" ? <form onSubmit={(event) => { event.preventDefault(); void updateAddress(true); }}>
-              <label>Endereço do fotógrafo<input required maxLength={63} value={prefix} onChange={(event) => setPrefix(event.target.value)} /></label>
-              <span>.pickyourpic.com.br</span>
-              <MarkinaButton type="submit" disabled={busy}>Ativar meu endereço</MarkinaButton>
+          : address?.state === "unselected" ? <form className="photographer-signup-form photographer-signup-address"
+              onSubmit={(event) => { event.preventDefault(); void updateAddress(true); }}>
+              <h3>Escolha o link do seu estúdio</h3>
+              <label htmlFor="photographer-address-prefix">Nome para o link</label>
+              <input id="photographer-address-prefix" required maxLength={63} value={prefix}
+                pattern={"[A-Za-z0-9](?:[A-Za-z0-9\\-]{0,61}[A-Za-z0-9])?"}
+                autoCapitalize="none" autoComplete="off" spellCheck={false}
+                aria-describedby="photographer-address-help photographer-address-warning"
+                onChange={(event) => setPrefix(event.target.value)} />
+              <small id="photographer-address-help">Use letras sem acento, números e hífens. Comece e termine com uma letra ou número.</small>
+              <div className="photographer-signup-address-preview">
+                <span>Prévia do link</span>
+                <strong>{prefix.trim().toLowerCase() || "seu-estudio"}.{address.base_domain}</strong>
+              </div>
+              <div className="photographer-signup-address-warning" id="photographer-address-warning">
+                <strong>Este endereço é definitivo</strong>
+                <p>Seus clientes usarão este endereço para acessar seu espaço. Depois de ativado, ele não poderá ser alterado.</p>
+              </div>
+              <MarkinaButton type="submit" disabled={busy}>{busy ? "Ativando…" : "Ativar meu endereço"}</MarkinaButton>
             </form>
           : <>
               {address?.state === "reserved" && <p>Endereço {address.hostname} reservado. Aguarde a liberação para acessar o painel.</p>}

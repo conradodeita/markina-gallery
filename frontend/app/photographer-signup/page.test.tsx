@@ -52,7 +52,11 @@ describe("prova simples de cadastro do fotógrafo", () => {
       if (path.endsWith("/config")) return json({ turnstile_enabled: false, turnstile_site_key: null });
       if (path.endsWith("/verify-email")) return json({ state: "credentials_pending" });
       if (path.endsWith("/setup")) return json({ photographer_name: "Fotógrafa local", email: "local@example.test" });
-      if (path.endsWith("/address")) return json({ state: "ready", public_url: "https://foto-teste.pickyourpic.com.br" });
+      if (path.endsWith("/address")) {
+        return _init?.method === "POST"
+          ? json({ state: "ready", public_url: "https://foto-teste.pickyourpic.com.br" })
+          : json({ state: "unselected", suggested_prefix: "foto-teste", base_domain: "pickyourpic.com.br" });
+      }
       if (path.endsWith("/complete")) return json({ state: "active", redirect_to: "/admin" });
       return json({ request_id: "synthetic-request", message: "Se puder prosseguir, enviaremos código." });
     });
@@ -69,8 +73,14 @@ describe("prova simples de cadastro do fotógrafo", () => {
     fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "IsolatedFlow!47Alpha" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar minha conta" }));
     expect(await screen.findByText("Conta criada")).toBeTruthy();
+    const warning = await screen.findByText(/Seus clientes usarão este endereço/);
+    const activate = screen.getByRole("button", { name: "Ativar meu endereço" });
+    expect(screen.getByText("foto-teste.pickyourpic.com.br")).toBeTruthy();
+    expect(warning.textContent).toContain("não poderá ser alterado");
+    expect(warning.compareDocumentPosition(activate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(activate);
     expect((await screen.findByRole("link", { name: "Entrar no painel" })).getAttribute("href")).toBe("https://foto-teste.pickyourpic.com.br/admin");
-    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect(fetcher).toHaveBeenCalledTimes(7);
   });
 
   it("apresenta cadastro indisponível e não simula criação quando o backend está fechado", async () => {
