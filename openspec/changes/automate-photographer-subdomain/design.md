@@ -45,3 +45,5 @@ O adaptador SHALL montar e validar as alterações das rotas antes de chamar a t
 A entrada de publicação SHALL vincular o recibo de preparação privada, revisar novamente o inventário sob lock e verificar a chegada de tráfego aos candidatos antes de concluir. O worker SHALL preservar a configuração de retenção.
 
 A publicação SHALL informar a etapa da recusa com rótulos fixos, sem expor exceções do host ou credenciais. A leitura autenticada do NPM SHALL distinguir recusa de autenticação e indisponibilidade da rota.
+
+A publicação da melhoria visual SHALL inventariar o frontend atualmente referenciado pelo proxy e vincular a imagem web aprovada, mantendo a API e o worker no inventário de preservação.
