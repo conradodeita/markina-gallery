@@ -30,6 +30,7 @@ from scripts.owner_wallet_release_stage import docker
 from scripts.recovery_release_models import PREVIOUS_PROXY
 from scripts.selective_api_managed_proxy_host import (
     HOST_PATH,
+    ManagedHostError,
     ManagedMarkinaHost,
     NpmHostTransport,
 )
@@ -64,12 +65,14 @@ class PublishApproval(AutomaticStageApproval):
         )
 
 
-def publish(approval, npm_token):
+def publish(approval, npm_token, *, report):
     host = WalletDockerHost(approval, STATE)
     with host.lock():
         approval.check()
+        report("inventory")
         inventory = inventory_reader(inspect)
         require(inventory["fingerprint"] == FINGERPRINT, "automatic_publish_inventory_changed")
+        report("staged_receipt")
         candidates = staged_candidates(
             inventory, FINGERPRINT, state=STATE, aliases=(API_ALIAS, WEB_ALIAS, PROXY_ALIAS),
             images=CANDIDATES, proxy_role=PREVIOUS_PROXY, build_proxy=candidate_proxy_inputs,
@@ -119,15 +122,25 @@ def publish(approval, npm_token):
             check_retention_worker(identity, guard=guard, inspect=inspect_one,
                                    expected_image=CANDIDATES["backup-worker"])
 
+        report("public_baseline")
         guard()
         baseline()
+        report("worker_configuration")
         body = signup_container_body("worker", inspect_one(worker_id))
         body["Image"] = CANDIDATES["backup-worker"]
         targets = (PREVIOUS_PROXY, PROXY_ALIAS)
         transport = NpmHostTransport(npm_token, targets=targets)
         managed = ManagedMarkinaHost(transport.get, transport.put, guard, journal.record, targets=targets)
-        transport.get(HOST_PATH)
+        report("npm_readback")
+        try:
+            transport.get(HOST_PATH)
+        except ManagedHostError as exc:
+            if str(exc) == "npm_authentication_refused":
+                report("npm_authentication_refused")
+            raise
+        report("journal")
         journal.begin({"inventory": inventory, "candidates": candidates})
+        report("cutover")
         publish_candidate(
             FINGERPRINT, worker_body=body, staged={"api": {"id": candidates[API_ALIAS]},
                                                   "web": {"id": candidates[WEB_ALIAS]}},
@@ -139,6 +152,12 @@ def publish(approval, npm_token):
 
 
 def main(support):
+    phase = "authorization"
+
+    def report(value):
+        nonlocal phase
+        phase = value
+
     try:
         os.umask(0o077)
         line = sys.stdin.buffer.readline(16385)
@@ -148,9 +167,10 @@ def main(support):
         npm_token = request.pop("npm_token")
         approval = PublishApproval(request, support)
         approval.validate()
-        publish(approval, npm_token)
+        publish(approval, npm_token, report=report)
         print('{"status":"published_verified"}')
         return 0
     except Exception:  # noqa: BLE001 - suppress runtime configuration.
-        print('{"status":"refused_or_recovery_required","error":"automatic_publish_failed"}')
+        print(json.dumps({"status": "refused_or_recovery_required", "error": "automatic_publish_failed",
+                          "phase": phase}))
         return 1

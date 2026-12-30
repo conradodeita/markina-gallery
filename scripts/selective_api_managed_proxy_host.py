@@ -115,6 +115,10 @@ class NpmHostTransport:
             if not isinstance(result, dict):
                 raise ManagedHostError("npm_response_invalid")
             return result
+        except urllib.error.HTTPError as exc:
+            if method == "GET" and exc.code in {401, 403}:
+                raise ManagedHostError("npm_authentication_refused") from None
+            raise ManagedHostError("npm_request_unavailable") from None
         except (OSError, ValueError):
             raise ManagedHostError("npm_request_unavailable") from None
 
