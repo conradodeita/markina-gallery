@@ -47,3 +47,5 @@ A entrada de publicação SHALL vincular o recibo de preparação privada, revis
 A publicação SHALL informar a etapa da recusa com rótulos fixos, sem expor exceções do host ou credenciais. A leitura autenticada do NPM SHALL distinguir recusa de autenticação e indisponibilidade da rota.
 
 A publicação da melhoria visual SHALL inventariar o frontend atualmente referenciado pelo proxy e vincular a imagem web aprovada, mantendo a API e o worker no inventário de preservação.
+
+A substituição web SHALL validar o fingerprint sob lock, preservar o frontend anterior e restaurá-lo se a imagem nova falhar na verificação. O proxy continuará usando o mesmo alias interno.
