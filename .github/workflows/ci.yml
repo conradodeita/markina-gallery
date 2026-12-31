@@ -52,7 +52,8 @@ jobs:
         run: >-
           python -m unittest scripts.test_classify_ci_scope scripts.test_check_ci_results
           scripts.test_check_backend_ci_results scripts.test_ci_feedback
-          scripts.test_ci_workflow_policy scripts.test_ci_local -q
+          scripts.test_ci_workflow_policy scripts.test_ci_local
+          scripts.test_embedded_gallery_release_bundle -q
       - name: Classificar validações necessárias
         id: classify
         shell: bash

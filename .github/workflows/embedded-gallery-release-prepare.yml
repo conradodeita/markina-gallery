@@ -1,0 +1,60 @@
+name: Preparar pacote do login incorporado
+on:
+  pull_request:
+    paths:
+      - .github/workflows/embedded-gallery-release-*.yml
+      - scripts/embedded_gallery_release_bundle.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Construir API, web, worker e migrate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(uname -m)" = aarch64
+          out="$RUNNER_TEMP/embedded-gallery-release"
+          mkdir "$out"
+          for item in api:api-runtime worker:backup-worker migrate:migrate; do
+            service="${item%%:*}"
+            docker build --platform linux/arm64 --target "${item#*:}" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "pyp-embed-$service:$GITHUB_SHA" backend
+            docker image save "pyp-embed-$service:$GITHUB_SHA" | gzip -1 > "$out/$service.tar.gz"
+          done
+          docker build --platform linux/arm64 --target runner \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "pyp-embed-web:$GITHUB_SHA" frontend
+          docker image save "pyp-embed-web:$GITHUB_SHA" | gzip -1 > "$out/web.tar.gz"
+      - name: Validar proxy e gerar SQL sem banco
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          out="$RUNNER_TEMP/embedded-gallery-release"
+          cp docker/nginx/nginx.conf "$out/nginx.conf"
+          docker run --rm --network none --add-host api:127.0.0.1 \
+            --mount "type=bind,source=$out/nginx.conf,target=/etc/nginx/conf.d/default.conf,readonly" \
+            nginx:1.27-alpine nginx -t
+          docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
+            --env DATABASE_URL=postgresql+psycopg://offline@127.0.0.1/offline \
+            --entrypoint alembic "pyp-embed-migrate:$GITHUB_SHA" heads | grep -Fx '20261230_0139 (head)'
+          docker run --rm --network none --read-only --env PYTHONDONTWRITEBYTECODE=1 \
+            --env DATABASE_URL=postgresql+psycopg://offline@127.0.0.1/offline \
+            --entrypoint alembic "pyp-embed-migrate:$GITHUB_SHA" \
+            upgrade 20261213_0138:20261230_0139 --sql > "$out/migration-0139.sql"
+          grep -F 'ALTER TABLE parent_gallery ADD COLUMN embedded_auth_origin' "$out/migration-0139.sql"
+          grep -F 'ALTER TABLE auth_challenge ADD COLUMN embedded_gallery_revision' "$out/migration-0139.sql"
+          fingerprint="$(python scripts/embedded_gallery_release_bundle.py seal "$out" "$GITHUB_SHA")"
+          printf 'SHA: `%s`\n\nFingerprint do pacote: `%s`\n' "$GITHUB_SHA" "$fingerprint" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-gallery-release
+          path: ${{ runner.temp }}/embedded-gallery-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
