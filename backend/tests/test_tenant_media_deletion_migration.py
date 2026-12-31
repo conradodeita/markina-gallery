@@ -173,19 +173,20 @@ def test_deletion_schema_isolates_tenants_and_protects_checkpoints_and_audit(
                              {"owner": owner_id})
         # A prova continua em 0122; não inserir campos de versões posteriores.
         tenant_b_id = insert_legacy_model(db.connection(), Tenant)
-        gallery = ParentGallery(tenant_id=tenant_b_id, name="Synthetic archive")
-        db.add(gallery)
-        db.flush()
-        folder = PhotoFolder(tenant_id=tenant_b_id, parent_gallery_id=gallery.id, name="Synthetic")
-        db.add(folder)
-        db.flush()
+        gallery_id = insert_legacy_model(
+            db.connection(), ParentGallery, tenant_id=tenant_b_id, name="Synthetic archive",
+        )
+        folder_id = insert_legacy_model(
+            db.connection(), PhotoFolder, tenant_id=tenant_b_id, parent_gallery_id=gallery_id,
+            name="Synthetic",
+        )
         # Test the historical 0122 schema, not the current provider-aware ORM.
         cycle_table = Table("media_archive_cycle", MetaData(), autoload_with=db.connection())
         object_table = Table("media_archive_object", MetaData(), autoload_with=db.connection())
         cycle_id, object_id = uuid4(), uuid4()
         db.execute(cycle_table.insert().values(
-            id=cycle_id, tenant_id=tenant_b_id, parent_gallery_id=gallery.id,
-            folder_id=folder.id, cycle_number=1, state="archived"))
+            id=cycle_id, tenant_id=tenant_b_id, parent_gallery_id=gallery_id,
+            folder_id=folder_id, cycle_number=1, state="archived"))
         operation = MediaArchiveOperation(
             tenant_id=tenant_b_id, cycle_id=cycle_id, operation_type="delete_remote",
             status="completed", idempotency_key="synthetic-deletion", actor_type="system",

@@ -23,6 +23,8 @@ EXPECTED_REFERENCE_LINE_COUNTS = {
     "backend/app/admin_security.py": 1,
     "backend/app/auth.py": 2,
     "backend/app/email_delivery.py": 4,
+    "backend/app/embedded_gallery_config.py": 1,
+    "backend/app/embedded_gallery_handoff.py": 1,
     "backend/app/environment_transition_inventory.py": 2,
     "backend/app/facial/config.py": 6,
     "backend/app/facial/reference_store.py": 1,
