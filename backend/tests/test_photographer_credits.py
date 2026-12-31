@@ -685,6 +685,7 @@ def test_new_website_upload_is_blocked_when_operational_channels_are_unavailable
 
     monkeypatch.setattr(photographer_onboarding, "_signup_identity", lambda *_args: object())
     monkeypatch.setattr(photographer_onboarding, "onboarding_status", lambda *_args, **_kwargs: {
+        "address_ready": True,
         "email_verified": True, "profile_complete": True, "terms_accepted": True,
         "pix_configured": pix_ready, "whatsapp_configured": whatsapp_ready, "credits_available": True,
     })
@@ -726,6 +727,7 @@ def test_existing_upload_reservation_can_finish_after_onboarding_channels_change
 
     monkeypatch.setattr(photographer_onboarding, "_signup_identity", lambda *_args: object())
     monkeypatch.setattr(photographer_onboarding, "onboarding_status", lambda *_args, **_kwargs: {
+        "address_ready": False,
         "email_verified": False, "profile_complete": False, "terms_accepted": False,
         "pix_configured": False, "whatsapp_configured": False, "credits_available": False,
     })
@@ -811,6 +813,7 @@ def test_new_photo_registration_gates_onboarding_and_credit_before_reservation(
 
     monkeypatch.setattr(photographer_onboarding, "_signup_identity", lambda *_args: object())
     monkeypatch.setattr(photographer_onboarding, "onboarding_status", lambda *_args, **_kwargs: {
+        "address_ready": True,
         "email_verified": True,
         "profile_complete": False,
         "terms_accepted": False,

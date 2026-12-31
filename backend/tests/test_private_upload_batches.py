@@ -393,6 +393,7 @@ def test_upload_batch_creation_requires_onboarding_and_available_credit(monkeypa
 
     monkeypatch.setattr(photographer_onboarding, "_signup_identity", lambda *_args: object())
     monkeypatch.setattr(photographer_onboarding, "onboarding_status", lambda *_args, **_kwargs: {
+        "address_ready": True,
         "email_verified": True,
         "profile_complete": True,
         "terms_accepted": True,

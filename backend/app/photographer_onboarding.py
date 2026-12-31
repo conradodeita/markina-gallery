@@ -155,7 +155,9 @@ def onboarding_status(db: Session, *, admin: AdminUser, tenant_id: UUID, signup:
         whatsapp_ready = False
     profile_complete = bool(profile and profile.cpf_envelope and profile.address_envelope)
     purchase_ready = bool(profile_complete and admin.email_verified)
-    upload_ready = bool(purchase_ready and acceptance)
+    tenant = db.get(Tenant, tenant_id)
+    address_ready = bool(tenant and tenant.canonical_host and tenant.canonical_host_status == "ready")
+    upload_ready = bool(purchase_ready and acceptance and address_ready)
     return {
         "exploratory": True,
         "email_verified": bool(admin.email_verified),
@@ -167,6 +169,7 @@ def onboarding_status(db: Session, *, admin: AdminUser, tenant_id: UUID, signup:
         "whatsapp_configured": whatsapp_ready,
         "credits_available": credits_available,
         "mercado_pago_optional": True,
+        "address_ready": address_ready,
         "can_upload": upload_ready and bool(pix and pix.status == "active") and whatsapp_ready and credits_available,
         "steps": [
             {"id": "profile", "required": True, "complete": profile_complete},
@@ -232,13 +235,13 @@ def require_upload_ready(
     admin = db.get(AdminUser, admin_id)
     state = onboarding_status(db, admin=admin, tenant_id=tenant_id, signup=signup)
     if (not state["email_verified"] or not state["profile_complete"] or not state["terms_accepted"]
-            or not state["pix_configured"] or not state["whatsapp_configured"]
+            or not state["address_ready"] or not state["pix_configured"] or not state["whatsapp_configured"]
             or (require_credit and not state["credits_available"])):
         raise HTTPException(409, detail={"code": "photographer_onboarding_required",
             "settings_url": "/admin/settings", "profile_complete": state["profile_complete"],
             "terms_accepted": state["terms_accepted"], "pix_configured": state["pix_configured"],
             "whatsapp_configured": state["whatsapp_configured"],
-            "credits_available": state["credits_available"]})
+            "credits_available": state["credits_available"], "address_ready": state["address_ready"]})
 
 
 @router.get("")
