@@ -708,7 +708,79 @@ describe("editor administrativo de galeria", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copiar link" }));
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("https://example.test/a/public"));
     expect(screen.queryByText(/galeria privada/i)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Incorporar login no meu site" })).toBeNull();
     expect(fetchMock.mock.calls.some(([path]) => String(path).includes("/derived-galleries"))).toBe(false);
+    expect(fetchMock.mock.calls.some(([path]) => String(path).endsWith("/embedded-auth"))).toBe(false);
+  });
+
+  it("ativa e desativa a incorporação sem substituir o link direto da galeria", async () => {
+    const direct = "https://example.test/a/public";
+    const embed = "https://example.test/embed/gallery/code";
+    const endpoint = "/api/admin/parent-galleries/source-1/embedded-auth";
+    const disabled = { origin: null, embed_url: null, direct_url: null, republish_required: false };
+    const fetchMock = vi.fn((path: string, init?: RequestInit) => {
+      if (path.endsWith("/editor")) return response({ ...editor, gallery: { ...editor.gallery, access_mode: "standard" } });
+      if (path.endsWith("/public-link")) return response({ status: "active", capability_id: "public-1", expires_at: null, secret_available: true, link: direct });
+      if (path === endpoint && init?.method === "PUT") {
+        const { origin } = JSON.parse(String(init.body));
+        return response(origin ? { origin, embed_url: embed, direct_url: direct, republish_required: false } : disabled);
+      }
+      if (path === endpoint) return response(disabled);
+      return response({ clients: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<GalleryEditor sourceId="source-1" step="clientes" />);
+
+    const panel = within(await screen.findByRole("region", { name: "Incorporar login no meu site" }));
+    const origin = await panel.findByLabelText("Origem HTTPS autorizada");
+    expect(panel.getByText("Desativado")).toBeTruthy();
+    fireEvent.change(origin, { target: { value: "https://eventos.example.test" } });
+    fireEvent.click(panel.getByRole("button", { name: "Ativar incorporação" }));
+
+    const snippet = await panel.findByLabelText<HTMLTextAreaElement>("Trecho de incorporação");
+    const embedDocument = new DOMParser().parseFromString(snippet.value, "text/html");
+    const iframe = embedDocument.querySelector("iframe");
+    const anchor = embedDocument.querySelector("a");
+    expect(iframe?.getAttribute("src")).toBe(embed);
+    expect(iframe?.getAttribute("title")).toBe("Entrar na galeria do Pick-your-Pic");
+    expect(anchor?.getAttribute("href")).toBe(direct);
+    expect(anchor?.closest("iframe")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ origin: "https://eventos.example.test" }),
+    }));
+
+    fireEvent.click(panel.getByRole("button", { name: "Desativar incorporação" }));
+    await waitFor(() => expect(panel.queryByLabelText("Trecho de incorporação")).toBeNull());
+    expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "PUT", body: '{"origin":null}' }));
+    expect(screen.getByLabelText<HTMLInputElement>("Link da Galeria pública").value).toBe(direct);
+  });
+
+  it("exibe o aviso de republicação ao reabrir a galeria e copia o trecho atualizado", async () => {
+    const direct = "https://example.test/a/new?from=embed&source=site";
+    const embed = "https://example.test/embed/gallery/new";
+    const clipboardWrite = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboardWrite } });
+    vi.stubGlobal("fetch", vi.fn((path: string) => {
+      if (path.endsWith("/editor")) return response({ ...editor, gallery: { ...editor.gallery, access_mode: "standard" } });
+      if (path.endsWith("/public-link")) return response({ status: "active", capability_id: "public-new", expires_at: null, secret_available: true, link: direct });
+      if (path.endsWith("/embedded-auth")) return response({
+        origin: "https://eventos.example.test", embed_url: embed, direct_url: direct, republish_required: true,
+      });
+      return response({ clients: [] });
+    }));
+    render(<GalleryEditor sourceId="source-1" step="clientes" />);
+
+    const panel = within(await screen.findByRole("region", { name: "Incorporar login no meu site" }));
+    expect(await panel.findByText("Atualize o trecho no seu site.")).toBeTruthy();
+    expect(panel.getByText(/Se o link da galeria for substituído em um incidente/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Copiar novo trecho" }));
+    await waitFor(() => expect(clipboardWrite).toHaveBeenCalledOnce());
+    const copied = clipboardWrite.mock.calls[0][0];
+    expect(copied).toContain("&amp;source=site");
+    const embedDocument = new DOMParser().parseFromString(copied, "text/html");
+    expect(embedDocument.querySelector("iframe")?.getAttribute("src")).toBe(embed);
+    expect(embedDocument.querySelector("a")?.getAttribute("href")).toBe(direct);
+    expect(panel.getByText("Atualize o trecho no seu site.")).toBeTruthy();
   });
 
   it("mostra capacidade comercial indisponível sem inventar configuração", async () => {

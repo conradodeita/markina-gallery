@@ -1050,6 +1050,9 @@ class ParentGallery(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     lifecycle_status: Mapped[str] = mapped_column(String(16), default="active")
     access_mode: Mapped[str] = mapped_column(String(24), default="invite_only")
+    embedded_auth_origin: Mapped[str | None] = mapped_column(String(270), nullable=True)
+    embedded_auth_revision: Mapped[UUID | None] = mapped_column(nullable=True, unique=True, index=True)
+    embedded_auth_initial_capability_id: Mapped[UUID | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -4284,6 +4287,7 @@ class AuthChallenge(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     parent_gallery_id: Mapped[UUID | None] = mapped_column(nullable=True, index=True)
     gallery_capability_id: Mapped[UUID | None] = mapped_column(nullable=True, index=True)
+    embedded_gallery_revision: Mapped[UUID | None] = mapped_column(nullable=True)
     return_to: Mapped[str | None] = mapped_column(String(512), nullable=True)
     client_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     __table_args__ = (
@@ -5252,7 +5256,7 @@ def create_challenge(
     db: Session, kind: str, subject: str, code: str | None = None,
     *, tenant_id: UUID | None = None, parent_gallery_id: UUID | None = None,
     gallery_capability_id: UUID | None = None, client_name: str | None = None,
-    return_to: str | None = None,
+    return_to: str | None = None, embedded_gallery_revision: UUID | None = None,
 ) -> tuple[AuthChallenge, str]:
     if kind == "client_otp":
         require_client_auth_tenant(db, tenant_id)
@@ -5267,6 +5271,7 @@ def create_challenge(
         expires_at=now() + timedelta(minutes=10),
         parent_gallery_id=parent_gallery_id,
         gallery_capability_id=gallery_capability_id,
+        embedded_gallery_revision=embedded_gallery_revision,
         client_name=client_name,
         return_to=return_to,
     )
@@ -5355,7 +5360,7 @@ def client_auth_rate_limit(
 
 def resend_client_challenge(
     db: Session, challenge_id: UUID, ip_address: str, *, tenant_id: UUID,
-    deliver: bool = True,
+    deliver: bool = True, embedded_gallery_revision: UUID | None = None,
 ) -> AuthChallenge:
     require_client_auth_tenant(db, tenant_id)
     require_client_channel(db, tenant_id)
@@ -5365,6 +5370,7 @@ def resend_client_challenge(
     if (
         not challenge
         or challenge.kind != "client_otp"
+        or challenge.embedded_gallery_revision != embedded_gallery_revision
         or challenge.used_at
         or expired(challenge.expires_at)
         or challenge.resend_count >= 3
@@ -5403,6 +5409,7 @@ def resend_client_challenge(
 
 def consume_challenge(
     db: Session, challenge_id: UUID, kind: str, code: str, *, tenant_id: UUID | None = None,
+    embedded_gallery_revision: UUID | None = None,
 ) -> AuthChallenge:
     query = select(AuthChallenge).where(AuthChallenge.id == challenge_id)
     if kind == "client_otp":
@@ -5412,6 +5419,7 @@ def consume_challenge(
     if (
         not challenge
         or challenge.kind != kind
+        or challenge.embedded_gallery_revision != embedded_gallery_revision
         or challenge.used_at
         or expired(challenge.expires_at)
         or challenge.attempts >= 5
@@ -5497,7 +5505,7 @@ def cleanup_expired_client_otp_pii(db: Session, *, tenant_id: UUID, current_time
 
 def create_session(
     db: Session, response: Response, role: Role, subject_id: UUID,
-    *, tenant_id: UUID | None = None, platform_scope: bool = False,
+    *, tenant_id: UUID | None = None, platform_scope: bool = False, commit: bool = True,
 ) -> str:
     from app.tenancy import TenantContextError, require_admin_tenant
 
@@ -5541,7 +5549,8 @@ def create_session(
     )
     db.add(session)
     audit(db, "session.created", str(subject_id), tenant_id=tenant_id)
-    db.commit()
+    if commit:
+        db.commit()
     response.set_cookie(
         os.getenv("SESSION_COOKIE_NAME", "markina_session"),
         raw_token,

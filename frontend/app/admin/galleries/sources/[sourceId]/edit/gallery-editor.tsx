@@ -23,6 +23,7 @@ import { isDefinitiveUploadRejection, useCreditUploadStatus } from "../../../../
 import { GlobalPixSummary, type GlobalPix } from "../../../../settings/pix-panel";
 import { formatBrazilianCurrency, maskBrazilianCurrencyInput, parseBrazilianCurrency, type PriceTier } from "../../../pricing-rules";
 import { OverviewIcon } from "../../../../overview-icon";
+import { EmbeddedAuthPanel } from "./embedded-auth-panel";
 import styles from "./gallery-settings-step.module.css";
 
 type StepId = "ajustes" | "vendas" | "detalhes" | "imagens" | "clientes";
@@ -1100,6 +1101,9 @@ export default function GalleryEditor({ sourceId, step, initialFolderId = "" }: 
                   : <MarkinaButton type="button" disabled={Boolean(accessBusy)} onClick={createPublicLink}>Criar link permanente</MarkinaButton>}
             </div>
           </div>
+          {editor.gallery.active && editor.gallery.access_mode === "standard" && publicLink?.status === "active" && publicLink.link ? (
+            <EmbeddedAuthPanel key={`${sourceId}:${publicLink.capability_id}`} sourceId={sourceId} request={jsonRequest} />
+          ) : null}
           <div className={`gallery-client-grid ${styles.clientGrid}`}>
             <section className="gallery-client-card" aria-labelledby="linked-clients-title">
               <p className="eyebrow">Acesso atual</p>
