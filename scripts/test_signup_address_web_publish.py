@@ -3,14 +3,16 @@ import pytest
 from scripts import signup_address_web_publish as web
 
 
+@pytest.mark.parametrize("role", ["web", "api"])
 @pytest.mark.parametrize("fail_verification", [False, True])
-def test_frontend_cutover_retains_or_restores_original(monkeypatch, fail_verification):
+def test_cutover_retains_or_restores_original(monkeypatch, role, fail_verification):
+    name = web.WEB if role == "web" else "api-signup-test"
     original, candidate = "a" * 64, "b" * 64
-    observed = {"services": {web.WEB: {"id": original}}}
+    observed = {"services": {name: {"id": original}}}
     monkeypatch.setattr(web, "inventory", lambda: observed)
     monkeypatch.setattr(web, "model", lambda *a, **kw: {"HostConfig": {}, "Image": kw["image"]})
     items = {
-        original: {"Id": original, "Name": "/" + web.WEB, "State": {"Running": True},
+        original: {"Id": original, "Name": "/" + name, "State": {"Running": True},
                    "HostConfig": {"RestartPolicy": {"Name": "no"}}},
     }
 
@@ -30,14 +32,23 @@ def test_frontend_cutover_retains_or_restores_original(monkeypatch, fail_verific
 
     def verify(identity, baseline):
         assert baseline == observed
-        assert items[identity]["Name"] == "/" + web.WEB
+        assert items[identity]["Name"] == "/" + name
         assert items[identity]["State"]["Running"]
         if fail_verification and identity == candidate:
             raise ValueError("probe failed")
 
     def publish():
-        web.replace_frontend(web.digest(observed), inspect=items.__getitem__, create=create,
-                             docker=docker, guard=lambda: None, verify=verify, record=lambda *_: None)
+        effects = {
+            "inspect": items.__getitem__, "create": create, "docker": docker,
+            "guard": lambda: None, "verify": verify, "record": lambda *_: None,
+        }
+        if role == "web":
+            web.replace_frontend(web.digest(observed), **effects)
+        else:
+            web.replace_service(
+                web.digest(observed), role=role, name=name, image="api-image",
+                inventory=web.inventory, digest=web.digest, model=web.model, **effects,
+            )
 
     if fail_verification:
         with pytest.raises(ValueError, match="probe failed"):
