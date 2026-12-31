@@ -6,8 +6,8 @@ import subprocess
 
 from scripts.automatic_subdomain_inventory import digest, require
 
-SHA = "2270210fa3e018767330abb40a0c1e8ab3076769"
-IMAGE = "sha256:1249f5bd28c716388a123327ee7019034c559796a2408512d649cd58c08dd5f9"
+SHA = "35ad60da564765836cd4ffff842680d930fec351"
+IMAGE = "sha256:9c0c18ed1351543f789d9efbf2293e73aeb2ef6d171fe47db400e4211047ad06"
 WEB = "web-automatic-subdomain-c2c6fe53"
 PROXY = "proxy-automatic-subdomain-c2c6fe53"
 PEERS = ("api-automatic-subdomain-c2c6fe53", "markina-gallery-worker-1", PROXY, "nginx-proxy-manager")
