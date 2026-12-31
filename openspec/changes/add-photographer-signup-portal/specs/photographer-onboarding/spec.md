@@ -41,6 +41,11 @@ O portal SHALL coletar nome informado e e-mail, verificar posse do e-mail por OT
 - **WHEN** visitante usa desafio inválido, expirado ou já consumido
 - **THEN** cadastro não avança e a resposta não revela se há conta existente
 
+#### Scenario: Orientação para quem já tem conta
+
+- **WHEN** o portal exibe a etapa de inserir o código
+- **THEN** SHALL orientar a entrar ou recuperar a senha com a mesma mensagem para todos, preservando a resposta neutra sobre a existência da conta.
+
 ### Requirement: Declaração de maioridade do fotógrafo
 
 O portal SHALL exigir declaração afirmativa de maioridade do fotógrafo antes de iniciar a candidatura e registrar seu instante UTC. MUST NOT coletar data de nascimento/documento para esse fim nem apresentar a declaração como verificação independente. Sem confirmação, SHALL NOT persistir candidatura ou enfileirar OTP.

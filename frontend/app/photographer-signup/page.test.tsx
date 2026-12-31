@@ -67,6 +67,7 @@ describe("prova simples de cadastro do fotógrafo", () => {
     fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "local@example.test" } });
     fireEvent.click(screen.getByLabelText(/Declaro que sou maior de 18 anos/));
     fireEvent.click(screen.getByRole("button", { name: "Receber código" }));
+    expect(await screen.findByText("Se você já tem uma conta, entre ou recupere sua senha.")).toBeTruthy();
     fireEvent.change(await screen.findByLabelText("Código recebido por e-mail"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Verificar e-mail" }));
     expect(await screen.findByText(/autenticador é opcional/)).toBeTruthy();
