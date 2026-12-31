@@ -69,3 +69,5 @@ O proprietário priorizou backend e prova de fluxo; interface simples é suficie
 - [x] Validar orientação neutra na tela do código e recusa do endereço ocupado com contas sintéticas.
 
 Validação local: quatro testes do portal, lint e build passaram. Dois testes de API com dados sintéticos confirmaram resposta neutra para e-mail existente e HTTP 409 para endereço ocupado, preservando a conta titular.
+
+- [ ] Publicar o frontend da orientação na tela do código pelo executor protegido, com inventário atual e validação pós-publicação.

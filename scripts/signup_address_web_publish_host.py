@@ -30,7 +30,7 @@ class WebApproval(Approval):
     workflow = ".github/workflows/signup-address-web-publish.yml"
     operation = "publish"
     product_sha = SHA
-    product_ci = 52703646863
+    product_ci = 52922217988
 
     def run_title(self):
         return f"Signup address web publish {self.selection['fingerprint']}"
