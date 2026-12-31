@@ -66,3 +66,13 @@ O executor SHALL vincular os digests ARM64 da API, frontend e worker ao estado o
 
 - **WHEN** o worker candidato usa um digest diferente do ativo
 - **THEN** a troca SHALL validar cada identidade pelo digest esperado e manter um único consumidor ativo durante a promoção e a reversão.
+
+### Requirement: Endereço ativado antes de novos uploads
+
+A conta SHALL continuar ativa após criar a senha. Para contas criadas pelo portal, o backend SHALL exigir o endereço do estúdio ativado antes de aceitar novos uploads e refletir essa exigência no status de prontidão. A condição SHALL preservar o replay de operações já aceitas e o fluxo das contas legadas.
+
+#### Scenario: Fotógrafo sem endereço pronto
+
+- **WHEN** os demais requisitos de upload estão completos e o endereço ainda não está pronto
+- **THEN** o backend SHALL recusar novos uploads e sinalizar a etapa do link da marca.
+- **AND** SHALL permitir o upload após a ativação, se os demais requisitos continuarem satisfeitos.

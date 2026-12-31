@@ -233,6 +233,16 @@ def test_published_terms_render_per_photographer_and_acceptance_keeps_immutable_
     assert stale.status_code == 409
     accepted = client.post("/api/admin/onboarding/terms/accept", json={"version": "v1", "accepted": True})
     assert accepted.status_code == 200 and accepted.json()["version"] == "v1"
+    pending_address = client.get("/api/admin/onboarding").json()
+    assert pending_address["can_upload"] is False
+    assert pending_address["can_buy_credits"] is True
+    with pytest.raises(HTTPException) as blocked:
+        onboarding.require_upload_ready(client_db, tenant_id=tenant_id, admin_id=admin.id)
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail["address_ready"] is False
+    client_db.rollback()
+    activated = client.put("/api/admin/onboarding/address", json={"prefix": "estudio-upload-teste"})
+    assert activated.status_code == 200 and activated.json()["state"] == "ready"
     assert client.get("/api/admin/onboarding").json()["can_upload"] is True
     onboarding.require_upload_ready(client_db, tenant_id=tenant_id, admin_id=admin.id)
     record = client_db.scalar(select(onboarding.PhotographerTermsAcceptance))

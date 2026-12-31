@@ -33,3 +33,7 @@ O adaptador monta o plano do NPM antes da troca. Quatorze testes ARM64 passaram 
 - [x] 1.11 Melhorar a escolha do link no portal e verificar prévia, aviso e ativação.
 
 A etapa do portal exibe a prévia e o aviso antes da ativação. Quatro testes do portal, ESLint direcionado e build Next.js com TypeScript passaram.
+
+- [x] Validar o bloqueio de novos uploads antes da ativação do endereço.
+
+Dois testes direcionados passaram, incluindo recusa HTTP 409 sem endereço, compra disponível e liberação do upload após ativação.
