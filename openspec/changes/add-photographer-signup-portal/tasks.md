@@ -65,3 +65,7 @@ O proprietário priorizou backend e prova de fluxo; interface simples é suficie
 - 3.4: a incompatibilidade original foi constatada em 04/11/2026. O proprietário escolheu e-mail verificado + TOTP ou código de recuperação; design e delta spec foram atualizados antes do código. A prova local sintética foi concluída. Envio real, domínio, retenção e publicação continuam nos gates 5/6.
 - 4.3: a integração sintética local foi concluída com evidência composta; aceite integrado da plataforma com provedores reais, Drive/arquivo e operação remota permanece nos gates R14/piloto e não é inferido desta task.
 - 5/6: ambiente remoto, serviços externos e decisões jurídicas seguem pendentes, sem publicação. A execução local autorizada não é autorização de homologação/produção.
+
+- [x] Validar orientação neutra na tela do código e recusa do endereço ocupado com contas sintéticas.
+
+Validação local: quatro testes do portal, lint e build passaram. Dois testes de API com dados sintéticos confirmaram resposta neutra para e-mail existente e HTTP 409 para endereço ocupado, preservando a conta titular.

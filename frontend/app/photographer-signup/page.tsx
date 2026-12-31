@@ -151,6 +151,7 @@ export default function PhotographerSignupPage() {
             onToken={setTurnstileToken}
           /> : null}</> : null}
         {step === "email" ? <><h2>Verifique seu e-mail</h2><p>Se o cadastro puder prosseguir, você receberá um código no endereço informado.</p>
+          <p>Se você já tem uma conta, entre ou recupere sua senha.</p>
           <label>Código recebido por e-mail<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value)} /></label></> : null}
         {step === "setup" && setup ? <><h2>Crie sua senha</h2><p>{setup.photographer_name} · {setup.email}</p>
           <p>Depois de verificar o e-mail e criar a senha, você poderá explorar o painel. O autenticador é opcional e pode ser ativado em Configurações.</p>
