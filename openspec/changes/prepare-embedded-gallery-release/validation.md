@@ -14,4 +14,6 @@ Os testes de pacote e política passaram (10 testes incluindo a política do CI)
 
 ## Limite da entrega
 
+O coletor de promoção e seu workflow seguem no PR #599. Cinco testes sintéticos cobrem sanitização, recusa de rota, montagem ou revisão divergentes e a política de execução manual protegida. Ruff, Actionlint e OpenSpec estrito passaram. O coletor usa como hipótese os nomes do último release revisado, e a análise dos arquivos de configuração precisa ser confrontada com o runtime efetivo. O workflow manual exige main, CI verde e aprovação no ambiente `production`, e salva relatório sanitizado como artefato privado. Não houve execução remota nem confirmação de schema, aliases ou montagens reais nesta etapa.
+
 O operador de promoção remota ainda precisa de desenho vinculado ao inventário efetivo e revisão independente. Os operadores históricos têm escopos fixos e não recebem uma exceção para 0139. A aprovação comprova revisão do pacote, sem autorização implícita para aplicar migration, trocar rotas ou ativar o piloto.

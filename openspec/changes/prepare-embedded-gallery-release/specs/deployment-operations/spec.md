@@ -16,3 +16,17 @@ O pipeline SHALL gerar um pacote de SHA único com API, frontend, worker, Nginx 
 - **WHEN** o operador solicita aprovação com um pacote da main e a evidência correspondente
 - **THEN** o ambiente protegido confere SHA, CI, proveniência e hashes e gera um recibo
 - **AND** divergência impede o recibo e a aprovação não promove o pacote
+
+### Requirement: Inventário sanitizado recuperável para promoção
+
+O coletor SHALL produzir evidência recuperável de schema, serviços e cadeia de proxies, limitada ao projeto, em operação somente leitura. A evidência SHALL omitir conteúdo bruto de configuração e segredos.
+
+#### Scenario: Topologia esperada e estável
+
+- **WHEN** a coleta confirma a origem, as rotas, os aliases, as montagens e a revisão sem divergência entre leituras
+- **THEN** o operador recebe relatório sanitizado e fingerprint para revisão
+
+#### Scenario: Topologia divergente ou incompleta
+
+- **WHEN** uma origem, vínculo, montagem, revisão ou rota não pode ser confirmada
+- **THEN** o coletor recusa emitir fingerprint sem expor escopo alheio

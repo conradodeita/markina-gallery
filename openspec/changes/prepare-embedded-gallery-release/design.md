@@ -13,6 +13,7 @@ Construir e conferir artefatos em runner descartável. Obter aprovação protegi
 - Usar um runner ARM64 para preparar as imagens existentes de API, web, worker e migrate. Validar a configuração Nginx com a imagem do Compose e gerar SQL offline de 0138 para 0139.
 - Usar uma única transportação do pacote com manifesto SHA-256 que cubra os payloads. Conferir a composição e a versão no job protegido.
 - Vincular a aprovação a uma execução de preparação bem-sucedida na main, ao CI verde do SHA exato, ao hash do manifesto e ao fingerprint do inventário aprovado. O recibo não executa o release.
+- Preparar localmente um coletor limitado à topologia do último release verificado. Usar nomes e arquivos explicitamente delimitados, consultar o banco pela API ativa em transação somente leitura e publicar apenas metadados e hashes. Não embutir acesso ao host no script; a revisão do canal protegido deve preceder a execução remota. O coletor recusa topologia diferente em vez de sondar outros projetos.
 
 ## Risks / Trade-offs
 
