@@ -37,3 +37,6 @@ A etapa do portal exibe a prévia e o aviso antes da ativação. Quatro testes d
 - [x] Validar o bloqueio de novos uploads antes da ativação do endereço.
 
 Dois testes direcionados passaram, incluindo recusa HTTP 409 sem endereço, compra disponível e liberação do upload após ativação.
+
+- [ ] Publicar o bloqueio de uploads pelo executor protegido, com fingerprint, rollback e sondas do Portal, Markina e wildcard.
+- [ ] Validar em produção a conta ativa após criar a senha e o bloqueio de novos uploads antes de ativar o endereço, verificando a liberação quando os demais requisitos forem atendidos.

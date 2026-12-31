@@ -51,3 +51,5 @@ A publicação da melhoria visual SHALL inventariar o frontend atualmente refere
 A substituição web SHALL validar o fingerprint sob lock, preservar o frontend anterior e restaurá-lo se a imagem nova falhar na verificação. O proxy continuará usando o mesmo alias interno.
 
 O workflow web SHALL usar revisão no ambiente production, CI do candidato e do executor, lock de publicação e sondas no portal, Markina e wildcard. A verificação SHALL confirmar a identidade do frontend servido e a preservação dos serviços pares.
+
+A publicação do bloqueio de novos uploads SHALL trocar apenas a API. O executor SHALL vincular a CI do PR #594 integrada à main, o digest da imagem ARM64 e o inventário atual ao fingerprint aprovado no ambiente production. A troca SHALL preservar frontend, worker, proxy e banco. O proxy da aplicação SHALL recarregar a configuração existente para resolver o novo IP da API. Caso a verificação falhe, o executor SHALL restaurar a API anterior e verificar as rotas novamente.
