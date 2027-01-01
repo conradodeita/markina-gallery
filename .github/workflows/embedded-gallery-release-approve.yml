@@ -1,0 +1,80 @@
+name: Aprovar pacote do login incorporado
+on:
+  workflow_dispatch:
+    inputs:
+      preparation_run:
+        description: ID da preparação manual bem-sucedida na main
+        required: true
+        type: string
+      bundle_fingerprint:
+        description: SHA-256 do manifesto revisado
+        required: true
+        type: string
+      inventory_fingerprint:
+        description: SHA-256 do inventário de produção revisado
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+jobs:
+  approve:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == '1' }}
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Conferir origem e CI do pacote
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARATION: ${{ inputs.preparation_run }}
+          BUNDLE: ${{ inputs.bundle_fingerprint }}
+          INVENTORY: ${{ inputs.inventory_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$PREPARATION" =~ ^[1-9][0-9]{0,19}$ && "$BUNDLE" =~ ^[0-9a-f]{64}$ && "$INVENTORY" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREPARATION" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_repository.full_name == $repo and .head_branch == "main"
+              and .path == ".github/workflows/embedded-gallery-release-prepare.yml"
+              and .event == "workflow_dispatch" and .run_attempt == 1 and .conclusion == "success"
+            ' >/dev/null
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: embedded-gallery-release
+          path: ${{ runner.temp }}/embedded-gallery-release
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.preparation_run }}
+      - name: Conferir integridade e registrar aceite
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARATION: ${{ inputs.preparation_run }}
+          BUNDLE: ${{ inputs.bundle_fingerprint }}
+          INVENTORY: ${{ inputs.inventory_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          python scripts/embedded_gallery_release_bundle.py verify "$RUNNER_TEMP/embedded-gallery-release" \
+            "$GITHUB_SHA" --fingerprint "$BUNDLE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          jq -n --arg sha "$GITHUB_SHA" --arg prepare "$PREPARATION" --arg bundle "$BUNDLE" \
+            --arg inventory "$INVENTORY" --arg approval "$GITHUB_RUN_ID" \
+            '{state:"package_approved",sha:$sha,preparation:$prepare,bundle:$bundle,inventory:$inventory,approval:$approval}' \
+            > "$RUNNER_TEMP/embedded-gallery-approval.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-gallery-approval
+          path: ${{ runner.temp }}/embedded-gallery-approval.json
+          if-no-files-found: error
+          retention-days: 7
