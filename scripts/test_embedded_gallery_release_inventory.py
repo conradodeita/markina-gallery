@@ -57,6 +57,17 @@ class InventoryTest(unittest.TestCase):
         with self.assertRaisesRegex(probe.InventoryRefused, "^api_route$"):
             probe.collect(self.run_probe)
 
+    def test_accepts_nginx_variable_with_reviewed_web_alias(self):
+        self.config["internal_route"] = (
+            f"proxy_pass http://{probe.API}:8000;\n"
+            f"set $markina_web http://{probe.WEB}:3000;\nproxy_pass $markina_web;\n"
+        )
+        self.assertEqual(probe.collect(self.run_probe)["inventory"]["routing"]["web"]["alias"], probe.WEB)
+        self.config["internal_route"] += "set $markina_web http://outro:3000;\n"
+        self.versions = iter(["20261213_0138"])
+        with self.assertRaisesRegex(probe.InventoryRefused, "^web_route$"):
+            probe.collect(self.run_probe)
+
     def test_refuses_revision_change_between_reads(self):
         self.versions = iter(["20261213_0138", "20261230_0139"])
         with self.assertRaisesRegex(probe.InventoryRefused, "^snapshot_drift$"):

@@ -102,7 +102,14 @@ def route_records(configs):
     require(f"set $pyp_signup_upstream {PROXY}:80;".encode() in configs["signup_route"], "signup_route")
     internal = configs["internal_route"]
     require(f"proxy_pass http://{API}:8000;".encode() in internal, "api_route")
-    require(f"proxy_pass http://{WEB}:3000;".encode() in internal, "web_route")
+    web_target = f"http://{WEB}:3000".encode()
+    direct_web = re.search(rb"(?m)^[ \t]*proxy_pass[ \t]+" + re.escape(web_target) + rb"[ \t]*;", internal)
+    web_variables = re.findall(rb"(?m)^[ \t]*set[ \t]+\$markina_web[ \t]+([^;\s]+)[ \t]*;", internal)
+    variable_web = (
+        bool(web_variables) and set(web_variables) == {web_target}
+        and re.search(rb"(?m)^[ \t]*proxy_pass[ \t]+\$markina_web[ \t]*;", internal)
+    )
+    require(direct_web or variable_web, "web_route")
     return {
         "origin": f"https://{ORIGIN}", "edge": NPM, "internal_proxy": PROXY,
         "edge_to_proxy_port": 80, "api": {"alias": API, "port": 8000},
