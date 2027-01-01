@@ -86,5 +86,19 @@ class CIWorkflowPolicyTests(unittest.TestCase):
         self.assertIn("decisão histórica supersedida em 2026-11-18", normalized["decisions"])
 
 
+    def test_image_review_is_manual_protected_and_uploads_only_review_json(self):
+        source = (WORKFLOWS / "embedded-gallery-image-review.yml").read_text(encoding="utf-8")
+        header, job = source.split("jobs:\n", 1)
+        self.assertIn("workflow_dispatch:", header)
+        self.assertNotRegex(header, r"(?m)^  (push|pull_request|workflow_call|workflow_run|schedule):")
+        self.assertIn("group: global-postgresql-publication", header)
+        self.assertIn("github.ref == 'refs/heads/main' && github.run_attempt == '1'", job)
+        self.assertIn("environment: production", job)
+        self.assertLess(job.index("verify_main_ci_evidence.py --sha"), job.index("ssh -F /dev/null"))
+        self.assertIn("StrictHostKeyChecking=yes", job)
+        self.assertEqual(job.count("actions/upload-artifact@"), 1)
+        upload = job.split("actions/upload-artifact@", 1)[1]
+        self.assertIn("path: ${{ runner.temp }}/embedded-image-review.json", upload)
+
 if __name__ == "__main__":
     unittest.main()
