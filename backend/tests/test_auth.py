@@ -1,8 +1,12 @@
+from base64 import urlsafe_b64encode
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from uuid import UUID
+from threading import Barrier
+from uuid import UUID, uuid4
 
 import pyotp
 import pytest
+from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
@@ -17,12 +21,15 @@ from app.auth import (
     DerivedGallery,
     GalleryMembershipNotificationOutbox,
     NotificationEvent,
+    NotificationMilestone,
     ParentGallery,
     ParentGalleryRegistration,
+    Role,
     SessionLocal,
     Tenant,
     WhatsAppDelivery,
     cleanup_expired_client_otp_pii,
+    create_session,
     engine,
     normalize_e164,
     now,
@@ -63,6 +70,177 @@ def otp_for(challenge_id):
 
         challenge.secret_hash = token_hash("123456")
         db.commit()
+
+
+@pytest.fixture
+def embedded_entry(monkeypatch):
+    origin = "https://galerias.example.org"
+    monkeypatch.setenv("PUBLIC_APP_ORIGIN", origin)
+    with SessionLocal() as db:
+        tenant = db.get(Tenant, FIXTURE_TENANT_ID)
+        tenant.canonical_host = "galerias.example.org"
+        tenant.canonical_host_status = "ready"
+        parent = ParentGallery(
+            tenant_id=tenant.id, name="Evento incorporado", access_mode="standard",
+            embedded_auth_origin="https://evento.example.org", embedded_auth_revision=uuid4(),
+        )
+        db.add(parent)
+        db.flush()
+        capability, _ = issue_gallery_capability(
+            db, tenant_id=tenant.id, parent_gallery_id=parent.id,
+            scope="public_gallery", reconstructible=True,
+        )
+        path = f"/api/embed/gallery/{parent.embedded_auth_revision}.{capability.id}"
+        parent_id = parent.id
+        db.commit()
+    with TestClient(app, base_url=origin, root_path="/api", headers={"Origin": origin}) as browser:
+        yield browser, path, parent_id
+
+
+def _embedded_otp(browser, path, phone="+5511987654321"):
+    response = browser.post(f"{path}/challenge", json={"full_name": "Cliente Evento", "phone": phone})
+    assert response.status_code == 202, response.text
+    challenge = response.json()["challenge_id"]
+    otp_for(challenge)
+    assert browser.post(f"{path}/verify", json={"challenge_id": challenge, "code": "654321"}).status_code == 401
+    assert browser.post("/api/auth/client/verify", json={"challenge_id": challenge, "code": "123456"}).status_code == 401
+    response = browser.post(f"{path}/verify", json={"challenge_id": challenge, "code": "123456"})
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    return challenge, response.json()["handoff"]
+
+
+def _browser_enter(browser, path, handoff):
+    response = browser.post(f"{path}/enter", data={"handoff": handoff})
+    assert response.status_code == 200 and "Abrindo sua galeria" in response.text
+    assert handoff not in response.text
+
+
+def _get_embedded_registration(db, parent_id):
+    return db.scalar(select(ParentGalleryRegistration).where(
+        ParentGalleryRegistration.parent_gallery_id == parent_id,
+    ))
+
+
+def test_embedded_otp_only_completes_once_in_first_party(embedded_entry):
+    browser, path, parent_id = embedded_entry
+    challenge, handoff = _embedded_otp(browser, path)
+    with SessionLocal() as db:
+        assert _get_embedded_registration(db, parent_id) is None
+    assert browser.post(f"{path}/enter", data={"handoff": handoff}, headers={"Origin": "https://outro.example.org"}).status_code == 403
+    _browser_enter(browser, path, handoff)
+    together = Barrier(2)
+
+    def complete():
+        together.wait(timeout=10)
+        return browser.post(f"{path}/complete", data={"attempt": challenge}, follow_redirects=False)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = [pending.result(timeout=20) for pending in [pool.submit(complete), pool.submit(complete)]]
+    assert sorted(response.status_code for response in responses) == [200, 303]
+    destination = next(response for response in responses if response.status_code == 303)
+    assert destination.status_code == 303, destination.text
+    assert destination.headers["location"] == f"/public-galleries/{parent_id}"
+    assert "markina_session=" in destination.headers["set-cookie"]
+    replay = browser.post(f"{path}/complete", data={"attempt": challenge}, follow_redirects=False)
+    assert replay.status_code == 200 and "Solicitar novo código" in replay.text
+    with SessionLocal() as db:
+        assert _get_embedded_registration(db, parent_id) is not None
+        assert len(list(db.scalars(select(AuthSession)))) == 1
+        assert len(list(db.scalars(select(NotificationMilestone).where(
+            NotificationMilestone.parent_gallery_id == parent_id,
+            NotificationMilestone.kind == "first_access",
+        )))) == 1
+
+
+def test_embedded_login_without_app_cookie_uses_existing_session_rotation(embedded_entry):
+    browser, path, _ = embedded_entry
+    phone = "+5511987654321"
+    with SessionLocal() as db:
+        person = Client(tenant_id=FIXTURE_TENANT_ID, full_name="Cliente Evento", phone_e164=phone)
+        db.add(person)
+        db.flush()
+        create_session(db, Response(), Role.CLIENT, person.id, tenant_id=FIXTURE_TENANT_ID)
+        app_session_id = db.scalar(select(AuthSession.id).where(AuthSession.subject_id == person.id))
+    challenge, handoff = _embedded_otp(browser, path, phone)
+    _browser_enter(browser, path, handoff)
+    response = browser.post(f"{path}/complete", data={"attempt": challenge}, follow_redirects=False)
+    assert response.status_code == 303 and "markina_session=" in response.headers["set-cookie"]
+    with SessionLocal() as db:
+        assert db.get(AuthSession, app_session_id).revoked_at is not None
+
+
+def test_embedded_revocation_blocks_pending_otp_and_delivery(embedded_entry, monkeypatch):
+    from app.messaging import WhatsAppConfigurationError
+    from app.worker import validate_otp_origin
+
+    browser, path, parent_id = embedded_entry
+    monkeypatch.setenv("WHATSAPP_OTP_ENCRYPTION_KEY", urlsafe_b64encode(b"s" * 32).decode())
+    response = browser.post(f"{path}/challenge", json={"full_name": "Cliente Evento", "phone": "+5511987654321"})
+    challenge = response.json()["challenge_id"]
+    assert browser.post(f"{path}/resend", json={"challenge_id": challenge}).status_code == 202
+    with SessionLocal() as db:
+        delivery = db.scalar(select(WhatsAppDelivery).where(
+            WhatsAppDelivery.source_id == challenge, WhatsAppDelivery.status == "queued",
+        ))
+        assert delivery is not None
+        validate_otp_origin(db, delivery)
+        db.get(ParentGallery, parent_id).embedded_auth_origin = None
+        db.commit()
+        with pytest.raises(WhatsAppConfigurationError):
+            validate_otp_origin(db, delivery)
+    assert browser.post(f"{path}/resend", json={"challenge_id": challenge}).status_code == 404
+    assert browser.post(f"{path}/verify", json={"challenge_id": challenge, "code": "123456"}).status_code == 404
+
+
+@pytest.mark.parametrize("outcome", ["cancel", "expire", "switch", "same", "admin"])
+def test_embedded_completion_respects_existing_session(embedded_entry, outcome):
+    browser, path, parent_id = embedded_entry
+    phone = "+5511987654321"
+    with SessionLocal() as db:
+        if outcome == "admin":
+            subject = fixture_admin(AdminUser(email="fotografo@example.org", email_verified=True,
+                                              password_hash="synthetic", totp_enabled=False))
+            db.add(subject)
+            role = Role.ADMIN
+        else:
+            subject = Client(tenant_id=FIXTURE_TENANT_ID, full_name="Conta anterior",
+                             phone_e164=phone if outcome == "same" else "+5511777777777")
+            db.add(subject)
+            role = Role.CLIENT
+        db.flush()
+        previous = create_session(db, Response(), role, subject.id, tenant_id=FIXTURE_TENANT_ID)
+        session_id = db.scalar(select(AuthSession.id).where(AuthSession.subject_id == subject.id))
+    browser.cookies.set("markina_session", previous)
+    challenge, handoff = _embedded_otp(browser, path, phone)
+    _browser_enter(browser, path, handoff)
+    pending = browser.post(f"{path}/complete", data={"attempt": challenge}, follow_redirects=False)
+    if outcome == "same":
+        assert pending.status_code == 303 and "markina_session=" not in pending.headers["set-cookie"]
+    elif outcome == "admin":
+        assert "Seu painel está aberto" in pending.text
+    else:
+        assert "Trocar de conta?" in pending.text
+        assert str(session_id) in pending.text
+        data = {"attempt": challenge, "confirmed_session": str(session_id)}
+        if outcome == "expire":
+            with SessionLocal() as db:
+                db.get(AuthChallenge, UUID(challenge)).expires_at = now() - timedelta(seconds=1)
+                db.commit()
+        response = browser.post(f"{path}/complete", data={**data, "action": "cancel" if outcome == "cancel" else "continue"},
+                                follow_redirects=False)
+        if outcome == "switch":
+            assert response.status_code == 303 and "markina_session=" in response.headers["set-cookie"]
+        elif outcome == "cancel":
+            assert "Entrada cancelada" in response.text
+        else:
+            assert "Solicitar novo código" in response.text and "Abrir galeria" in response.text
+            assert "/?access_token=" in response.text
+            restart = browser.post(f"{path}/challenge", json={"full_name": "Cliente Evento", "phone": phone})
+            assert restart.status_code == 202 and restart.json()["challenge_id"] != challenge
+    with SessionLocal() as db:
+        assert (_get_embedded_registration(db, parent_id) is not None) == (outcome in {"same", "switch"})
+        assert db.get(AuthSession, session_id).revoked_at is None
 
 
 def linked_post(client, path, *, json):

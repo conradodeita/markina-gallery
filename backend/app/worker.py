@@ -328,6 +328,11 @@ def validate_otp_origin(db: Session, delivery: WhatsAppDelivery):
             parent = owned_record(db, ParentGallery, challenge.parent_gallery_id, tenant_id=owner)
             if not parent or not parent.active or parent.lifecycle_status != "active":
                 raise WhatsAppConfigurationError("Origem OTP indisponível.")
+            if challenge.embedded_gallery_revision and (
+                parent.access_mode != "standard" or not parent.embedded_auth_origin
+                or parent.embedded_auth_revision != challenge.embedded_gallery_revision
+            ):
+                raise WhatsAppConfigurationError("Origem OTP indisponível.")
     elif delivery.source_type == "admin_security_challenge":
         challenge = owned_record(db, AdminSecurityChallenge, source, tenant_id=owner)
         if (not challenge or not challenge.admin_id

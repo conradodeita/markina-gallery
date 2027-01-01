@@ -1,10 +1,12 @@
 """Evidence for the bounded migration and owner binding in disposable PostgreSQL."""
 
 from pathlib import Path
+from shutil import copy2
 from uuid import uuid4
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -20,7 +22,25 @@ RECEIPT = "a" * 64
 
 
 @pytest.fixture
-def baseline(postgres_schema, monkeypatch):
+def release_0138_graph(tmp_path):
+    """Recria o layout da imagem histórica sem alterar o grafo corrente."""
+    backend = Path(__file__).resolve().parents[1]
+    with pytest.raises(release.ReleaseRefused, match="migration_graph_changed"):
+        release.migration_config(backend)
+    frozen = tmp_path / "backend"
+    versions = frozen / "migrations" / "versions"
+    versions.mkdir(parents=True)
+    copy2(backend / "alembic.ini", frozen / "alembic.ini")
+    copy2(backend / "migrations" / "env.py", versions.parent / "env.py")
+    graph = ScriptDirectory(str(backend / "migrations"))
+    for migration in graph.iterate_revisions(release.FINAL, "base"):
+        source = Path(migration.path)
+        copy2(source, versions / source.name)
+    return release.migration_config(frozen)
+
+
+@pytest.fixture
+def baseline(postgres_schema, monkeypatch, release_0138_graph):
     config, url = _config(monkeypatch, postgres_schema)
     command.upgrade(config, "20261026_0090")
     _demo_helpers().create_synthetic_owner(url)
@@ -29,7 +49,7 @@ def baseline(postgres_schema, monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("PHOTOGRAPHER_SIGNUP_PRODUCTION_ENABLED", "false")
     monkeypatch.setenv("PHOTOGRAPHER_EMAIL_RECOVERY_PRODUCTION_ENABLED", "false")
-    return postgres_schema, release.migration_config(Path(__file__).resolve().parents[1])
+    return postgres_schema, release_0138_graph
 
 
 @pytest.fixture

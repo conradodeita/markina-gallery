@@ -19,7 +19,7 @@ from io import BytesIO, StringIO
 from os import getenv
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -46,6 +46,7 @@ from starlette.responses import (
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
+    RedirectResponse,
 )
 
 from app import credit_history, media_archive_billing, photographer_credits
@@ -234,6 +235,18 @@ from app.email_delivery import (
     additional_public_app_origins,
     email_channel_payload,
     public_app_origin,
+)
+from app.embedded_gallery_config import (
+    embedded_gallery_config_router,
+    embedded_gallery_direct_url,
+    invalidate_embedded_auth,
+    resolve_embedded_gallery,
+)
+from app.embedded_gallery_handoff import (
+    HideEmbeddedAccessPath,
+    handoff_cookie_path,
+    handoff_cookie_secure,
+    handoff_page,
 )
 from app.facial.capacity import FacialSearchCapacityError
 from app.facial.config import (
@@ -530,7 +543,8 @@ async def protect_credential_validation_input(request: Request, exc: RequestVali
                                     "/mercadopago/", "/admin/platform/console", "/admin/platform/credit-grants",
                                     "/admin/platform/credit-packages", "/admin/platform/credit-purchases", "/auth/photographer-signup",
                                     "/auth/photographer-closure-identity", "/auth/photographer-access-recovery",
-                                    "/admin/onboarding", "/admin/security/totp", "/admin/whatsapp/channel")):
+                                    "/admin/onboarding", "/admin/security/totp", "/admin/whatsapp/channel",
+                                    "/embed/gallery/")):
         return JSONResponse({"detail": "Confira os dados da solicitação."}, status_code=422,
                             headers={"Cache-Control": "private, no-store"})
     return await request_validation_exception_handler(request, exc)
@@ -1217,6 +1231,10 @@ def require_same_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Origem da operação não autorizada.")
 
 
+app.include_router(embedded_gallery_config_router(db_session, directory_tenant_id, require_same_origin))
+logging.getLogger("uvicorn.access").addFilter(HideEmbeddedAccessPath())
+
+
 def enforce_commercial_removal_or_409(db: Session, **scope) -> None:
     try:
         apply_commercial_removal_policy(db, **scope)
@@ -1679,6 +1697,7 @@ def client_challenge_context(
         challenge = db.scalar(select(AuthChallenge).where(
             AuthChallenge.id == challenge_id,
             AuthChallenge.kind == "client_otp",
+            AuthChallenge.embedded_gallery_revision.is_(None),
             AuthChallenge.parent_gallery_id == parent_gallery_id,
         ).with_for_update())
         if not challenge or not challenge.subject:
@@ -1692,6 +1711,7 @@ def client_challenge_context(
         challenge = db.scalar(select(AuthChallenge).where(
             AuthChallenge.id == challenge_id,
             AuthChallenge.kind == "client_otp",
+            AuthChallenge.embedded_gallery_revision.is_(None),
         ).with_for_update())
         if challenge and _purchase_return_order_id(challenge.return_to):
             tenant = tenant_for_host(db, request.headers.get("host"))
@@ -1704,6 +1724,7 @@ def client_challenge_context(
     challenge = db.scalar(select(AuthChallenge).where(
         AuthChallenge.id == challenge_id, AuthChallenge.tenant_id == tenant_id,
         AuthChallenge.kind == "client_otp",
+        AuthChallenge.embedded_gallery_revision.is_(None),
     ).with_for_update())
     if not challenge:
         raise neutral_error()
@@ -1789,13 +1810,21 @@ def _registered_client_for_gallery(
 def client_challenge(
     payload: ClientLinkChallengeInput, request: Request, db: Session = Depends(db_session)
 ) -> dict[str, str | bool]:
+    return _request_client_challenge(payload, request, db)
+
+
+def _request_client_challenge(
+    payload: ClientLinkChallengeInput, request: Request, db: Session,
+    *, embedded_context: tuple[ParentGallery, GalleryAccessCapability] | None = None,
+    embedded_revision: UUID | None = None,
+) -> dict[str, str | bool]:
     phone = normalize_e164(payload.phone)
     client_name = " ".join((payload.full_name or "").split())
     # Proteção global precede resolução para cobrir também links inválidos.
     ip_address = request.client.host if request.client else "unknown"
     enforce_rate_limit(db, "client_otp.entry", pii_fingerprint(phone), ip_address)
     purchase_reauthentication = (
-        not payload.access_token and not payload.parent_gallery_id
+        embedded_context is None and not payload.access_token and not payload.parent_gallery_id
         and _purchase_return_order_id(payload.return_to) is not None
     )
     if purchase_reauthentication:
@@ -1810,7 +1839,10 @@ def client_challenge(
         if len(client_name) < 3:
             raise HTTPException(status_code=422, detail="Informe o nome completo.")
     contextual_reauthentication = not payload.access_token and payload.parent_gallery_id is not None
-    if purchase_reauthentication:
+    if embedded_context:
+        parent, capability = embedded_context
+        tenant_id = parent.tenant_id
+    elif purchase_reauthentication:
         pass
     elif contextual_reauthentication:
         try:
@@ -1860,6 +1892,7 @@ def client_challenge(
         tenant_id=tenant_id, client_name=None if purchase_reauthentication else client_name,
         parent_gallery_id=parent.id if parent else None,
         gallery_capability_id=capability.id if capability else None,
+        embedded_gallery_revision=embedded_revision,
         return_to=(
             f"/public-galleries/{parent.id}"
             if contextual_reauthentication and parent
@@ -1920,6 +1953,13 @@ def client_verify(
     challenge = consume_challenge(db, payload.challenge_id, "client_otp", payload.code,
                                         tenant_id=tenant_id,
                                     )
+    return _complete_client_login(challenge, tenant_id, response, request, db)
+
+
+def _complete_client_login(
+    challenge: AuthChallenge, tenant_id: UUID, response: Response, request: Request,
+    db: Session, *, reuse_session_for: UUID | None = None,
+) -> dict[str, str]:
     phone = challenge.subject
     fingerprint = challenge_fingerprint(challenge)
     if not phone:
@@ -1933,6 +1973,8 @@ def client_verify(
         minimize_client_challenge_pii(db, challenge)
         db.commit()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if reuse_session_for is not None and (not client or client.id != reuse_session_for):
+        raise neutral_error()
     parent_gallery = (
         db.get(ParentGallery, challenge.parent_gallery_id) if challenge.parent_gallery_id else None
     )
@@ -2178,11 +2220,216 @@ def client_verify(
     else:
         destination = _client_journey_destination(db, client.id, tenant_id=tenant_id)
     minimize_client_challenge_pii(db, challenge)
-    create_session(db, response, Role.CLIENT, client.id, tenant_id=tenant_id)
-    detach_previous_identity(db, request, "client", client.id)
+    if reuse_session_for is None:
+        create_session(db, response, Role.CLIENT, client.id, tenant_id=tenant_id,
+                       commit=challenge.embedded_gallery_revision is None)
+        detach_previous_identity(db, request, "client", client.id)
     audit(db, "client.redirected", str(client.id), tenant_id=tenant_id)
     db.commit()
     return {"destination": destination}
+
+
+EMBEDDED_HANDOFF_SECONDS = 180
+EMBEDDED_HANDOFF_COOKIE = "pyp_gallery_handoff"
+
+
+def _embedded_context(db: Session, request: Request, embed_id: str):
+    context = resolve_embedded_gallery(db, request, embed_id, lock=True)
+    if context is None:
+        raise HTTPException(status_code=404, detail="Entrada incorporada indisponível.")
+    return context
+
+
+def _embedded_origin(db: Session, request: Request, parent, capability) -> str:
+    direct_url = embedded_gallery_direct_url(db, request, parent, capability)
+    destination = urlsplit(direct_url)
+    if request.headers.get("origin") != f"{destination.scheme}://{destination.netloc}":
+        raise HTTPException(status_code=403, detail="Origem da operação não autorizada.")
+    return direct_url
+
+
+def _embedded_attempt(db: Session, embed_id: str, challenge_id: UUID,
+                      parent: ParentGallery, capability: GalleryAccessCapability) -> AuthChallenge | None:
+    return db.scalar(select(AuthChallenge).where(
+        AuthChallenge.id == challenge_id,
+        AuthChallenge.kind == "client_otp",
+        AuthChallenge.tenant_id == parent.tenant_id,
+        AuthChallenge.parent_gallery_id == parent.id,
+        AuthChallenge.gallery_capability_id == capability.id,
+        AuthChallenge.embedded_gallery_revision == UUID(embed_id.split(".", 1)[0]),
+    ).with_for_update())
+
+
+@app.post("/embed/gallery/{embed_id}/challenge", status_code=202)
+def embedded_gallery_challenge(embed_id: str, payload: ClientChallengeInput, request: Request,
+                               db: Session = Depends(db_session)) -> dict[str, str | bool]:
+    parent, capability = _embedded_context(db, request, embed_id)
+    _embedded_origin(db, request, parent, capability)
+    return _request_client_challenge(
+        ClientLinkChallengeInput(full_name=payload.full_name, phone=payload.phone), request, db,
+        embedded_context=(parent, capability), embedded_revision=UUID(embed_id.split(".", 1)[0]),
+    )
+
+
+@app.post("/embed/gallery/{embed_id}/resend", status_code=202)
+def embedded_gallery_resend(embed_id: str, payload: ChallengeResendInput, request: Request,
+                            db: Session = Depends(db_session)) -> dict[str, str]:
+    parent, capability = _embedded_context(db, request, embed_id)
+    _embedded_origin(db, request, parent, capability)
+    challenge = _embedded_attempt(db, embed_id, payload.challenge_id, parent, capability)
+    if challenge is None:
+        raise neutral_error()
+    resend_client_challenge(
+        db, challenge.id, request.client.host if request.client else "unknown",
+        tenant_id=parent.tenant_id,
+        embedded_gallery_revision=challenge.embedded_gallery_revision,
+        deliver=bool(challenge.subject) and client_otp_delivery_allowed(
+            db, parent=parent, phone_e164=challenge.subject, capability=capability,
+        ),
+    )
+    return {"message": "Se os dados puderem receber acesso, enviaremos um novo código."}
+
+
+@app.post("/embed/gallery/{embed_id}/verify")
+def embedded_gallery_verify(embed_id: str, payload: ChallengeVerification, request: Request,
+                            response: Response, db: Session = Depends(db_session)) -> dict[str, str | int]:
+    parent, capability = _embedded_context(db, request, embed_id)
+    _embedded_origin(db, request, parent, capability)
+    pending = _embedded_attempt(db, embed_id, payload.challenge_id, parent, capability)
+    if pending is None or not pending.subject:
+        raise neutral_error()
+    client_auth_rate_limit(db, "client_otp.verify", challenge_fingerprint(pending),
+                           request.client.host if request.client else "unknown", tenant_id=parent.tenant_id)
+    challenge = consume_challenge(
+        db, pending.id, "client_otp", payload.code, tenant_id=parent.tenant_id,
+        embedded_gallery_revision=pending.embedded_gallery_revision,
+    )
+    secret = secrets.token_urlsafe(32)
+    challenge.secret_hash = token_hash(secret)
+    challenge.expires_at = now() + timedelta(seconds=EMBEDDED_HANDOFF_SECONDS)
+    db.commit()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"handoff": f"{challenge.id}.{secret}", "expires_in": EMBEDDED_HANDOFF_SECONDS}
+
+
+def _read_embedded_handoff(db: Session, embed_id: str, handoff: str,
+                           parent: ParentGallery, capability: GalleryAccessCapability) -> AuthChallenge | None:
+    challenge_id, separator, secret = handoff.partition(".")
+    if not separator or len(secret) != 43:
+        return None
+    try:
+        identifier = UUID(challenge_id)
+    except ValueError:
+        return None
+    challenge = _embedded_attempt(db, embed_id, identifier, parent, capability)
+    if (
+        not challenge or not challenge.used_at or not challenge.subject
+        or expired(challenge.expires_at)
+        or not secrets.compare_digest(challenge.secret_hash, token_hash(secret))
+    ):
+        return None
+    return challenge
+
+
+async def _embedded_form(request: Request) -> dict[str, str]:
+    if request.headers.get("content-type", "").split(";", 1)[0] != "application/x-www-form-urlencoded":
+        raise HTTPException(status_code=415, detail="Formato inválido.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1024:
+            raise HTTPException(status_code=413, detail="Solicitação inválida.")
+        body.extend(chunk)
+    try:
+        values = parse_qs(body.decode("ascii"), max_num_fields=3, strict_parsing=True)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="Solicitação inválida.") from error
+    if any(len(items) != 1 for items in values.values()):
+        raise HTTPException(status_code=422, detail="Solicitação inválida.")
+    return {key: items[0] for key, items in values.items()}
+
+
+def _claim_embedded_attempt(db: Session, challenge: AuthChallenge) -> bool:
+    claim = update(AuthChallenge).where(
+        AuthChallenge.id == challenge.id,
+        AuthChallenge.secret_hash == challenge.secret_hash,
+        AuthChallenge.subject.is_not(None),
+        AuthChallenge.expires_at > now(),
+    ).values(secret_hash=token_hash(secrets.token_urlsafe(32))).returning(AuthChallenge.id)
+    return db.scalar(claim.execution_options(synchronize_session=False)) is not None
+
+
+@app.post("/embed/gallery/{embed_id}/enter", response_class=HTMLResponse)
+def embedded_gallery_enter(embed_id: str, request: Request, form: dict[str, str] = Depends(_embedded_form),
+                           db: Session = Depends(db_session)) -> Response:
+    parent, capability = _embedded_context(db, request, embed_id)
+    direct_url = _embedded_origin(db, request, parent, capability)
+    handoff = form.get("handoff", "")
+    challenge = _read_embedded_handoff(db, embed_id, handoff, parent, capability)
+    if not challenge:
+        return handoff_page(embed_id, direct_url, state="expired")
+    # A navegação inicial pode omitir o cookie Lax do login. A página no domínio
+    # do Pick-your-Pic faz o pedido seguinte e só então lemos a sessão.
+    response = handoff_page(embed_id, direct_url, state="enter", challenge_id=challenge.id)
+    response.set_cookie(
+        EMBEDDED_HANDOFF_COOKIE, handoff, path=handoff_cookie_path(embed_id),
+        max_age=EMBEDDED_HANDOFF_SECONDS, secure=handoff_cookie_secure(), httponly=True, samesite="strict",
+    )
+    return response
+
+
+@app.post("/embed/gallery/{embed_id}/complete", response_class=HTMLResponse)
+def embedded_gallery_complete(
+    embed_id: str, request: Request, db: Session = Depends(db_session),
+    form: dict[str, str] = Depends(_embedded_form),
+) -> Response:
+    parent, capability = _embedded_context(db, request, embed_id)
+    direct_url = _embedded_origin(db, request, parent, capability)
+    parent_tenant = parent.tenant_id
+    cookie_path = handoff_cookie_path(embed_id)
+    handoff = request.cookies.get(EMBEDDED_HANDOFF_COOKIE, "")
+    challenge = _read_embedded_handoff(db, embed_id, handoff, parent, capability)
+    if not challenge or form.get("attempt") != str(challenge.id):
+        return handoff_page(embed_id, direct_url, state="expired")
+    if form.get("action") == "cancel":
+        if not _claim_embedded_attempt(db, challenge):
+            return handoff_page(embed_id, direct_url, state="expired")
+        minimize_client_challenge_pii(db, challenge)
+        db.commit()
+        response = handoff_page(embed_id, direct_url, state="cancelled")
+        response.delete_cookie(EMBEDDED_HANDOFF_COOKIE, path=cookie_path)
+        return response
+    try:
+        session = current_session(request)
+    except HTTPException:
+        session = None
+    if session and session.role == Role.ADMIN.value:
+        if not _claim_embedded_attempt(db, challenge):
+            return handoff_page(embed_id, direct_url, state="expired")
+        minimize_client_challenge_pii(db, challenge)
+        db.commit()
+        response = handoff_page(embed_id, direct_url, state="admin")
+        response.delete_cookie(EMBEDDED_HANDOFF_COOKIE, path=cookie_path)
+        return response
+    reuse_session_for = None
+    if session:
+        try:
+            identity = resolve_client_by_phone(db, challenge.subject, tenant_id=parent_tenant)
+        except ClientIdentityConflict:
+            raise neutral_error()
+        if identity and session.tenant_id == parent_tenant and session.subject_id == identity.id:
+            reuse_session_for = identity.id
+        elif form.get("confirmed_session") != str(session.id):
+            return handoff_page(embed_id, direct_url, state="switch",
+                                session_id=session.id, challenge_id=challenge.id)
+    if not _claim_embedded_attempt(db, challenge):
+        return handoff_page(embed_id, direct_url, state="expired")
+    response = RedirectResponse("/", status_code=303, headers={"Cache-Control": "private, no-store"})
+    result = _complete_client_login(
+        challenge, parent_tenant, response, request, db, reuse_session_for=reuse_session_for,
+    )
+    response.headers["Location"] = result["destination"]
+    response.delete_cookie(EMBEDDED_HANDOFF_COOKIE, path=cookie_path)
+    return response
 
 
 @app.post("/auth/admin/password", status_code=status.HTTP_202_ACCEPTED)
@@ -4731,6 +4978,11 @@ def update_parent_gallery_settings(
         readiness = gallery_cover_readiness(db, gallery)
         if readiness["status"] != "ready":
             raise HTTPException(status_code=409, detail=readiness["message"])
+    if (
+        ("access_mode" in payload.model_fields_set and payload.access_mode != gallery.access_mode)
+        or ("active" in payload.model_fields_set and payload.active != gallery.active)
+    ):
+        invalidate_embedded_auth(gallery)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(gallery, field, value.strip() if isinstance(value, str) else value)
     audit(db, "parent_gallery.settings_updated", str(gallery.id), tenant_id=tenant_id)

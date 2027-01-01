@@ -496,7 +496,8 @@ jobs:
 
           config = _config()
           scripts = ScriptDirectory.from_config(config)
-          assert scripts.get_heads() == ["20261213_0138"]
+          assert scripts.get_heads() == ["20261230_0139"]
+          assert scripts.get_revision("20261230_0139").down_revision == "20261213_0138"
           assert scripts.get_revision("20261213_0138").down_revision == "20261211_0137"
           assert scripts.get_revision("20261211_0137").down_revision == "20261209_0136"
           assert scripts.get_revision("20261209_0136").down_revision == "20261207_0135"
@@ -516,6 +517,12 @@ jobs:
           assert "CREATE TABLE platform_tenant_signup_setting" in sql
           assert "VALUES (1, false)" in sql
           assert "tenant_signup.updated" in sql
+          config.output_buffer = StringIO()
+          command.upgrade(config, "20261213_0138:20261230_0139", sql=True)
+          sql = config.output_buffer.getvalue()
+          assert "ALTER TABLE parent_gallery ADD COLUMN embedded_auth_origin VARCHAR(270);" in sql
+          assert "ALTER TABLE auth_challenge ADD COLUMN embedded_gallery_revision UUID;" in sql
+          assert "CREATE UNIQUE INDEX ix_parent_gallery_embedded_auth_revision" in sql
           try:
               verified_config()
           except ReleaseMigrationError as error:
