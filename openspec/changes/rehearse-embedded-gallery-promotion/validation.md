@@ -1,0 +1,31 @@
+# Evidências e fronteiras do ensaio
+
+- 18 testes passaram no conjunto do ensaio, do inventário e do pacote, incluindo oito cenários do ensaio. Ruff e OpenSpec estrito passaram.
+- A execução ARM64 [53142233844](https://github.com/conradodeita/markina-gallery/actions/runs/53142233844) preparou o pacote na main `52fb5b055ae7edb1050313488aff90d9371ccf05`, com CI verde na execução 53137451329. Passaram o build das imagens, a verificação do Nginx e a geração offline do SQL. Artefato privado `embedded-gallery-release` com digest GitHub `sha256:ecbf0c016d412603295b9532774f4b3cbb3835fb5cae89c2a00a298c6f6ce4ca`. Esse digest identifica o artefato externo e não substitui o fingerprint do manifesto interno.
+- O inventário protegido 53140278138 confirmou schema 0138 e os alvos de roteamento observados. Revalidar o fingerprint do inventário antes de uma operação remota.
+- O pacote baixado foi conferido pelo verificador local. Todos os seis payloads corresponderam aos hashes do manifesto. O fingerprint do manifesto é `818683f403c625c39ee7633e1f0d17f2838b3b20cccab39490e865a80ebce75b`.
+- Leitura offline dos manifestos Docker confirmou tags, labels do SHA e arquitetura ARM64 nas quatro imagens. IDs de configuração verificados em `identidade-pacote-53142233844.json` na pasta local de evidências. As imagens não foram carregadas.
+- A [aprovação protegida 53144375642](https://github.com/conradodeita/markina-gallery/actions/runs/53144375642) concluiu com sucesso. O recibo baixado `embedded-gallery-approval` está em estado `package_approved` e conferiu com a main `52fb5b05`, a preparação 53142233844 e os fingerprints do manifesto e do inventário 53140278138. Validade do artefato até 2027-01-08T13:23:02Z, condicionada à revisão da atualidade do inventário e do SHA antes de qualquer uso.
+
+## Bloqueios para promoção
+
+- O ensaio tem contrato injetado para simular o host. Falta o adaptador protegido real com lock, journal, provas de drenagem de todos os escritores e recuperação em caso de interrupção.
+- Para provar a reversão após 0139, é preciso obter por canal protegido as imagens anteriores pelos IDs exatos do inventário, confirmar que podem ser usadas fora do host e subir somente em PostgreSQL sintético expandido. Verificar healthchecks, login direto, worker e troca e restauração do alias sem publicar portas. O ensaio usa uma evidência sintética de compatibilidade. Ainda não existe evidência real para liberar a reversão.
+- A inspeção do Docker local confirmou que nenhuma das imagens ativas identificadas no inventário está disponível localmente por seu ID exato.
+- O recibo de pacote não autoriza operações no host. Deploy, migração na produção e ativação continuam etapas separadas.
+
+## Vínculo das entradas do operador
+
+O verificador offline conferiu o recibo protegido, o inventário e os seis payloads reais já baixados. O relatório local `entradas-promocao-verificadas.json` fixa o SHA, fingerprints, revisões e os quatro IDs anteriores. No conjunto revisado, 22 testes passaram, incluindo a recusa de inventário modificado, recibo de outro SHA e substituição da imagem do worker no ensaio de reversão. Ruff e OpenSpec estrito passaram.
+
+O exportador existente aceita somente API e web pelo mecanismo anterior de recuperação. Ele não comprova os serviços por alias do piloto nem permite obter worker e proxy. Para prosseguir, é necessário aprovar a obtenção das imagens exatas por um fluxo delimitado que não exporte configuração de containers, volumes, banco ou credenciais. O ensaio deve ocorrer em runner descartável e produzir somente evidência sanitizada. Até a obtenção autorizada e o ensaio bem-sucedido, a reversão para imagens anteriores permanece bloqueada.
+
+## Exportador em revisão local
+
+O módulo `embedded_gallery_reference_export.py` revalida o inventário antes e depois da transferência e restringe a seleção a API, web, worker ou proxy interno pelo ID exato e plataforma ARM64. A saída planejada é somente o arquivo de imagem comprimido. Passaram 27 testes no conjunto, incluindo as cinco fixtures do exportador para seleção, recusa, streaming, falha e deriva. Ruff e OpenSpec estrito passaram.
+
+O módulo não expõe entrada remota ou workflow. Para integrá-lo, revisar a proveniência e a possibilidade de segredos nas imagens exatas, autorizar a transferência pelo ambiente protegido, limitar duração e acesso ao runner e só aceitar o arquivo após saída bem-sucedida e nova conferência de identidade. Manter as imagens apenas no runner descartável e publicar somente comprovantes sanitizados do ensaio. A integração, a transferência e o teste de reversão continuam pendentes. Nenhum acesso ao host ocorreu nesta etapa.
+
+## Proveniência dos artefatos
+
+Na main `52fb5b05`, a verificação pela API confirmou os workflows manuais de preparação, inventário e aprovação e os três artefatos vigentes. Os IDs e digests foram registrados em `entradas-promocao-verificadas.json`. Os 35 testes locais do conjunto revisado passaram, incluindo política do CI e recusa de branch ou artefato expirado. Qualquer mudança de SHA na main exige renovar a evidência antes de usá-la em um fluxo protegido.
