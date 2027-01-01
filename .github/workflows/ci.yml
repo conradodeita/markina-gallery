@@ -54,7 +54,10 @@ jobs:
           scripts.test_check_backend_ci_results scripts.test_ci_feedback
           scripts.test_ci_workflow_policy scripts.test_ci_local
           scripts.test_embedded_gallery_release_bundle
-          scripts.test_embedded_gallery_release_inventory -q
+          scripts.test_embedded_gallery_release_inventory
+          scripts.test_embedded_gallery_promotion_inputs
+          scripts.test_embedded_gallery_promotion_rehearsal
+          scripts.test_embedded_gallery_reference_export -q
       - name: Classificar validações necessárias
         id: classify
         shell: bash
