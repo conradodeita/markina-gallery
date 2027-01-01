@@ -1,0 +1,97 @@
+name: Revisar imagens de referência do login incorporado
+on:
+  workflow_dispatch:
+    inputs:
+      inventory_run:
+        description: ID do inventário protegido na main
+        required: true
+        type: string
+      inventory_fingerprint:
+        description: SHA-256 do inventário revisado
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+jobs:
+  review:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == '1' }}
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Conferir main, CI e origem do inventário
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          INVENTORY: ${{ inputs.inventory_run }}
+          FINGERPRINT: ${{ inputs.inventory_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$INVENTORY" =~ ^[1-9][0-9]{0,19}$ && "$FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$INVENTORY" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_branch == "main" and .head_repository.full_name == $repo
+              and .path == ".github/workflows/embedded-gallery-release-inventory.yml"
+              and .event == "workflow_dispatch" and .run_attempt == 1 and .conclusion == "success"
+            ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$INVENTORY/artifacts" |
+            jq -e '.total_count == 1 and (.artifacts[0]
+              | .name == "embedded-gallery-inventory" and .expired == false)' >/dev/null
+          umask 077
+          evidence="$RUNNER_TEMP/embedded-image-review"
+          mkdir "$evidence"
+          gh run download "$INVENTORY" --name embedded-gallery-inventory --dir "$evidence"
+          inventory="$evidence/embedded-gallery-inventory.json"
+          jq -e --arg run "$INVENTORY" --arg sha "$GITHUB_SHA" --arg fingerprint "$FINGERPRINT" '
+            .run == $run and .collector_sha == $sha and .fingerprint == $fingerprint
+          ' "$inventory" >/dev/null
+          python -m scripts.embedded_gallery_image_review --inventory "$inventory" > "$evidence/payload.py"
+      - name: Inspecionar configuração e camadas dentro do host
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+          INVENTORY: ${{ inputs.inventory_run }}
+        run: |
+          set -Eeuo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/hosts"
+          unset SSH_KEY SSH_KNOWN_HOSTS GH_TOKEN
+          evidence="$RUNNER_TEMP/embedded-image-review"
+          ssh -F /dev/null -T -i "$ssh_dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/hosts" \
+            -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" '/usr/bin/python3 -I -B -' \
+            < "$evidence/payload.py" > "$evidence/remote.json"
+          python -m scripts.embedded_gallery_image_review --inventory "$evidence/embedded-gallery-inventory.json" \
+            --check-report "$evidence/remote.json" |
+            jq --arg sha "$GITHUB_SHA" --arg inventory "$INVENTORY" --arg run "$GITHUB_RUN_ID" \
+              '. + {sha:$sha,inventory_run:$inventory,review_run:$run}' > "$RUNNER_TEMP/embedded-image-review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-gallery-image-review
+          path: ${{ runner.temp }}/embedded-image-review.json
+          if-no-files-found: error
+          retention-days: 7
