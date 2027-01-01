@@ -22,3 +22,4 @@ O workflow SHALL executar manualmente na main com ambiente protegido e validar a
 - **WHEN** a auditoria é executada
 - **THEN** a leitura de arquivos das imagens e da configuração ocorre somente em memória e streams locais no host
 - **AND** apenas o relatório sanitizado sai pelo canal SSH
+- **AND** o coletor SHALL recusar armazenamento sem leitura suportada ou já autorizada e MUST NOT usar exportação que materialize imagens em disco

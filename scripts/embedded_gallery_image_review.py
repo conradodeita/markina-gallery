@@ -1,13 +1,16 @@
 """Inspeção local das imagens de referência. O SSH recebe somente o relatório."""
 
 import argparse
+import base64
 import gzip
 import hashlib
 import json
+import os
 import re
-import subprocess
-import tarfile
-from pathlib import Path
+import stat
+from contextlib import ExitStack, contextmanager
+from functools import partial
+from pathlib import Path, PurePosixPath
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
@@ -31,11 +34,16 @@ def matches(pattern, value):
     return isinstance(value, str) and pattern.fullmatch(value)
 
 
-def scan_bytes(source):
+def blocks(file):
+    while block := file.read(1024 * 1024):
+        yield block
+
+
+def scan_bytes(chunks):
     digest = hashlib.sha256()
     hits = set()
     tail = b""
-    while block := source.read(1024 * 1024):
+    for block in chunks:
         digest.update(block)
         data = tail + block
         hits.update(name for name, pattern in MARKERS.items() if name not in hits and pattern.search(data))
@@ -43,37 +51,84 @@ def scan_bytes(source):
     return "sha256:" + digest.hexdigest(), hits
 
 
-def scan_archive(source, expected):
-    found = set()
-    hits = set()
-    with tarfile.open(fileobj=source, mode="r|*") as archive:
-        for entry in archive:
-            if not entry.isfile():
+def relative_parts(name):
+    path = PurePosixPath(name)
+    require(path.parts and not path.is_absolute() and ".." not in path.parts, "reference_storage_path")
+    return path.parts
+
+
+@contextmanager
+def regular_file(root, name):
+    parts = relative_parts(name)
+    directories = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+    with ExitStack() as scope:
+        directory = os.open(root, directories)
+        scope.callback(os.close, directory)
+        for part in parts[:-1]:
+            directory = os.open(part, directories, dir_fd=directory)
+            scope.callback(os.close, directory)
+        expected = os.stat(parts[-1], dir_fd=directory, follow_symlinks=False)
+        require(stat.S_ISREG(expected.st_mode), "reference_storage_file")
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as file:
+            actual = os.fstat(file.fileno())
+            require(stat.S_ISREG(actual.st_mode) and os.path.samestat(expected, actual), "reference_storage_file")
+            yield file
+
+
+def layer_blocks(metadata, read_file, location):
+    position = 0
+    while line := metadata.readline(1024 * 1024 + 1):
+        require(len(line) <= 1024 * 1024, "reference_layer_metadata")
+        entry = json.loads(line)
+        require(entry["position"] == position, "reference_layer_metadata")
+        position += 1
+        if entry["type"] == 2:
+            yield base64.b64decode(entry["payload"], validate=True)
+        else:
+            require(entry["type"] == 1 and type(entry.get("size", 0)) is int, "reference_layer_metadata")
+            remaining = entry.get("size", 0)
+            require(remaining >= 0, "reference_layer_metadata")
+            if remaining == 0:
                 continue
-            with archive.extractfile(entry) as member:
-                if member.peek(2).startswith(b"\x1f\x8b"):
-                    with gzip.GzipFile(fileobj=member) as layer:
-                        digest, detected = scan_bytes(layer)
-                else:
-                    digest, detected = scan_bytes(member)
-            if digest in expected:
-                found.add(digest)
-                hits.update(detected)
-    require(found == expected, "reference_layer_coverage")
+            name = os.fsdecode(base64.b64decode(entry["name_raw"], validate=True)) if entry.get("name_raw") else entry["name"]
+            parts = relative_parts(name)
+            with read_file(location + "/" + "/".join(parts)) as file:
+                for block in blocks(file):
+                    remaining -= len(block)
+                    require(remaining >= 0, "reference_layer_file_size")
+                    yield block
+            require(remaining == 0, "reference_layer_file_size")
+
+
+def scan_image(identity, layers, read_file):
+    config_path = "image/overlay2/imagedb/content/sha256/" + identity[7:]
+    with read_file(config_path) as config:
+        digest, hits = scan_bytes(blocks(config))
+    require(digest == identity, "reference_config_coverage")
+    chain = ""
+    for diff_id in layers:
+        chain = ("sha256:" + hashlib.sha256(f"{chain} {diff_id}".encode()).hexdigest()) if chain else diff_id
+        layer_path = "image/overlay2/layerdb/sha256/" + chain[7:]
+        with read_file(layer_path + "/cache-id") as cached:
+            cache_id = cached.read(65).strip().decode("ascii")
+        require(matches(FINGERPRINT, cache_id), "reference_cache_id")
+        with read_file(layer_path + "/tar-split.json.gz") as packed, gzip.GzipFile(fileobj=packed) as metadata:
+            digest, layer_hits = scan_bytes(layer_blocks(metadata, read_file, f"overlay2/{cache_id}/diff"))
+        require(digest == diff_id, "reference_layer_coverage")
+        hits.update(layer_hits)
     return sorted(hits)
 
 
-def scan_image(identity, expected):
-    with subprocess.Popen(["docker", "image", "save", identity], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as process:
-        try:
-            hits = scan_archive(process.stdout, expected)
-            require(process.wait() == 0, "reference_image_read")
-        except BaseException:
-            if process.poll() is None:
-                process.kill()
-            raise
-    return hits
+def overlay_reader(inspect):
+    storage = json.loads(inspect("info", "--format",
+                                 '{"driver":{{json .Driver}},"status":{{json .DriverStatus}},"root":{{json .DockerRootDir}}}'))
+    require(storage["driver"] == "overlay2"
+            and ["driver-type", "io.containerd.snapshotter.v1"] not in (storage["status"] or []),
+            "reference_storage_unsupported")
+    root = storage["root"]
+    require(isinstance(root, str) and PurePosixPath(root).is_absolute() and root != "/", "reference_storage_root")
+    return partial(regular_file, root)
 
 
 def parse_request(report, roles):
@@ -86,9 +141,11 @@ def parse_request(report, roles):
     return {"fingerprint": fingerprint, "images": images}
 
 
-def review(request, roles, collect, inspect, scan=scan_image):
+def review(request, roles, collect, inspect, scan=None):
     before = collect()
     require(parse_request(before, roles) == request, "reference_inventory_changed")
+    if scan is None:
+        scan = partial(scan_image, read_file=overlay_reader(inspect))
     images = {}
     for role, identity in request["images"].items():
         [image] = json.loads(inspect("image", "inspect", identity))
@@ -103,7 +160,7 @@ def review(request, roles, collect, inspect, scan=scan_image):
             "layers_checked": len(layers),
             "revision_label": revision if matches(REVISION, revision) else None,
             "registry_digests": sorted({digest for digest in manifests if matches(DIGEST, digest)}),
-            "indicators": scan(identity, {identity, *layers}),
+            "indicators": scan(identity, layers),
         }
     require(collect() == before, "reference_inventory_changed")
     return {"state": "patterns_reviewed", "fingerprint": request["fingerprint"], "images": images}
@@ -150,7 +207,11 @@ try:
     exec(compile({audit!r}, "audit", "exec"), audit)
     report = audit["review"]({request!r}, {roles!r}, inventory["collect"], inventory["docker"])
     print(json.dumps(report, sort_keys=True))
-except Exception:
+except PermissionError:
+    sys.exit("embedded_gallery_image_review_storage_access_denied")
+except Exception as error:
+    if isinstance(error, ValueError) and str(error) in ("reference_storage_unsupported", "reference_storage_root"):
+        sys.exit(str(error))
     sys.exit("embedded_gallery_image_review_refused")
 """
 

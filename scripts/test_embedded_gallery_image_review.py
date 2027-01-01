@@ -1,16 +1,22 @@
+import base64
 import gzip
 import hashlib
 import json
-import tarfile
+import os
 import unittest
+from contextlib import contextmanager
 from copy import deepcopy
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from scripts.embedded_gallery_image_review import (
+    overlay_reader,
     parse_request,
+    regular_file,
     remote_source,
     review,
-    scan_archive,
+    scan_image,
     validated_report,
 )
 from scripts.embedded_gallery_promotion_inputs import ROLES
@@ -20,14 +26,44 @@ def digest(content):
     return "sha256:" + hashlib.sha256(content).hexdigest()
 
 
-def tar_bytes(entries):
-    output = BytesIO()
-    with tarfile.open(fileobj=output, mode="w") as archive:
-        for name, data in entries.items():
-            entry = tarfile.TarInfo(name)
-            entry.size = len(data)
-            archive.addfile(entry, BytesIO(data))
-    return output.getvalue()
+def tar_split(entries):
+    return gzip.compress("".join(json.dumps({**entry, "position": index}) + "\n"
+                                 for index, entry in enumerate(entries)).encode())
+
+
+def segment(data):
+    return {"type": 2, "payload": base64.b64encode(data).decode()}
+
+
+class OverlayFixture:
+    def __init__(self):
+        config = b'{"history":[{"created_by":"synthetic build"}]}'
+        self.identity = digest(config)
+        self.secret = b"-----BEGIN" + b" PRIVATE KEY-----"
+        self.first = digest(b"header" + self.secret + b"padding")
+        self.second = digest(b".wh.sensitive")
+        self.second_chain = digest(f"{self.first} {self.second}".encode())
+        self.original = "a" * 64
+        self.whiteout = "b" * 64
+        self.layer_path = f"image/overlay2/layerdb/sha256/{self.first[7:]}"
+        self.metadata_path = self.layer_path + "/tar-split.json.gz"
+        self.file_path = f"overlay2/{self.original}/diff/sensitive"
+        second_path = f"image/overlay2/layerdb/sha256/{self.second_chain[7:]}"
+        self.files = {
+            f"image/overlay2/imagedb/content/sha256/{self.identity[7:]}": config,
+            self.layer_path + "/cache-id": self.original.encode(),
+            self.metadata_path: tar_split([
+                segment(b"header"), {"type": 1, "size": len(self.secret), "name": "./sensitive"}, segment(b"padding"),
+            ]),
+            self.file_path: self.secret,
+            second_path + "/cache-id": self.whiteout.encode(),
+            second_path + "/tar-split.json.gz": tar_split([segment(b".wh.sensitive"), {"type": 1, "size": 0}]),
+        }
+
+    @contextmanager
+    def read_file(self, path):
+        with BytesIO(self.files[path]) as file:
+            yield file
 
 
 class ImageReviewTest(unittest.TestCase):
@@ -53,22 +89,45 @@ class ImageReviewTest(unittest.TestCase):
         }])
 
     def fake_scan(self, identity, expected):
-        self.assertEqual(expected, {identity, self.layer})
+        self.assertEqual(expected, [self.layer])
         self.calls.append(identity)
         return ["private_key"]
 
     def test_original_layer_is_scanned_even_when_later_layer_removes_the_file(self):
-        config = b'{"history":[{"created_by":"synthetic build"}]}'
-        original = tar_bytes({"sensitive": b"-----BEGIN" + b" PRIVATE KEY-----"})
-        whiteout = tar_bytes({".wh.sensitive": b""})
-        image = tar_bytes({"config.json": config, "blobs/original": gzip.compress(original), "blobs/whiteout": whiteout})
-        expected = {digest(config), digest(original), digest(whiteout)}
-        self.assertEqual(scan_archive(BytesIO(image), expected), ["private_key"])
+        fixture = OverlayFixture()
+        result = scan_image(fixture.identity, [fixture.first, fixture.second], fixture.read_file)
+        self.assertEqual(result, ["private_key"])
 
-    def test_missing_or_different_member_cannot_count_as_covered(self):
-        image = tar_bytes({"config.json": b"config", "layer.tar": b"incorrect layer"})
+    def test_modified_layer_file_cannot_count_as_covered(self):
+        fixture = OverlayFixture()
+        fixture.files[fixture.file_path] = b"x" * len(fixture.secret)
         with self.assertRaisesRegex(ValueError, "^reference_layer_coverage$"):
-            scan_archive(BytesIO(image), {digest(b"config"), digest(b"expected layer")})
+            scan_image(fixture.identity, [fixture.first], fixture.read_file)
+
+    def test_layer_metadata_cannot_escape_the_layer_directory(self):
+        fixture = OverlayFixture()
+        fixture.files[fixture.metadata_path] = tar_split([{"type": 1, "size": 1, "name": "../../unrelated"}])
+        with self.assertRaisesRegex(ValueError, "^reference_storage_path$"):
+            scan_image(fixture.identity, [fixture.first], fixture.read_file)
+
+    def test_unsupported_store_is_refused_before_opening_files(self):
+        def inspect(*args):
+            self.assertEqual(args[:2], ("info", "--format"))
+            return json.dumps({"driver": "overlayfs", "status": [], "root": "/var/lib/docker"})
+
+        with self.assertRaisesRegex(ValueError, "^reference_storage_unsupported$"):
+            overlay_reader(inspect)
+
+    @unittest.skipUnless(os.open in os.supports_dir_fd, "requer abertura relativa POSIX")
+    def test_layer_storage_rejects_symbolic_links(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "regular").write_bytes(b"fixture")
+            (root / "symlink").symlink_to(root / "regular")
+            with regular_file(root, "regular") as file:
+                self.assertEqual(file.read(), b"fixture")
+            with self.assertRaisesRegex(ValueError, "^reference_storage_file$"), regular_file(root, "symlink"):
+                self.fail("abriu link simbólico")
 
     def test_reviews_all_four_images_and_returns_no_raw_config_or_registry(self):
         report = review(self.request, ROLES, lambda: self.inventory, self.inspect, self.fake_scan)
