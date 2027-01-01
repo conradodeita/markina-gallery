@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from scripts.embedded_gallery_promotion_inputs import ROLES, require
@@ -42,13 +43,42 @@ def verify_runner(environment, architecture):
             and architecture == "aarch64", "disposable_arm64_runner_required")
 
 
-def verify_images(previous, migration, inspect):
+def require_image_id(identity):
+    require(isinstance(identity, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", identity), "image_id")
+
+
+def inspect_image(identity, run):
+    [image] = json.loads(run("image", "inspect", identity))
+    require(image["Id"] == identity and (image["Os"], image["Architecture"]) == ("linux", "arm64"),
+            "image_identity")
+
+
+def receive_reference(command, identity, *, timeout, run=docker, environment=None, architecture=None):
+    """Receive one approved export. The caller owns SSH identity and image authorization."""
+    verify_runner(os.environ if environment is None else environment,
+                  platform.machine() if architecture is None else architecture)
+    require_image_id(identity)
+    local_images = run("image", "ls", "--all", "--no-trunc", "--quiet").decode().splitlines()
+    require(identity not in local_images, "reference_image_already_present")
+
+    with TemporaryDirectory(prefix="pyp-reference-") as directory:
+        archive = Path(directory) / "image.tar.gz"
+        try:
+            with archive.open("xb") as output:
+                subprocess.run(command, check=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                               stdout=output, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            raise RuntimeError("reference_transfer_failed") from None
+        require(archive.stat().st_size > 0, "reference_transfer_empty")
+        run("image", "load", "--quiet", "--input", str(archive))
+        inspect_image(identity, run)
+
+
+def verify_images(previous, migration, run):
     require(set(previous) == set(ROLES), "previous_roles")
     for identity in (*previous.values(), migration):
-        require(isinstance(identity, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", identity), "image_id")
-        [image] = json.loads(inspect("image", "inspect", identity))
-        require(image["Id"] == identity and (image["Os"], image["Architecture"]) == ("linux", "arm64"),
-                "image_identity")
+        require_image_id(identity)
+        inspect_image(identity, run)
 
 
 def smoke(previous, migration, *, run=docker, pause=time.sleep, environment=None, architecture=None):
@@ -93,15 +123,26 @@ def smoke(previous, migration, *, run=docker, pause=time.sleep, environment=None
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--candidate-images", type=Path, required=True)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--candidate-images", type=Path)
+    action.add_argument("--receive-role", choices=tuple(ROLES))
+    parser.add_argument("transport", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     inputs = json.loads(args.inputs.read_bytes())
-    candidate = json.loads(args.candidate_images.read_bytes())
-    require(inputs["sha"] == candidate["sha"]
-            and inputs["bundle_fingerprint"] == candidate["bundle_fingerprint"], "candidate_binding")
     require(inputs["schema_from"] == FROM and inputs["schema_to"] == TO, "schema_contract")
     try:
-        result = smoke(inputs["previous_images"], candidate["image_ids"]["migrate"])
+        if args.receive_role:
+            require(args.transport[:2] == ["--", "ssh"], "reference_ssh_transport_required")
+            require(set(inputs["previous_images"]) == set(ROLES), "previous_roles")
+            identity = inputs["previous_images"][args.receive_role]
+            receive_reference(args.transport[1:], identity, timeout=420)
+            result = {"state": "reference_received", "role": args.receive_role, "image": identity}
+        else:
+            require(not args.transport, "unsupported_transport")
+            candidate = json.loads(args.candidate_images.read_bytes())
+            require(inputs["sha"] == candidate["sha"]
+                    and inputs["bundle_fingerprint"] == candidate["bundle_fingerprint"], "candidate_binding")
+            result = smoke(inputs["previous_images"], candidate["image_ids"]["migrate"])
     except subprocess.SubprocessError:
         raise SystemExit("synthetic_smoke_command_failed") from None
     print(json.dumps({**result, "inventory_fingerprint": inputs["inventory_fingerprint"]}, sort_keys=True))

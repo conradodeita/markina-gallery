@@ -1,9 +1,20 @@
+import io
 import json
 import subprocess
+import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from scripts.embedded_gallery_promotion_inputs import ROLES
-from scripts.embedded_gallery_reversal_smoke import TO, smoke
+from scripts.embedded_gallery_reversal_smoke import (
+    FROM,
+    TO,
+    main,
+    receive_reference,
+    smoke,
+)
 
 ENV = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
 IMAGES = {role: f"sha256:{digit * 64}" for role, digit in zip(ROLES, "1234", strict=True)}
@@ -56,3 +67,67 @@ class ReversalSmokeTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_smoke()
         self.assertEqual([args[0] for args in self.calls[-3:]], ["run", "rm", "network"])
+
+
+
+class ReferenceReceptionTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.identity = IMAGES["api"]
+        self.local_images = b""
+        self.loaded_identity = self.identity
+        self.archive = None
+
+    def docker_command(self, *args):
+        self.calls.append(args[:2])
+        if args[1] == "ls":
+            return self.local_images
+        if args[1] == "load":
+            self.archive = Path(args[-1])
+            self.assertEqual(self.archive.read_bytes(), b"image fixture")
+        if args[1] == "inspect":
+            return json.dumps([{"Id": self.loaded_identity, "Os": "linux", "Architecture": "arm64"}]).encode()
+        return b""
+
+    def receive(self, transfer, *, environment=ENV):
+        receive_reference([sys.executable, "-c", transfer], self.identity, timeout=10,
+                          run=self.docker_command, environment=environment, architecture="aarch64")
+
+    def test_success_loads_then_confirms_image_and_removes_temporary_archive(self):
+        self.receive("print('image fixture', end='')")
+        self.assertEqual(self.calls, [("image", "ls"), ("image", "load"), ("image", "inspect")])
+        self.assertFalse(self.archive.exists())
+
+    def test_failed_export_never_loads_even_after_receiving_bytes(self):
+        with self.assertRaisesRegex(RuntimeError, "^reference_transfer_failed$"):
+            self.receive("print('image fixture', end=''); raise SystemExit(1)")
+        self.assertEqual(self.calls, [("image", "ls")])
+
+    def test_preexisting_image_cannot_mask_incorrect_transfer(self):
+        self.local_images = f"{self.identity}\n".encode()
+        with self.assertRaisesRegex(ValueError, "^reference_image_already_present$"):
+            self.receive("raise AssertionError('must not run')")
+        self.assertEqual(self.calls, [("image", "ls")])
+
+    def test_different_loaded_image_is_rejected_and_archive_removed(self):
+        self.loaded_identity = IMAGES["web"]
+        with self.assertRaisesRegex(ValueError, "^image_identity$"):
+            self.receive("print('image fixture', end='')")
+        self.assertFalse(self.archive.exists())
+
+    def test_cli_passes_only_the_expected_image_for_the_selected_role(self):
+        with TemporaryDirectory() as directory:
+            inputs = Path(directory) / "inputs.json"
+            inputs.write_text(json.dumps({
+                "schema_from": FROM, "schema_to": TO, "previous_images": IMAGES, "inventory_fingerprint": "fixture",
+            }), encoding="utf-8")
+            ssh = ["ssh", "runner@example.invalid", "fixture-command"]
+            argv = ["smoke", "--inputs", str(inputs), "--receive-role", "worker", "--", *ssh]
+            with (patch.object(sys, "argv", argv), patch("sys.stdout", new_callable=io.StringIO) as output,
+                  patch("scripts.embedded_gallery_reversal_smoke.receive_reference") as receive):
+                main()
+            receive.assert_called_once_with(ssh, IMAGES["worker"], timeout=420)
+            self.assertEqual(json.loads(output.getvalue()), {
+                "state": "reference_received", "role": "worker", "image": IMAGES["worker"],
+                "inventory_fingerprint": "fixture",
+            })

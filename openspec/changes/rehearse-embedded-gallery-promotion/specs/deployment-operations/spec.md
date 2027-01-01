@@ -34,3 +34,9 @@ O ensaio SHALL exigir inventário compatível, preservação de recuperação e 
 - **WHEN** um fluxo protegido solicita a imagem anterior de um papel inventariado
 - **THEN** o exportador confere o fingerprint atual, ID e plataforma antes de emitir somente o arquivo da imagem
 - **AND** o fluxo deve obter autorização específica para transferir a imagem revisada
+
+#### Scenario: Recebimento da imagem no runner descartável
+
+- **WHEN** o runner ARM64 recebe a imagem de referência de um transporte protegido
+- **THEN** a carga no Docker SHALL aguardar o sucesso do transporte, inclusive da revalidação do inventário no host
+- **AND** o runner SHALL exigir o ID esperado ausente antes da carga, conferir o ID e a plataforma depois dela e descartar o arquivo temporário em qualquer resultado

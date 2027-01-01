@@ -37,3 +37,13 @@ As provas e execuções históricas de preparação e publicação examinadas n�
 ## Proveniência dos artefatos
 
 Na main `52fb5b05`, a verificação pela API confirmou os workflows manuais de preparação, inventário e aprovação e os três artefatos vigentes. Os IDs e digests foram registrados em `entradas-promocao-verificadas.json`. Os 35 testes locais do conjunto revisado passaram, incluindo política do CI e recusa de branch ou artefato expirado. Qualquer mudança de SHA na main exige renovar a evidência antes de usá-la em um fluxo protegido.
+
+## Recebimento da imagem de referência
+
+O modo `--receive-role` do ensaio obtém o ID do papel no relatório de entradas verificadas. O workflow futuro deve instalar a configuração SSH revisada e fornecer o comando restrito ao coletor, ao fingerprint e ao ID aprovados. O runner recusa uma imagem com esse ID já presente, aguarda o retorno bem-sucedido do transporte, carrega em Docker e confere ID e plataforma. O destino intermediário é um arquivo temporário privado que é removido em caso de sucesso ou falha. O recibo de recebimento informa papel, ID e fingerprint. Ele não comprova compatibilidade.
+
+O inventário sanitizado fornece IDs ativos e topologia, sem atestação de build ou conteúdo das camadas. Para a revisão antes da transferência, correlacionar cada ID com evidência de origem e registrar o resultado da inspeção do config e de todas as camadas, incluindo arquivos que tenham sido removidos em camadas posteriores. Se a revisão exigir acesso ao host, executar apenas por caminho protegido autorizado e retornar somente o resultado sanitizado por ID. A classificação de segredos do repositório pelo CI não substitui a inspeção das imagens.
+
+O caminho de inventário aprovado em 53174973634 transporta somente metadados sanitizados. O canal legado permite somente API e web e usa a seleção do release anterior. A configuração de um comando restrito que cubra os quatro papéis, a revisão de procedência e camadas e a execução protegida permanecem pendentes na tarefa 1.5.
+
+A validação local passou em 38 testes, incluindo recusa de saída parcial após falha do transporte, identidade já presente, imagem divergente e descarte do arquivo. Ruff, OpenSpec estrito e a política de release protegida passaram. O teste usou transferência e Docker simulados e não acessou produção.

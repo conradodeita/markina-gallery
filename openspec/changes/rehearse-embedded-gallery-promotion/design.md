@@ -16,6 +16,8 @@ Definir transições revisáveis sem acesso ao host. O ensaio não valida compat
 - Validar offline a associação entre arquivos obtidos no canal protegido e o conjunto de imagens que um futuro ensaio deve verificar. Esta validação de arquivos não autentica um recibo externo nem substitui a validação de sua proveniência pelo adaptador do host. A compatibilidade exige schema, fingerprint e IDs de imagem coincidentes, com resultados verificáveis no ensaio sintético.
 - Preparar um exportador de um único papel por chamada, sem escrita no host. O futuro canal protegido deverá fixar o código verificado, a identidade do destino, os IDs permitidos e a aprovação da transferência fora do script. O exportador revalida o inventário, só executa inspeção e `docker image save` e transmite gzip. O runner deve descartar a saída se a coleta pós-exportação divergir ou a execução falhar. Revisar a proveniência das imagens e a presença de segredos em camadas antes da autorização, pois a ausência de volumes no arquivo Docker não comprova ausência de segredos na imagem.
 
+- Receber a saída em um arquivo temporário privado do runner GitHub descartável ARM64. Somente carregar a imagem depois da saída bem-sucedida do transporte, que inclui a verificação final do exportador. Exigir que o ID esperado esteja ausente antes da carga e conferir o ID e a plataforma depois dela. Apagar o arquivo temporário em qualquer resultado. O runner entrega apenas o comprovante sanitizado.
+
 ## Risks / Trade-offs
 
 O ensaio não justifica aplicar a migration ou liberar tráfego. Nenhum comando para executar a promoção em produção integra esta change.
