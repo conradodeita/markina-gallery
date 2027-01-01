@@ -54,18 +54,18 @@ class InventoryTest(unittest.TestCase):
 
     def test_refuses_route_drift(self):
         self.config["internal_route"] = self.config["internal_route"].replace(probe.API, "other")
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(probe.InventoryRefused, "^api_route$"):
             probe.collect(self.run_probe)
 
     def test_refuses_revision_change_between_reads(self):
         self.versions = iter(["20261213_0138", "20261230_0139"])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(probe.InventoryRefused, "^snapshot_drift$"):
             probe.collect(self.run_probe)
 
     def test_refuses_unexpected_proxy_mount(self):
         proxy = next(item for item in self.containers if item["Name"] == "/" + probe.PROXY)
         proxy["Mounts"][0]["RW"] = True
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(probe.InventoryRefused, "^proxy_mount_mode$"):
             probe.collect(self.run_probe)
 
     def test_workflow_is_manual_protected_and_preserves_the_report(self):
