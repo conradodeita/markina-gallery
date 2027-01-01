@@ -42,9 +42,13 @@ with engine.connect() as connection:
 """
 
 
-def require(condition):
+class InventoryRefused(ValueError):
+    """Falha sanitizada com uma categoria fixa."""
+
+
+def require(condition, category="inventory_divergence"):
     if not condition:
-        raise ValueError("inventario_incompleto_ou_divergente")
+        raise InventoryRefused(category)
 
 
 def digest(data):
@@ -58,25 +62,25 @@ def docker(*args, data=None):
 
 def service_records(raw):
     containers = {item["Name"].removeprefix("/"): item for item in json.loads(raw)}
-    require(set(containers) == set(SERVICES))
+    require(set(containers) == set(SERVICES), "service_set")
     records = {}
     for name, networks in SERVICES.items():
         item = containers[name]
         state = item["State"]
-        require(state["Running"] and re.fullmatch(r"sha256:[0-9a-f]{64}", item["Image"]))
-        require(re.fullmatch(r"[0-9a-f]{64}", item["Id"]))
+        require(state["Running"] and re.fullmatch(r"sha256:[0-9a-f]{64}", item["Image"]), "service_state")
+        require(re.fullmatch(r"[0-9a-f]{64}", item["Id"]), "service_identity")
         attached = item["NetworkSettings"]["Networks"]
-        require(set(networks) <= set(attached))
+        require(set(networks) <= set(attached), "service_network")
         if name in (API, WEB, PROXY):
-            require(not item["HostConfig"].get("PortBindings"))
-            require(all(name in (attached[network].get("Aliases") or []) for network in networks))
+            require(not item["HostConfig"].get("PortBindings"), "service_ports")
+            require(all(name in (attached[network].get("Aliases") or []) for network in networks), "service_alias")
         mounts = []
         for destination in PROXY_MOUNTS.get(name, ()):
             selected = [mount for mount in item["Mounts"] if mount["Destination"] == destination]
-            require(len(selected) == 1 and selected[0]["Type"] == "bind")
+            require(len(selected) == 1 and selected[0]["Type"] == "bind", "proxy_mount")
             mount = selected[0]
-            require(type(mount["RW"]) is bool and mount["RW"] == (name == NPM))
-            require(isinstance(mount["Source"], str) and mount["Source"].startswith("/"))
+            require(type(mount["RW"]) is bool and mount["RW"] == (name == NPM), "proxy_mount_mode")
+            require(isinstance(mount["Source"], str) and mount["Source"].startswith("/"), "proxy_mount")
             mounts.append({"destination": destination, "read_only": not mount["RW"],
                            "source_sha256": digest(mount["Source"].encode())})
         records[name] = {
@@ -91,14 +95,14 @@ def route_records(configs):
     require(set(configs) == set(CONFIGS))
     require(all(0 < len(data) <= 65536 for data in configs.values()))
     public = configs["public_route"]
-    require(re.search(rb"(?m)^\s*server_name\s+" + re.escape(ORIGIN.encode()) + rb"\s*;", public))
-    require(re.findall(rb'(?m)^\s*set\s+\$server\s+"([^"]+)";', public) == [PROXY.encode()])
-    require(re.findall(rb'(?m)^\s*set\s+\$port\s+"?([0-9]+)"?;', public) == [b"80"])
-    require(f"proxy_pass http://{PROXY}:80;".encode() in configs["wildcard_route"])
-    require(f"set $pyp_signup_upstream {PROXY}:80;".encode() in configs["signup_route"])
+    require(re.search(rb"(?m)^\s*server_name\s+" + re.escape(ORIGIN.encode()) + rb"\s*;", public), "public_origin")
+    require(re.findall(rb'(?m)^\s*set\s+\$server\s+"([^"]+)";', public) == [PROXY.encode()], "public_proxy")
+    require(re.findall(rb'(?m)^\s*set\s+\$port\s+"?([0-9]+)"?;', public) == [b"80"], "public_proxy_port")
+    require(f"proxy_pass http://{PROXY}:80;".encode() in configs["wildcard_route"], "wildcard_route")
+    require(f"set $pyp_signup_upstream {PROXY}:80;".encode() in configs["signup_route"], "signup_route")
     internal = configs["internal_route"]
-    require(f"proxy_pass http://{API}:8000;".encode() in internal)
-    require(f"proxy_pass http://{WEB}:3000;".encode() in internal)
+    require(f"proxy_pass http://{API}:8000;".encode() in internal, "api_route")
+    require(f"proxy_pass http://{WEB}:3000;".encode() in internal, "web_route")
     return {
         "origin": f"https://{ORIGIN}", "edge": NPM, "internal_proxy": PROXY,
         "edge_to_proxy_port": 80, "api": {"alias": API, "port": 8000},
@@ -107,26 +111,35 @@ def route_records(configs):
     }
 
 
+def read_stage(run, category, *args, **kwargs):
+    try:
+        return run(*args, **kwargs)
+    except (OSError, subprocess.SubprocessError):
+        raise InventoryRefused(category) from None
+
+
 def snapshot(run=docker):
-    services = service_records(run("container", "inspect", *SERVICES))
+    services = service_records(read_stage(run, "service_inspect", "container", "inspect", *SERVICES))
     configs = {
-        role: run("exec", services[name]["id"], "cat", path)
+        role: read_stage(run, f"read_{role}", "exec", services[name]["id"], "cat", path)
         for role, (name, path) in CONFIGS.items()
     }
-    schema = run("exec", "-i", services[API]["id"], "python", "-B", "-",
-                 data=SCHEMA_PROBE.encode()).decode("ascii").strip()
-    require(re.fullmatch(r"[0-9]{8}_[0-9]{4}", schema))
+    schema = read_stage(run, "schema_query", "exec", "-i", services[API]["id"], "python", "-B", "-",
+                        data=SCHEMA_PROBE.encode()).decode("ascii", errors="replace").strip()
+    require(re.fullmatch(r"[0-9]{8}_[0-9]{4}", schema), "schema_format")
     return {"schema": schema, "services": services, "routing": route_records(configs)}
 
 
 def collect(run=docker):
     first = snapshot(run)
-    require(first == snapshot(run))
+    require(first == snapshot(run), "snapshot_drift")
     return {"inventory": first, "fingerprint": digest(json.dumps(first, sort_keys=True).encode())}
 
 
 if __name__ == "__main__":
     try:
         print(json.dumps(collect(), sort_keys=True))
+    except InventoryRefused as error:
+        sys.exit(f"inventario_recusado:{error}")
     except Exception:  # noqa: BLE001 - nunca imprimir conteúdo de configuração ou comandos.
         sys.exit("inventario_incompleto_ou_divergente")
