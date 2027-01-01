@@ -59,6 +59,8 @@ jobs:
           scripts.test_embedded_gallery_promotion_rehearsal
           scripts.test_embedded_gallery_reference_export
           scripts.test_embedded_gallery_reversal_smoke -q
+      - name: Validar sintaxe do comando restrito de reversão
+        run: sh -n scripts/embedded-gallery-reference-ssh-wrapper.sh
       - name: Classificar validações necessárias
         id: classify
         shell: bash

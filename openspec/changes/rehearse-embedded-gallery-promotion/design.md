@@ -18,6 +18,10 @@ Definir transições revisáveis sem acesso ao host. O ensaio não valida compat
 
 - Receber a saída em um arquivo temporário privado do runner GitHub descartável ARM64. Somente carregar a imagem depois da saída bem-sucedida do transporte, que inclui a verificação final do exportador. Exigir que o ID esperado esteja ausente antes da carga e conferir o ID e a plataforma depois dela. Apagar o arquivo temporário em qualquer resultado. O runner entrega apenas o comprovante sanitizado.
 
+- O comando forçado SSH deve ser instalado com código e política de aprovação sob controle de root, fora do checkout operacional. A conta autenticada recebe somente uma operação de exportação, executada com ambiente limpo e tempo limitado. A política expira e vincula run, SHA, fingerprint e os IDs revisados por papel. O comando solicita um único papel da política e entrega somente bytes de imagem. O workflow protegido verifica a main e o CI antes de usar a chave restrita.
+
+- Um workflow manual na main deve usar o ambiente protegido e o mesmo grupo de exclusão das operações de publicação. Antes da conexão, deve vincular os três runs de evidência ao CI aprovado do SHA atual e ao fingerprint revisado. Usar a chave exclusiva do ensaio somente na etapa de recebimento. A publicação do workflow se limita ao comprovante sanitizado do smoke após a execução sintética.
+
 ## Risks / Trade-offs
 
 O ensaio não justifica aplicar a migration ou liberar tráfego. Nenhum comando para executar a promoção em produção integra esta change.

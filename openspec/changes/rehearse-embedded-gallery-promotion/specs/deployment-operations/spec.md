@@ -40,3 +40,15 @@ O ensaio SHALL exigir inventário compatível, preservação de recuperação e 
 - **WHEN** o runner ARM64 recebe a imagem de referência de um transporte protegido
 - **THEN** a carga no Docker SHALL aguardar o sucesso do transporte, inclusive da revalidação do inventário no host
 - **AND** o runner SHALL exigir o ID esperado ausente antes da carga, conferir o ID e a plataforma depois dela e descartar o arquivo temporário em qualquer resultado
+
+#### Scenario: Autorização do comando restrito
+
+- **WHEN** uma conexão solicita exportação de referência
+- **THEN** a entrada forçada SHALL aceitar somente um papel e o ID, SHA, fingerprint e run da política vigente instalada pelo operador
+- **AND** comando livre, argumento adicional, política ausente ou expirada e divergência de identidade SHALL ser recusados antes do primeiro byte de imagem
+
+#### Scenario: Execução protegida do smoke com imagens exatas
+
+- **WHEN** o operador solicita manualmente o smoke sob o ambiente protegido da main
+- **THEN** o workflow SHALL verificar o CI e a origem e o vínculo do inventário, pacote e recibo para o SHA atual antes de usar SSH
+- **AND** SHALL aceitar somente um run autorizado pelo comando forçado, executar com PostgreSQL sintético na rede interna e publicar somente evidência sanitizada

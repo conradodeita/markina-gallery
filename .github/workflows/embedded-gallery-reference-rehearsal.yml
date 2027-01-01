@@ -1,0 +1,128 @@
+name: Ensaiar reversão do login incorporado
+on:
+  workflow_dispatch:
+    inputs:
+      preparation_run:
+        description: ID da preparação do pacote ARM64
+        required: true
+        type: string
+      inventory_run:
+        description: ID do inventário protegido
+        required: true
+        type: string
+      approval_run:
+        description: ID da aprovação protegida do pacote
+        required: true
+        type: string
+      inventory_fingerprint:
+        description: SHA-256 do inventário e das imagens revisadas
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: global-postgresql-publication
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: ${{ github.repository == 'conradodeita/markina-gallery' && github.ref == 'refs/heads/main' && github.run_attempt == '1' }}
+    environment: production
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Conferir main e recuperar evidências aprovadas
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PREPARATION: ${{ inputs.preparation_run }}
+          INVENTORY: ${{ inputs.inventory_run }}
+          APPROVAL: ${{ inputs.approval_run }}
+          FINGERPRINT: ${{ inputs.inventory_fingerprint }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$PREPARATION" =~ ^[1-9][0-9]{0,19}$ && "$INVENTORY" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$APPROVAL" =~ ^[1-9][0-9]{0,19}$ && "$FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          python scripts/verify_main_ci_evidence.py --sha "$GITHUB_SHA"
+          umask 077
+          proof="$RUNNER_TEMP/embedded-reversal-proof"
+          mkdir "$proof"
+          gh run download "$APPROVAL" --name embedded-gallery-approval --dir "$proof"
+          gh run download "$INVENTORY" --name embedded-gallery-inventory --dir "$proof"
+          receipt="$proof/embedded-gallery-approval.json"
+          inventory="$proof/embedded-gallery-inventory.json"
+          jq -e --arg run "$APPROVAL" --arg prepare "$PREPARATION" --arg fingerprint "$FINGERPRINT" \
+            '.approval == $run and .preparation == $prepare and .inventory == $fingerprint' "$receipt" >/dev/null
+          jq -e --arg run "$INVENTORY" '.run == $run' "$inventory" >/dev/null
+          gh run download "$PREPARATION" --name embedded-gallery-release --dir "$proof/package"
+          python -m scripts.embedded_gallery_promotion_inputs --receipt "$receipt" --inventory "$inventory" \
+            --package "$proof/package" --sha "$GITHUB_SHA" --check-provenance > "$proof/inputs.json"
+      - name: Carregar a imagem migrate revisada e preparar o banco sintético
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(uname -m)" = aarch64
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          proof="$RUNNER_TEMP/embedded-reversal-proof"
+          docker pull --quiet postgres:17-alpine >/dev/null
+          docker image load --quiet --input "$proof/package/migrate.tar.gz" >/dev/null
+          docker image inspect "pyp-embed-migrate:$GITHUB_SHA" |
+            jq -e --arg sha "$GITHUB_SHA" --arg bundle "$(jq -er .bundle_fingerprint "$proof/inputs.json")" '
+              .[0] | select(.Os == "linux" and .Architecture == "arm64"
+                and .Config.Labels["org.opencontainers.image.revision"] == $sha)
+              | {sha:$sha, bundle_fingerprint:$bundle, image_ids:{migrate:.Id}}
+            ' > "$proof/candidate-images.json"
+      - name: Receber somente as imagens revisadas
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST }}
+          SSH_PORT: ${{ vars.PRODUCTION_SSH_PORT }}
+          SSH_USER: ${{ vars.PRODUCTION_EMBEDDED_REFERENCE_SSH_USER }}
+          SSH_KEY: ${{ secrets.PRODUCTION_EMBEDDED_REFERENCE_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
+          [[ -n "$SSH_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/hosts"
+          unset SSH_KEY SSH_KNOWN_HOSTS GH_TOKEN
+          inputs="$RUNNER_TEMP/embedded-reversal-proof/inputs.json"
+          fingerprint="$(jq -er .inventory_fingerprint "$inputs")"
+          for role in api web worker proxy; do
+            id="$(jq -er --arg role "$role" '.previous_images[$role]' "$inputs")"
+            python -m scripts.embedded_gallery_reversal_smoke --inputs "$inputs" --receive-role "$role" -- \
+              ssh -F /dev/null -T -i "$ssh_dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/hosts" \
+                -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" \
+                "MARKINA_EMBEDDED_REFERENCE_EXPORT $GITHUB_RUN_ID $GITHUB_SHA $fingerprint $role $id"
+          done
+      - name: Executar smoke de reversão com PostgreSQL sintético
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          proof="$RUNNER_TEMP/embedded-reversal-proof"
+          python -m scripts.embedded_gallery_reversal_smoke --inputs "$proof/inputs.json" \
+            --candidate-images "$proof/candidate-images.json" > "$proof/smoke.json"
+          jq -e --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
+            'select(.state == "orm_compatibility_smoke_passed") | . + {run:$run, sha:$sha}' \
+            "$proof/smoke.json" > "$RUNNER_TEMP/embedded-gallery-reversal-smoke.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-gallery-reversal-smoke
+          path: ${{ runner.temp }}/embedded-gallery-reversal-smoke.json
+          if-no-files-found: error
+          retention-days: 7

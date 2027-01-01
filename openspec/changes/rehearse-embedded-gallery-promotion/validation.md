@@ -47,3 +47,15 @@ O inventário sanitizado fornece IDs ativos e topologia, sem atestação de buil
 O caminho de inventário aprovado em 53174973634 transporta somente metadados sanitizados. O canal legado permite somente API e web e usa a seleção do release anterior. A configuração de um comando restrito que cubra os quatro papéis, a revisão de procedência e camadas e a execução protegida permanecem pendentes na tarefa 1.5.
 
 A validação local passou em 38 testes, incluindo recusa de saída parcial após falha do transporte, identidade já presente, imagem divergente e descarte do arquivo. Ruff, OpenSpec estrito e a política de release protegida passaram. O teste usou transferência e Docker simulados e não acessou produção.
+
+## Comando forçado para revisão
+
+O comando forçado foi preparado no repositório. Ele lê uma autorização que o operador deve instalar em `/etc/markina-embedded-gallery-reference-export.json`. A política inclui `run`, `sha`, `inventory_fingerprint`, `expires_at` em UTC e `images` com os quatro IDs revisados. A solicitação SSH usa `MARKINA_EMBEDDED_REFERENCE_EXPORT <run> <sha> <fingerprint> <papel> <id>`. O wrapper recusa argumentos adicionais, TTY e solicitações fora da política. A execução limita a duração e envia erros genéricos pelo stderr. Reiniciar o comando não estende a validade da autorização.
+
+Para uma instalação autorizada, o launcher e os módulos aprovados devem ser gerenciados por root em caminho separado do checkout. Associar o launcher a uma chave exclusiva com comando forçado e sem encaminhamento, TTY ou configuração de ambiente pelo cliente. O workflow futuro deve verificar o SHA atual, o CI, a procedência dos recibos, a identidade SSH e a aprovação específica do run antes de conectar. A identidade da conta e seu acesso aos comandos de inspeção do Docker devem ser confirmados na revisão do host. Remover a autorização e a associação temporária após o ensaio.
+
+A implementação permanece local ao PR. A identificação da conta, a revisão das camadas e procedência nos quatro IDs, a instalação da entrada restrita, a configuração das credenciais e a autorização da transferência real ainda não têm evidência. A tarefa 1.5 continua aberta.
+
+O workflow manual preparado para revisão é `embedded-gallery-reference-rehearsal.yml`. Ele exige a main, o ambiente production, o mesmo grupo de exclusão das publicações, CI e recibos vigentes. A chave `PRODUCTION_EMBEDDED_REFERENCE_SSH_PRIVATE_KEY` e a variável `PRODUCTION_EMBEDDED_REFERENCE_SSH_USER` ficam reservadas ao comando forçado deste ensaio. A borda e as credenciais dos fluxos anteriores não são alteradas. O workflow só publica o resultado sanitizado do smoke e ainda não foi disparado.
+
+A preparação foi validada com 66 testes locais, Ruff, OpenSpec estrito, política do release protegido, leitura do YAML e validação de sintaxe do wrapper e dos quatro passos Bash. O CI verde em 53177554176 confirma o commit anterior do PR #604. A revisão deste novo workflow e os testes com autorização e runtime reais continuam pendentes. Como o workflow exige o SHA atual da main, uma integração futura exige renovar preparação, inventário e aprovação do pacote para o novo SHA.
