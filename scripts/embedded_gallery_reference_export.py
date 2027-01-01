@@ -1,14 +1,24 @@
-"""Exportador de imagem de referência para revisão, sem integração ao host."""
+"""Exportador de imagem de referência para uso por um comando SSH restrito."""
 
 import gzip
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
+import sys
+from datetime import datetime, timezone
 
 from scripts import embedded_gallery_release_inventory as probe
 from scripts.embedded_gallery_promotion_inputs import ROLES, require
 from scripts.embedded_gallery_release_bundle import FROM
+
+POLICY_PATH = "/etc/markina-embedded-gallery-reference-export.json"
+COMMAND = re.compile(
+    r"MARKINA_EMBEDDED_REFERENCE_EXPORT ([1-9][0-9]{0,19}) ([0-9a-f]{40}) ([0-9a-f]{64}) "
+    r"(api|web|worker|proxy) (sha256:[0-9a-f]{64})"
+)
 
 
 def verified_image(role, expected_id, expected_fingerprint, collect, inspect):
@@ -47,3 +57,39 @@ def export_reference(role, expected_id, expected_fingerprint, output, *,
     image_id = verified_image(role, expected_id, expected_fingerprint, collect, inspect)
     stream(image_id, output)
     verified_image(role, expected_id, expected_fingerprint, collect, inspect)
+
+
+
+def read_policy():
+    fd = os.open(POLICY_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(file.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                "reference_policy_untrusted")
+        data = file.read(4097)
+    require(len(data) <= 4096, "reference_policy_size")
+    return json.loads(data)
+
+
+def serve_reference(command, output, *, now, load_policy=read_policy, export=export_reference):
+    requested = COMMAND.fullmatch(command)
+    require(requested, "reference_command")
+    run_id, sha, fingerprint, role, identity = requested.groups()
+    policy = load_policy()
+    expires = datetime.strptime(policy["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    require(now < expires, "reference_approval_expired")
+    require(policy["run"] == run_id and policy["sha"] == sha
+            and policy["inventory_fingerprint"] == fingerprint, "reference_approval_scope")
+    require(set(policy["images"]) == set(ROLES) and policy["images"][role] == identity,
+            "reference_approval_image")
+    export(role, identity, fingerprint, output)
+
+
+def main():
+    try:
+        serve_reference(os.environ.get("SSH_ORIGINAL_COMMAND", ""), sys.stdout.buffer, now=datetime.now(timezone.utc))
+        sys.stdout.buffer.flush()
+    except Exception:  # noqa: BLE001 - Keep exception details out of the forced SSH channel.
+        print("embedded_gallery_reference_export_refused", file=sys.stderr)
+        return 1
+    return 0

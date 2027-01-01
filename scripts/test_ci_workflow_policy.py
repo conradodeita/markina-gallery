@@ -85,6 +85,28 @@ class CIWorkflowPolicyTests(unittest.TestCase):
         self.assertNotIn("não executar `deploy-homolog.sh`", normalized["payment_release"])
         self.assertIn("decisão histórica supersedida em 2026-11-18", normalized["decisions"])
 
+    def test_reference_rehearsal_requires_manual_protected_main(self):
+        source = (WORKFLOWS / "embedded-gallery-reference-rehearsal.yml").read_text(encoding="utf-8")
+        header, job = source.split("jobs:\n", 1)
+        self.assertIn("workflow_dispatch:", header)
+        self.assertNotRegex(header, r"(?m)^  (pull_request|push|schedule|workflow_run|workflow_call):")
+        self.assertIn("group: global-postgresql-publication", header)
+        self.assertIn("github.ref == 'refs/heads/main' && github.run_attempt == '1'", job)
+        self.assertIn("environment: production", job)
+        self.assertIn("runs-on: ubuntu-24.04-arm", job)
+        receive = job.index("MARKINA_EMBEDDED_REFERENCE_EXPORT")
+        self.assertLess(job.index("verify_main_ci_evidence.py --sha"), receive)
+        self.assertLess(job.index("--check-provenance"), receive)
+        self.assertIn("StrictHostKeyChecking=yes", job)
+        self.assertNotIn("secrets.PRODUCTION_SSH_PRIVATE_KEY", job)
+
+    def test_reference_rehearsal_publishes_only_sanitized_smoke_result(self):
+        source = (WORKFLOWS / "embedded-gallery-reference-rehearsal.yml").read_text(encoding="utf-8")
+        self.assertEqual(source.count("actions/upload-artifact@"), 1)
+        upload = source.split("actions/upload-artifact@", 1)[1]
+        self.assertIn("path: ${{ runner.temp }}/embedded-gallery-reversal-smoke.json", upload)
+        self.assertIn('select(.state == "orm_compatibility_smoke_passed")', source)
+
 
     def test_image_review_is_manual_protected_and_uploads_only_review_json(self):
         source = (WORKFLOWS / "embedded-gallery-image-review.yml").read_text(encoding="utf-8")

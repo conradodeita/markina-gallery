@@ -8,3 +8,4 @@
 - [x] 1.4 Validar com fixtures a seleção e o streaming de uma imagem por papel, recusando divergência, falha de exportação e deriva.
 - [ ] 1.5 Integrar e revisar o canal protegido de exportação e executar o ensaio com imagens exatas após autorização específica.
 - [x] 1.6 Validar a proveniência dos três runs protegidos pela API do GitHub, cobrindo divergência e expiração.
+- [x] 1.7 Preparar e testar as guardas do smoke das imagens exatas em runner descartável com PostgreSQL sintético expandido.
