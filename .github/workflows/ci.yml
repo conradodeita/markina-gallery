@@ -57,7 +57,8 @@ jobs:
           scripts.test_embedded_gallery_release_inventory
           scripts.test_embedded_gallery_promotion_inputs
           scripts.test_embedded_gallery_promotion_rehearsal
-          scripts.test_embedded_gallery_reference_export -q
+          scripts.test_embedded_gallery_reference_export
+          scripts.test_embedded_gallery_reversal_smoke -q
       - name: Classificar validações necessárias
         id: classify
         shell: bash

@@ -21,3 +21,5 @@ Definir transições revisáveis sem acesso ao host. O ensaio não valida compat
 O ensaio não justifica aplicar a migration ou liberar tráfego. Nenhum comando para executar a promoção em produção integra esta change.
 
 A verificação de proveniência pela API vincula os IDs declarados ao workflow correto e à main atual. Ela complementa a conferência dos arquivos obtidos pelo canal protegido. A main pode avançar entre revisão e uso, caso em que é preciso renovar a evidência vinculada ao SHA antes de qualquer ação.
+
+O smoke preliminar aceita somente os IDs Linux ARM64 do inventário e a imagem migrate aprovada. Ele cria uma rede Docker interna única no runner hospedado do GitHub, migra um banco sintético inicialmente no schema 0138 e consulta as tabelas afetadas com a API e o worker anteriores. Também confere os binários de web e Nginx. Esse smoke tem resultado próprio e não satisfaz as provas de saúde, login ou troca e restauração do proxy exigidas para liberar a reversão.

@@ -26,6 +26,14 @@ O módulo `embedded_gallery_reference_export.py` revalida o inventário antes e 
 
 O módulo não expõe entrada remota ou workflow. Para integrá-lo, revisar a proveniência e a possibilidade de segredos nas imagens exatas, autorizar a transferência pelo ambiente protegido, limitar duração e acesso ao runner e só aceitar o arquivo após saída bem-sucedida e nova conferência de identidade. Manter as imagens apenas no runner descartável e publicar somente comprovantes sanitizados do ensaio. A integração, a transferência e o teste de reversão continuam pendentes. Nenhum acesso ao host ocorreu nesta etapa.
 
+## Smoke preliminar das imagens anteriores
+
+Foi preparado o script local de smoke `embedded_gallery_reversal_smoke.py`. Em runner GitHub hospedado ARM64, ele exige as imagens exatas já carregadas, cria rede interna e PostgreSQL descartável, materializa uma base sintética pelo ORM da API anterior, aplica 0139 com a imagem migrate aprovada e exercita consultas antigas às tabelas alteradas. Os binários web e Nginx são verificados sem abrir portas. A base sintética não é um dump nem uma reprodução integral do DDL de produção.
+
+As quatro fixtures do smoke passaram, junto a 19 testes dos módulos associados. Ruff, OpenSpec estrito e git diff --check passaram. As fixtures não invocaram Docker real. A obtenção das imagens exatas e a execução no runner continuam pendentes. O smoke não substitui a prova de saúde, login direto, processamento do worker e troca e restauração do proxy.
+
+As provas e execuções históricas de preparação e publicação examinadas não fornecem como artefato as quatro imagens exatas do runtime observado. Para evitar transferir imagens como artefatos recuperáveis, o desenho do canal protegido deve consumir o stream criptografado diretamente no runner ARM64 descartável, executar o smoke na rede interna e publicar somente metadados de resultado. Antes da primeira transferência, revisar os IDs e a proveniência das camadas para ausência de segredos e aprovar a operação específica. Não promover o pacote a partir desse smoke preliminar.
+
 ## Proveniência dos artefatos
 
 Na main `52fb5b05`, a verificação pela API confirmou os workflows manuais de preparação, inventário e aprovação e os três artefatos vigentes. Os IDs e digests foram registrados em `entradas-promocao-verificadas.json`. Os 35 testes locais do conjunto revisado passaram, incluindo política do CI e recusa de branch ou artefato expirado. Qualquer mudança de SHA na main exige renovar a evidência antes de usá-la em um fluxo protegido.
